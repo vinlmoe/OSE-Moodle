@@ -1,0 +1,12 @@
+.DS_Store
+
+# Fichiers intermédiaires de LaTeX (guides et rapports d'audit).
+*.aux
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.toc
+
+# Fichiers compilés de Python (scripts des audits).
+__pycache__/
