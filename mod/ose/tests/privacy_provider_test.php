@@ -205,4 +205,57 @@ final class privacy_provider_test extends \advanced_testcase {
         $this->assertSame(0, $DB->count_records('ose_config_draft', ['campaignid' => $campaign->id]));
         $this->assertSame(1, \mod_ose\local\config\config_manager::current_version($campaign->id));
     }
+
+    /**
+     * Dépôts de sources : le déposant retrouve ses dépôts et ses courriels à l'export ; à
+     * l'effacement, ses dépôts restent à la campagne sans son nom, ses courriels et les lignes
+     * qui parlent de lui disparaissent.
+     */
+    public function test_deposits(): void {
+        global $DB;
+
+        $this->redirectMessages();
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_ose');
+        // Une seule campagne en cours par instance : la première est validée avant d'ouvrir la suivante.
+        $generator->transition($this->campaign, campaign_manager::STATE_VALIDEE);
+        $campaign = $generator->create_campaign($this->ose, ['previousid' => $this->campaign->id]);
+        $generator->create_config($campaign);
+        $sheet = $generator->create_agent($campaign, ['userid' => $this->agent->id, 'lastname' => 'Hébrard',
+            'firstname' => 'Élodie']);
+        $generator->create_agent($campaign, ['lastname' => 'Vasseur', 'firstname' => 'Joséphine']);
+        $sourcedef = $generator->create_source_def($campaign, ['title' => 'Réunions', 'depositorid' => $this->agent->id]);
+        $campaign = $generator->transition($campaign, campaign_manager::STATE_COLLECTE);
+        $batch = $generator->create_batch($sourcedef, [['meeting' => 'Réunion A', 'date' => '10/02/2026', 'duration' => '2',
+            'present' => 'Hébrard Élodie, Vasseur Joséphine']], ['userid' => $this->agent->id]);
+        \mod_ose\local\source\batch_manager::reject($batch->id, 'À revoir');
+        $draft = $generator->create_batch($sourcedef, [], ['userid' => $this->agent->id, 'state' => 'draft']);
+        $this->assertSame(2, $DB->count_records('ose_source_line', ['batchid' => $batch->id]));
+
+        $userids = array_map('intval', (function (): array {
+            $userlist = new \core_privacy\local\request\userlist($this->context, 'mod_ose');
+            provider::get_users_in_context($userlist);
+            return $userlist->get_userids();
+        })());
+        $this->assertContains((int) $this->agent->id, $userids);
+
+        provider::export_user_data(new approved_contextlist($this->agent, 'mod_ose', [$this->context->id]));
+        $data = writer::with_context($this->context)->get_data([get_string('privacy:path:deposits', 'mod_ose')]);
+        $this->assertSame(['Réunions', 'Réunions'], array_column($data->deposits, 'source'));
+        $this->assertSame('À revoir', $data->deposits[0]['rejectreason']);
+        $notices = writer::with_context($this->context)->get_data([get_string('privacy:path:notifications', 'mod_ose')]);
+        $this->assertSame(['opening', 'rejected'], array_column($notices->notifications, 'type'));
+        writer::reset();
+
+        provider::delete_data_for_user(new approved_contextlist($this->agent, 'mod_ose', [$this->context->id]));
+        $kept = $DB->get_record('ose_source_batch', ['id' => $batch->id], '*', MUST_EXIST);
+        $this->assertEquals(0, $kept->userid);
+        $this->assertEquals($this->manager->id, $kept->decidedby);
+        $this->assertFalse($DB->record_exists('ose_source_batch', ['id' => $draft->id]));
+        $this->assertSame(0, $DB->count_records('ose_notification', ['userid' => $this->agent->id]));
+        $this->assertFalse($DB->record_exists('ose_source_line', ['agentid' => $sheet->id]));
+        $this->assertSame(1, $DB->count_records('ose_source_line', ['batchid' => $batch->id]));
+
+        provider::delete_data_for_users(new approved_userlist($this->context, 'mod_ose', [$this->manager->id]));
+        $this->assertEquals(0, $DB->get_field('ose_source_batch', 'decidedby', ['id' => $batch->id]));
+    }
 }

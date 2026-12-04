@@ -79,6 +79,26 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $unmatched = new backup_nested_element('unmatched', ['id'], ['rawname', 'normkey', 'source', 'linerefs', 'status',
             'timecreated', 'timemodified']);
 
+        $batches = new backup_nested_element('batches');
+        $batch = new backup_nested_element('batch', ['id'], [
+            'sourcedefid', 'userid', 'state', 'origin', 'filename', 'content', 'report', 'rejectreason', 'replacedby',
+            'decidedby', 'timedecided', 'timesubmitted', 'timeanalysed', 'timecreated', 'timemodified',
+        ]);
+        $lines = new backup_nested_element('lines');
+        $line = new backup_nested_element('line', ['id'], [
+            'sourcetype', 'sheet', 'linenum', 'agentid', 'rawname', 'status', 'outofperiod', 'nodate', 'cointervention',
+            'linedate', 'data', 'messages', 'timecreated',
+        ]);
+
+        $notifications = new backup_nested_element('notifications');
+        $notification = new backup_nested_element('notification', ['id'], [
+            'userid', 'type', 'sourcedefid', 'refkey', 'status', 'attempts', 'timecreated', 'timesent',
+        ]);
+
+        $mailtemplates = new backup_nested_element('mailtemplates');
+        $mailtemplate = new backup_nested_element('mailtemplate', ['id'], ['type', 'subject', 'body', 'usermodified',
+            'timemodified']);
+
         $importmaps = new backup_nested_element('importmaps');
         $importmap = new backup_nested_element('importmap', ['id'], ['importtype', 'mapping', 'timemodified']);
 
@@ -105,6 +125,14 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $aliases->add_child($alias);
         $campaign->add_child($unmatcheds);
         $unmatcheds->add_child($unmatched);
+        $campaign->add_child($batches);
+        $batches->add_child($batch);
+        $batch->add_child($lines);
+        $lines->add_child($line);
+        $campaign->add_child($notifications);
+        $notifications->add_child($notification);
+        $ose->add_child($mailtemplates);
+        $mailtemplates->add_child($mailtemplate);
         $ose->add_child($importmaps);
         $importmaps->add_child($importmap);
         $ose->add_child($logs);
@@ -118,7 +146,13 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         // Le paramétrage et la correspondance des colonnes sont de la structure : ils suivent toujours.
         $config->set_source_table('ose_config', ['campaignid' => backup::VAR_PARENTID], 'version ASC');
         $importmap->set_source_table('ose_import_map', ['oseid' => backup::VAR_PARENTID], 'id ASC');
+        $mailtemplate->set_source_table('ose_mail_template', ['oseid' => backup::VAR_PARENTID], 'id ASC');
         if ($userinfo) {
+            // Les dépôts, leurs lignes et les envois déjà faits suivent les données utilisateur : une
+            // instance restaurée ne relance personne pour ce qui a déjà été envoyé.
+            $batch->set_source_table('ose_source_batch', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $line->set_source_table('ose_source_line', ['batchid' => backup::VAR_PARENTID], 'id ASC');
+            $notification->set_source_table('ose_notification', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             // Les agents sont des personnes : eux, leurs alias et les noms lus dans les sources ne
             // suivent qu'avec les données utilisateur.
             $agent->set_source_table('ose_agent', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
@@ -142,7 +176,14 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $agent->annotate_ids('user', 'usermodified');
         $alias->annotate_ids('user', 'usermodified');
 
+        $batch->annotate_ids('user', 'userid');
+        $batch->annotate_ids('user', 'decidedby');
+        $notification->annotate_ids('user', 'userid');
+        $mailtemplate->annotate_ids('user', 'usermodified');
+
         $ose->annotate_files('mod_ose', 'intro', null);
+        $batch->annotate_files('mod_ose', 'batchfile', 'id');
+        $batch->annotate_files('mod_ose', 'attachment', 'id');
 
         return $this->prepare_activity_structure($ose);
     }

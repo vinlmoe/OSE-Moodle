@@ -60,6 +60,10 @@ class provider implements
             'ose_config' => ['usermodified', 'reason'],
             'ose_config_draft' => ['userid', 'content'],
             'ose_import' => ['userid', 'filename', 'report'],
+            'ose_source_batch' => ['userid', 'filename', 'content', 'rejectreason', 'decidedby', 'timesubmitted'],
+            'ose_source_line' => ['agentid', 'rawname', 'data'],
+            'ose_notification' => ['userid', 'type', 'timesent'],
+            'ose_mail_template' => ['usermodified', 'timemodified'],
         ];
         foreach ($tables as $table => $fields) {
             $privacyfields = [];
@@ -68,6 +72,8 @@ class provider implements
             }
             $collection->add_database_table($table, $privacyfields, "privacy:metadata:$table");
         }
+        $collection->add_subsystem_link('core_files', [], 'privacy:metadata:core_files');
+        $collection->add_subsystem_link('core_message', [], 'privacy:metadata:core_message');
         return $collection;
     }
 
@@ -95,6 +101,10 @@ class provider implements
             "SELECT c.oseid, g.usermodified AS userid FROM {ose_config} g JOIN {ose_campaign} c ON c.id = g.campaignid",
             "SELECT c.oseid, g.userid FROM {ose_config_draft} g JOIN {ose_campaign} c ON c.id = g.campaignid",
             "SELECT i.oseid, i.userid FROM {ose_import} i",
+            "SELECT c.oseid, b.userid FROM {ose_source_batch} b JOIN {ose_campaign} c ON c.id = b.campaignid",
+            "SELECT c.oseid, b.decidedby AS userid FROM {ose_source_batch} b JOIN {ose_campaign} c ON c.id = b.campaignid",
+            "SELECT n.oseid, n.userid FROM {ose_notification} n",
+            "SELECT t.oseid, t.usermodified AS userid FROM {ose_mail_template} t",
         ];
     }
 
@@ -243,6 +253,49 @@ class provider implements
                 $writer->export_data([get_string('privacy:path:agent', 'mod_ose')], (object) ['sheets' => $sheets]);
             }
 
+            // Ses dépôts de sources, avec leurs fichiers, et les courriels qu'il a reçus.
+            $sql = "SELECT b.id, c.label, s.title, b.state, b.filename, b.rejectreason, b.timesubmitted
+                      FROM {ose_source_batch} b
+                      JOIN {ose_campaign} c ON c.id = b.campaignid
+                      JOIN {ose_source_def} s ON s.id = b.sourcedefid
+                     WHERE c.oseid = :oseid AND b.userid = :userid
+                  ORDER BY b.id";
+            $deposits = [];
+            foreach ($DB->get_records_sql($sql, ['oseid' => $oseid, 'userid' => $user->id]) as $row) {
+                $deposits[] = [
+                    'campaign' => $row->label,
+                    'source' => $row->title,
+                    'state' => $row->state,
+                    'filename' => $row->filename,
+                    'rejectreason' => $row->rejectreason,
+                    'submitted' => $row->timesubmitted ? transform::datetime($row->timesubmitted) : '',
+                ];
+                foreach (['batchfile', 'attachment'] as $area) {
+                    $writer->export_area_files([get_string('privacy:path:deposits', 'mod_ose')], 'mod_ose', $area, $row->id);
+                }
+            }
+            if ($deposits) {
+                $writer->export_data([get_string('privacy:path:deposits', 'mod_ose')], (object) ['deposits' => $deposits]);
+            }
+            $sql = "SELECT n.id, c.label, n.type, n.status, n.timecreated, n.timesent
+                      FROM {ose_notification} n
+                      JOIN {ose_campaign} c ON c.id = n.campaignid
+                     WHERE n.oseid = :oseid AND n.userid = :userid
+                  ORDER BY n.id";
+            $notices = [];
+            foreach ($DB->get_records_sql($sql, ['oseid' => $oseid, 'userid' => $user->id]) as $row) {
+                $notices[] = [
+                    'campaign' => $row->label,
+                    'type' => $row->type,
+                    'status' => $row->status,
+                    'created' => transform::datetime($row->timecreated),
+                    'sent' => $row->timesent ? transform::datetime($row->timesent) : '',
+                ];
+            }
+            if ($notices) {
+                $writer->export_data([get_string('privacy:path:notifications', 'mod_ose')], (object) ['notifications' => $notices]);
+            }
+
             $entries = [];
             foreach ($DB->get_records('ose_log', ['oseid' => $oseid, 'userid' => $user->id], 'timecreated, id') as $row) {
                 $entries[] = [
@@ -333,8 +386,27 @@ class provider implements
             ['oseid' => $oseid] + $objparams
         );
 
-        // Sa fiche d'agent, avec les alias qui la désignent, ses brouillons et ses imports.
+        // Les courriels qu'il a reçus : effacés. Ses dépôts sont des pièces de la campagne : ils
+        // restent, sans son nom ; seuls ses brouillons disparaissent.
+        $DB->delete_records_select('ose_notification', "oseid = :oseid AND $usersql", ['oseid' => $oseid] + $userparams);
+        $DB->delete_records_select(
+            'ose_source_batch',
+            "campaignid $campsql AND state = :draft AND $usersql",
+            $campparams + $userparams + ['draft' => 'draft']
+        );
+        $DB->set_field_select('ose_source_batch', 'userid', 0, "campaignid $campsql AND $usersql", $campparams + $userparams);
+        [$sql, $params] = $who('decidedby');
+        $DB->set_field_select('ose_source_batch', 'decidedby', 0, "campaignid $campsql AND $sql", $campparams + $params);
+        [$sql, $params] = $who('usermodified');
+        $DB->set_field_select('ose_mail_template', 'usermodified', 0, "oseid = :oseid AND $sql", ['oseid' => $oseid] + $params);
+
+        // Sa fiche d'agent, avec les alias et les lignes de source qui la désignent, ses brouillons et ses imports.
         $agentsql = "campaignid $campsql AND $usersql";
+        $DB->delete_records_select(
+            'ose_source_line',
+            "agentid IN (SELECT a.id FROM {ose_agent} a WHERE a.$agentsql)",
+            $campparams + $userparams
+        );
         $DB->delete_records_select(
             'ose_alias',
             "agentid IN (SELECT a.id FROM {ose_agent} a WHERE a.$agentsql)",

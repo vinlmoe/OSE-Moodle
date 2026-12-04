@@ -145,6 +145,68 @@ class mod_ose_generator extends testing_module_generator {
     }
 
     /**
+     * Crée un lot de dépôt pour une source attendue et le dépose : il est alors analysé.
+     *
+     * @param stdClass $sourcedef Source attendue.
+     * @param array $rows Lignes déposées : [champ => texte], dans l'ordre du fichier.
+     * @param array $record Options : userid (déposant), origin, filename, state (« draft » pour ne pas déposer).
+     * @return stdClass Le lot.
+     */
+    public function create_batch(stdClass $sourcedef, array $rows, array $record = []): stdClass {
+        global $DB, $USER;
+
+        $userid = $record['userid'] ?? ($sourcedef->depositorid ?: $USER->id);
+        $content = [];
+        foreach (array_values($rows) as $index => $row) {
+            // La première ligne d'un fichier porte les intitulés : les données commencent à la ligne 2.
+            $content[] = ['line' => $index + 2, 'sheet' => '', 'data' => $row];
+        }
+        $batch = \mod_ose\local\source\batch_manager::create_draft(
+            $sourcedef,
+            (int) $userid,
+            $record['origin'] ?? \mod_ose\local\source\batch_manager::ORIGIN_FILE,
+            $record['filename'] ?? 'source.csv'
+        );
+        if (($record['state'] ?? '') === \mod_ose\local\source\batch_manager::STATE_DRAFT) {
+            \mod_ose\local\source\batch_manager::save_rows($batch, $content);
+            return $DB->get_record('ose_source_batch', ['id' => $batch->id], '*', MUST_EXIST);
+        }
+        return \mod_ose\local\source\batch_manager::submit((int) $batch->id, $content);
+    }
+
+    /**
+     * Ajoute une ligne à un lot, sans passer par l'analyse.
+     *
+     * @param stdClass $batch Lot.
+     * @param array $record Champs à surcharger (ceux de la table ose_source_line ; « data » est un tableau).
+     * @return stdClass La ligne.
+     */
+    public function create_source_line(stdClass $batch, array $record = []): stdClass {
+        global $DB;
+
+        $record = array_merge([
+            'batchid' => $batch->id,
+            'campaignid' => $batch->campaignid,
+            'sourcetype' => $DB->get_field('ose_source_def', 'sourcetype', ['id' => $batch->sourcedefid]),
+            'sheet' => '',
+            'linenum' => $DB->count_records('ose_source_line', ['batchid' => $batch->id]) + 2,
+            'agentid' => null,
+            'rawname' => '',
+            'status' => 'ok',
+            'outofperiod' => 0,
+            'nodate' => 0,
+            'cointervention' => 0,
+            'linedate' => 0,
+            'data' => [],
+            'messages' => '',
+            'timecreated' => time(),
+        ], $record);
+        $record['data'] = json_encode($record['data'], JSON_UNESCAPED_UNICODE);
+        $id = $DB->insert_record('ose_source_line', (object) $record);
+        return $DB->get_record('ose_source_line', ['id' => $id], '*', MUST_EXIST);
+    }
+
+    /**
      * Crée un agent dans une campagne.
      *
      * @param stdClass|int $campaign Campagne (ou son identifiant).

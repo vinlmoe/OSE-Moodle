@@ -29,13 +29,16 @@ class table_reader {
     const SPREADSHEETS = ['xlsx', 'xls', 'ods'];
 
     /**
-     * Lit un fichier.
+     * Lit un fichier. Les cellules fusionnées portent toutes la valeur de la fusion.
      *
      * @param string $path Chemin du fichier.
      * @param string $filename Nom du fichier, pour son extension.
-     * @return array ['headers' => string[], 'rows' => [['line' => int, 'cells' => string[]]]].
+     * @param bool $allsheets Vrai pour lire toutes les feuilles d'un classeur, et non la première
+     *                        seulement : les colonnes des feuilles suivantes sont rangées d'après
+     *                        leurs intitulés sous celles de la première.
+     * @return array ['headers' => string[], 'rows' => [['line' => int, 'sheet' => string, 'cells' => string[]]]].
      */
-    public static function read_file(string $path, string $filename): array {
+    public static function read_file(string $path, string $filename, bool $allsheets = false): array {
         global $CFG;
 
         $extension = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
@@ -46,10 +49,33 @@ class table_reader {
         try {
             $reader = \PhpOffice\PhpSpreadsheet\IOFactory::createReaderForFile($path);
             $reader->setReadDataOnly(false);
-            $sheet = $reader->load($path)->getSheet(0);
+            $workbook = $reader->load($path);
+            $sheets = $allsheets ? $workbook->getAllSheets() : [$workbook->getSheet(0)];
         } catch (\Throwable $error) {
             throw new \moodle_exception('error:importunreadable', 'mod_ose', '', $filename);
         }
+        $table = null;
+        foreach ($sheets as $sheet) {
+            $lines = self::sheet_lines($sheet);
+            if (!array_filter($lines, 'implode')) {
+                continue;
+            }
+            $part = self::build($lines, $allsheets ? $sheet->getTitle() : '');
+            $table = $table === null ? $part : self::append($table, $part);
+        }
+        if ($table === null) {
+            throw new \moodle_exception('error:importempty', 'mod_ose');
+        }
+        return $table;
+    }
+
+    /**
+     * Lit les lignes d'une feuille.
+     *
+     * @param \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $sheet Feuille.
+     * @return array Numéro de ligne => cellules.
+     */
+    private static function sheet_lines(\PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $sheet): array {
         $lines = [];
         foreach ($sheet->getRowIterator() as $row) {
             $cells = [];
@@ -66,7 +92,50 @@ class table_reader {
             }
             $lines[$row->getRowIndex()] = $cells;
         }
-        return self::build($lines);
+        // Une fusion ne garde sa valeur que dans sa première cellule : on la reporte dans les autres.
+        foreach ($sheet->getMergeCells() as $range) {
+            [[$firstcol, $firstrow], [$lastcol, $lastrow]] = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::rangeBoundaries($range);
+            $value = $lines[$firstrow][$firstcol - 1] ?? '';
+            for ($rownum = $firstrow; $rownum <= $lastrow; $rownum++) {
+                for ($col = $firstcol; $col <= $lastcol; $col++) {
+                    if (isset($lines[$rownum]) && array_key_exists($col - 1, $lines[$rownum])) {
+                        $lines[$rownum][$col - 1] = $value;
+                    }
+                }
+            }
+        }
+        return $lines;
+    }
+
+    /**
+     * Ajoute à un tableau les lignes d'une autre feuille, colonne par colonne d'après les intitulés.
+     *
+     * @param array $table Tableau déjà lu.
+     * @param array $part Tableau de la feuille suivante.
+     * @return array
+     */
+    private static function append(array $table, array $part): array {
+        $known = array_map([self::class, 'normalise_header'], $table['headers']);
+        $target = [];
+        foreach ($part['headers'] as $index => $header) {
+            $position = array_search(self::normalise_header($header), $known, true);
+            if ($position === false || self::normalise_header($header) === '') {
+                $position = count($table['headers']);
+                $table['headers'][] = $header;
+                $known[] = self::normalise_header($header);
+            }
+            $target[$index] = $position;
+        }
+        foreach ($part['rows'] as $row) {
+            $cells = array_fill(0, count($table['headers']), '');
+            foreach ($row['cells'] as $index => $value) {
+                if (isset($target[$index])) {
+                    $cells[$target[$index]] = $value;
+                }
+            }
+            $table['rows'][] = ['cells' => $cells] + $row;
+        }
+        return $table;
     }
 
     /**
@@ -107,9 +176,10 @@ class table_reader {
      * Sépare les intitulés des lignes de données et écarte les lignes vides.
      *
      * @param array $lines Numéro de ligne => cellules.
+     * @param string $sheet Nom de la feuille, quand plusieurs sont lues.
      * @return array
      */
-    private static function build(array $lines): array {
+    private static function build(array $lines, string $sheet = ''): array {
         $headers = null;
         $rows = [];
         foreach ($lines as $number => $cells) {
@@ -120,7 +190,7 @@ class table_reader {
                 $headers = $cells;
                 continue;
             }
-            $rows[] = ['line' => $number, 'cells' => $cells];
+            $rows[] = ['line' => $number, 'sheet' => $sheet, 'cells' => $cells];
         }
         if ($headers === null) {
             throw new \moodle_exception('error:importempty', 'mod_ose');

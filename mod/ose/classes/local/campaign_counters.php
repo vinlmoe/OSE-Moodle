@@ -16,6 +16,8 @@
 
 namespace mod_ose\local;
 
+use mod_ose\local\source\batch_manager;
+
 /**
  * Compteurs du suivi d'une campagne, affichés au gestionnaire.
  *
@@ -38,7 +40,14 @@ class campaign_counters {
 
         return [
             'countsourcesexpected' => $DB->count_records('ose_source_def', ['campaignid' => $campaign->id]),
-            'countsourcesreceived' => null,
+            'countsourcesreceived' => $DB->count_records_sql(
+                'SELECT COUNT(DISTINCT sourcedefid)
+                   FROM {ose_source_batch}
+                  WHERE campaignid = :campaignid AND state IN (:s1, :s2, :s3)',
+                ['campaignid' => $campaign->id, 's1' => batch_manager::STATE_SUBMITTED, 's2' => batch_manager::STATE_CHECKED,
+                    's3' => batch_manager::STATE_ACCEPTED]
+            ),
+            'countsourcestocheck' => self::batches_to_check((int) $campaign->id),
             'countdeclarationspublished' => null,
             'countdeclarationssubmitted' => null,
             'countdeclarationstoverify' => null,
@@ -49,5 +58,17 @@ class campaign_counters {
                 ['campaignid' => $campaign->id, 'now' => time()]
             ),
         ];
+    }
+
+    /**
+     * Nombre de dépôts contrôlés qui attendent la décision du gestionnaire.
+     *
+     * @param int $campaignid Campagne.
+     * @return int
+     */
+    public static function batches_to_check(int $campaignid): int {
+        global $DB;
+
+        return $DB->count_records('ose_source_batch', ['campaignid' => $campaignid, 'state' => batch_manager::STATE_CHECKED]);
     }
 }

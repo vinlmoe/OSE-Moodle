@@ -393,3 +393,33 @@ function ose_render_calc_trace(\mod_ose\local\calc\trace $trace): string {
         'lookups' => $lookups,
     ]);
 }
+
+/**
+ * Badge de l'état d'une source attendue ou d'un lot de dépôt.
+ *
+ * @param string $status « missing », « late » ou un état de lot.
+ * @return string HTML
+ */
+function ose_source_status_badge(string $status): string {
+    $classes = ['missing' => 'badge-secondary', 'late' => 'badge-danger', 'draft' => 'badge-secondary',
+        'submitted' => 'badge-info', 'checked' => 'badge-warning', 'accepted' => 'badge-success', 'rejected' => 'badge-danger',
+        'replaced' => 'badge-secondary'];
+    return ose_render_status_badge(get_string('sourcestatus_' . $status, 'mod_ose'), $classes[$status] ?? 'badge-secondary');
+}
+
+/**
+ * Liens vers les fichiers d'un lot de dépôt.
+ *
+ * @param context $context Contexte de l'activité.
+ * @param int $batchid Lot.
+ * @param string $area Zone de fichiers.
+ * @return string[] Liens HTML.
+ */
+function ose_batch_file_links(context $context, int $batchid, string $area): array {
+    $links = [];
+    foreach (get_file_storage()->get_area_files($context->id, 'mod_ose', $area, $batchid, 'filename', false) as $file) {
+        $url = moodle_url::make_pluginfile_url($context->id, 'mod_ose', $area, $batchid, '/', $file->get_filename(), true);
+        $links[] = html_writer::link($url, s($file->get_filename()));
+    }
+    return $links;
+}

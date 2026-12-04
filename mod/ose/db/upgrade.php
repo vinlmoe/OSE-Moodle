@@ -45,5 +45,15 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026120401, 'ose');
     }
 
+    if ($oldversion < 2026120402) {
+        // Collecte des sources : lots, lignes, envois aux déposants, textes des courriels.
+        foreach (['ose_source_batch', 'ose_source_line', 'ose_notification', 'ose_mail_template'] as $name) {
+            if (!$dbman->table_exists($name)) {
+                $dbman->install_one_table_from_xmldb_file($CFG->dirroot . '/mod/ose/db/install.xml', $name);
+            }
+        }
+        upgrade_mod_savepoint(true, 2026120402, 'ose');
+    }
+
     return true;
 }

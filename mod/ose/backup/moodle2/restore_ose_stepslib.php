@@ -46,6 +46,7 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
             new restore_path_element('ose_source_def', '/activity/ose/campaigns/campaign/sourcedefs/sourcedef'),
             new restore_path_element('ose_config', '/activity/ose/campaigns/campaign/configs/config'),
             new restore_path_element('ose_import_map', '/activity/ose/importmaps/importmap'),
+            new restore_path_element('ose_mail_template', '/activity/ose/mailtemplates/mailtemplate'),
         ];
         if ($userinfo) {
             $paths[] = new restore_path_element('ose_agent', '/activity/ose/campaigns/campaign/agents/agent');
@@ -53,6 +54,12 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
             $paths[] = new restore_path_element('ose_unmatched', '/activity/ose/campaigns/campaign/unmatcheds/unmatched');
             $paths[] = new restore_path_element('ose_dept_head', '/activity/ose/campaigns/campaign/depts/dept/heads/head');
             $paths[] = new restore_path_element('ose_reopening', '/activity/ose/campaigns/campaign/reopenings/reopening');
+            $paths[] = new restore_path_element('ose_source_batch', '/activity/ose/campaigns/campaign/batches/batch');
+            $paths[] = new restore_path_element('ose_source_line', '/activity/ose/campaigns/campaign/batches/batch/lines/line');
+            $paths[] = new restore_path_element(
+                'ose_notification',
+                '/activity/ose/campaigns/campaign/notifications/notification'
+            );
             $paths[] = new restore_path_element('ose_log', '/activity/ose/logs/log');
         }
         return $this->prepare_activity_structure($paths);
@@ -145,7 +152,8 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $data->campaignid = $this->get_new_parentid('ose_campaign');
         $data->deptid = $data->deptid ? ($this->get_mappingid('ose_dept', $data->deptid, null) ?: null) : null;
         $data->depositorid = $this->mapped_user($data->depositorid) ?: null;
-        $DB->insert_record('ose_source_def', $data);
+        $oldid = $data->id;
+        $this->set_mapping('ose_source_def', $oldid, $DB->insert_record('ose_source_def', $data));
     }
 
     /**
@@ -190,6 +198,14 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
 
         $data = (object) $data;
         $data->oseid = $this->get_new_parentid('ose');
+        // La correspondance d'une source attendue porte son identifiant : il suit la restauration.
+        if (preg_match('/^def(\d+)$/', $data->importtype, $match)) {
+            $newid = (int) $this->get_mappingid('ose_source_def', (int) $match[1], 0);
+            if (!$newid) {
+                return;
+            }
+            $data->importtype = \mod_ose\local\source\source_importer::type_for($newid);
+        }
         $DB->insert_record('ose_import_map', $data);
     }
 
@@ -252,7 +268,7 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $data->userid = $this->mapped_user($data->userid);
         if ($data->objecttype === 'campaign') {
             $data->objectid = (int) $this->get_mappingid('ose_campaign', $data->objectid, 0);
-        } else if (in_array($data->objecttype, ['agent', 'config', 'dept'], true)) {
+        } else if (in_array($data->objecttype, ['agent', 'config', 'dept', 'source_def', 'source_batch'], true)) {
             $data->objectid = (int) $this->get_mappingid('ose_' . $data->objecttype, $data->objectid, 0);
         } else if ($data->objecttype === 'user') {
             $data->objectid = $this->mapped_user($data->objectid);
@@ -261,9 +277,90 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
     }
 
     /**
-     * Fichiers de l'activité.
+     * Texte de courriel personnalisé.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_mail_template($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->oseid = $this->get_new_parentid('ose');
+        $data->usermodified = $this->mapped_user($data->usermodified);
+        $DB->insert_record('ose_mail_template', $data);
+    }
+
+    /**
+     * Lot de dépôt. Les sources attendues et les agents de la campagne sont restaurés avant ses lots.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_source_batch($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->sourcedefid = (int) $this->get_mappingid('ose_source_def', $data->sourcedefid, 0);
+        $data->userid = $this->mapped_user($data->userid);
+        $data->decidedby = $this->mapped_user($data->decidedby);
+        // Le lot remplaçant est restauré après celui-ci : le lien est refait à la fin.
+        $this->set_mapping('ose_source_batch', $oldid, $DB->insert_record('ose_source_batch', $data), true);
+    }
+
+    /**
+     * Ligne d'un lot.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_source_line($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->batchid = $this->get_new_parentid('ose_source_batch');
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->agentid = $data->agentid ? ($this->get_mappingid('ose_agent', $data->agentid, null) ?: null) : null;
+        $DB->insert_record('ose_source_line', $data);
+    }
+
+    /**
+     * Envoi déjà inscrit : restauré, il n'est pas refait.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_notification($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->oseid = $this->get_new_parentid('ose');
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->userid = $this->mapped_user($data->userid);
+        $data->sourcedefid = $data->sourcedefid ? (int) $this->get_mappingid('ose_source_def', $data->sourcedefid, 0) : 0;
+        if (in_array($data->type, ['accepted', 'rejected'], true)) {
+            $data->refkey = (int) $this->get_mappingid('ose_source_batch', $data->refkey, 0);
+        }
+        if ($data->userid) {
+            $DB->insert_record('ose_notification', $data);
+        }
+    }
+
+    /**
+     * Fichiers de l'activité, et liens entre lots.
      */
     protected function after_execute() {
+        global $DB;
+
         $this->add_related_files('mod_ose', 'intro', null);
+        $this->add_related_files('mod_ose', 'batchfile', 'ose_source_batch');
+        $this->add_related_files('mod_ose', 'attachment', 'ose_source_batch');
+
+        $sql = "SELECT b.id, b.replacedby
+                  FROM {ose_source_batch} b
+                  JOIN {ose_campaign} c ON c.id = b.campaignid
+                 WHERE c.oseid = :oseid AND b.replacedby IS NOT NULL";
+        foreach ($DB->get_records_sql($sql, ['oseid' => $this->task->get_activityid()]) as $batch) {
+            $newid = $this->get_mappingid('ose_source_batch', $batch->replacedby, null);
+            $DB->set_field('ose_source_batch', 'replacedby', $newid ?: null, ['id' => $batch->id]);
+        }
     }
 }

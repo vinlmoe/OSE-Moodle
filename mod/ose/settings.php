@@ -41,4 +41,22 @@ if ($ADMIN->fulltree) {
             get_string('timezoneok_desc', 'mod_ose', $CFG->forcetimezone)
         ));
     }
+
+    // Rappels automatiques avant l'échéance d'un dépôt, en jours.
+    $settings->add(new admin_setting_configtext(
+        'mod_ose/reminderdays',
+        get_string('reminderdays', 'mod_ose'),
+        get_string('reminderdays_desc', 'mod_ose'),
+        '7,1',
+        '/^\\d+(\\s*,\\s*\\d+)*$/'
+    ));
+
+    // Au-delà de ce nombre de lignes, un dépôt est analysé par une tâche et non dans la page.
+    $settings->add(new admin_setting_configtext(
+        'mod_ose/analysisthreshold',
+        get_string('analysisthreshold', 'mod_ose'),
+        get_string('analysisthreshold_desc', 'mod_ose'),
+        2000,
+        PARAM_INT
+    ));
 }

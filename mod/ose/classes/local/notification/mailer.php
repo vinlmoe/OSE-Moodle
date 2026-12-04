@@ -1,0 +1,351 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_ose\local\notification;
+
+use mod_ose\local\campaign_manager;
+use mod_ose\local\journal;
+use mod_ose\local\source\batch_manager;
+use mod_ose\local\source\sourcedef_manager;
+
+/**
+ * Courriels de la collecte : ouverture, rappels avant échéance, rejet et acceptation d'un dépôt.
+ * Un envoi est d'abord inscrit dans ose_notification, une seule fois par destinataire, source et
+ * occasion, puis expédié par l'API Messages : une panne ou une restauration ne renvoie rien.
+ *
+ * @package   mod_ose
+ * @copyright 2026 Sébastien Lefebvre
+ * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class mailer {
+    /** Ouverture de la collecte. */
+    const TYPE_OPENING = 'opening';
+    /** Rappel automatique avant l'échéance. */
+    const TYPE_REMINDER = 'reminder';
+    /** Relance envoyée à la main par le gestionnaire : même texte que le rappel. */
+    const TYPE_MANUAL = 'manual';
+    /** Dépôt rejeté. */
+    const TYPE_REJECTED = 'rejected';
+    /** Dépôt accepté. */
+    const TYPE_ACCEPTED = 'accepted';
+
+    /** Textes personnalisables. */
+    const TEMPLATES = [self::TYPE_OPENING, self::TYPE_REMINDER, self::TYPE_REJECTED, self::TYPE_ACCEPTED];
+
+    /** Variables remplacées dans les textes. */
+    const PLACEHOLDERS = ['firstname', 'lastname', 'campaign', 'source', 'sources', 'duedate', 'reason', 'url'];
+
+    /** En attente d'expédition. */
+    const STATUS_PENDING = 'pending';
+    /** Expédié. */
+    const STATUS_SENT = 'sent';
+    /** Abandonné : destinataire supprimé ou suspendu. */
+    const STATUS_SKIPPED = 'skipped';
+
+    /** Nombre d'essais avant d'abandonner un envoi. */
+    const MAX_ATTEMPTS = 5;
+
+    /**
+     * Texte d'un courriel : celui de l'instance s'il a été personnalisé, sinon celui de la langue.
+     *
+     * @param int $oseid Instance du module.
+     * @param string $type Type de courriel.
+     * @param string|null $lang Langue du texte par défaut.
+     * @return \stdClass subject, body, custom (bool).
+     */
+    public static function template(int $oseid, string $type, ?string $lang = null): \stdClass {
+        global $DB;
+
+        $type = $type === self::TYPE_MANUAL ? self::TYPE_REMINDER : $type;
+        $custom = $DB->get_record('ose_mail_template', ['oseid' => $oseid, 'type' => $type]);
+        if ($custom) {
+            return (object) ['subject' => $custom->subject, 'body' => (string) $custom->body, 'custom' => true];
+        }
+        $manager = get_string_manager();
+        return (object) [
+            'subject' => $manager->get_string('mail:' . $type . ':subject', 'mod_ose', null, $lang),
+            'body' => $manager->get_string('mail:' . $type . ':body', 'mod_ose', null, $lang),
+            'custom' => false,
+        ];
+    }
+
+    /**
+     * Personnalise le texte d'un courriel pour une instance.
+     *
+     * @param int $oseid Instance du module.
+     * @param string $type Type de courriel.
+     * @param string $subject Objet.
+     * @param string $body Corps.
+     */
+    public static function save_template(int $oseid, string $type, string $subject, string $body): void {
+        global $DB, $USER;
+
+        if (!in_array($type, self::TEMPLATES, true)) {
+            throw new \coding_exception('Unknown mail template: ' . $type);
+        }
+        $record = (object) ['oseid' => $oseid, 'type' => $type, 'subject' => \core_text::substr(trim($subject), 0, 255),
+            'body' => $body, 'usermodified' => $USER->id, 'timemodified' => time()];
+        if ($id = $DB->get_field('ose_mail_template', 'id', ['oseid' => $oseid, 'type' => $type])) {
+            $record->id = $id;
+            $DB->update_record('ose_mail_template', $record);
+        } else {
+            $DB->insert_record('ose_mail_template', $record);
+        }
+        journal::add($oseid, 0, 'mail_template_saved', 'mail_template', 0, ['type' => $type]);
+    }
+
+    /**
+     * Revient au texte par défaut.
+     *
+     * @param int $oseid Instance du module.
+     * @param string $type Type de courriel.
+     */
+    public static function reset_template(int $oseid, string $type): void {
+        global $DB;
+
+        $DB->delete_records('ose_mail_template', ['oseid' => $oseid, 'type' => $type]);
+        journal::add($oseid, 0, 'mail_template_reset', 'mail_template', 0, ['type' => $type]);
+    }
+
+    /**
+     * Inscrit un envoi, s'il ne l'est pas déjà.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param string $type Type de courriel.
+     * @param int $sourcedefid Source attendue, ou 0.
+     * @param int $userid Destinataire.
+     * @param int $refkey Ce qui rend l'envoi unique : instant du rappel, lot décidé.
+     * @return bool Vrai si l'envoi vient d'être inscrit.
+     */
+    public static function queue(\stdClass $campaign, string $type, int $sourcedefid, int $userid, int $refkey = 0): bool {
+        global $DB;
+
+        $key = ['campaignid' => $campaign->id, 'type' => $type, 'sourcedefid' => $sourcedefid, 'userid' => $userid,
+            'refkey' => $refkey];
+        // Sous verrou : deux exécutions simultanées n'inscrivent pas deux fois le même envoi.
+        $lock = \core\lock\lock_config::get_lock_factory('mod_ose_notification')->get_lock('ose_queue_' . $campaign->id, 10);
+        if (!$lock) {
+            throw new \moodle_exception('error:locktimeout', 'mod_ose');
+        }
+        try {
+            if ($DB->record_exists('ose_notification', $key)) {
+                return false;
+            }
+            $DB->insert_record('ose_notification', (object) ($key + ['oseid' => $campaign->oseid,
+                'status' => self::STATUS_PENDING, 'timecreated' => time()]));
+        } finally {
+            $lock->release();
+        }
+        return true;
+    }
+
+    /**
+     * Annonce l'ouverture de la collecte à chaque déposant : un seul courriel, qui liste ses sources.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @return int Nombre d'envois inscrits.
+     */
+    public static function queue_opening(\stdClass $campaign): int {
+        $users = [];
+        foreach (sourcedef_manager::get_all((int) $campaign->id) as $sourcedef) {
+            $users = array_merge($users, sourcedef_manager::depositors($sourcedef));
+        }
+        $count = 0;
+        foreach (array_unique($users) as $userid) {
+            $count += (int) self::queue($campaign, self::TYPE_OPENING, 0, $userid);
+        }
+        return $count;
+    }
+
+    /**
+     * Inscrit les rappels dus : pour chaque source d'une campagne en collecte qui n'a pas de dépôt
+     * en cours, le dernier rappel dont l'instant est passé. L'instant du rappel identifie l'envoi :
+     * il n'est jamais inscrit deux fois pour la même échéance.
+     *
+     * @param int $now Instant courant.
+     * @return int Nombre d'envois inscrits.
+     */
+    public static function queue_reminders(int $now): int {
+        global $DB;
+
+        $days = array_filter(array_map('intval', explode(',', (string) get_config('mod_ose', 'reminderdays'))));
+        $count = 0;
+        foreach ($DB->get_records('ose_campaign', ['state' => campaign_manager::STATE_COLLECTE]) as $campaign) {
+            $sourcedefs = sourcedef_manager::get_all((int) $campaign->id);
+            $current = batch_manager::current_for(array_keys($sourcedefs));
+            foreach ($sourcedefs as $sourcedef) {
+                $batch = $current[$sourcedef->id] ?? null;
+                $deposited = $batch && $batch->state !== batch_manager::STATE_REJECTED;
+                if (!$sourcedef->duedate || $now >= $sourcedef->duedate || $deposited) {
+                    continue;
+                }
+                $triggers = array_filter(array_map(static function (int $day) use ($sourcedef): int {
+                    return $sourcedef->duedate - $day * DAYSECS;
+                }, $days), static function (int $trigger) use ($now): bool {
+                    return $trigger <= $now;
+                });
+                if (!$triggers) {
+                    continue;
+                }
+                foreach (sourcedef_manager::depositors($sourcedef) as $userid) {
+                    $count += (int) self::queue($campaign, self::TYPE_REMINDER, (int) $sourcedef->id, $userid, max($triggers));
+                }
+            }
+        }
+        return $count;
+    }
+
+    /**
+     * Relance à la main les déposants de sources sans dépôt en cours.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass[] $sourcedefs Sources à relancer.
+     * @return int Nombre d'envois inscrits.
+     */
+    public static function remind(\stdClass $campaign, array $sourcedefs): int {
+        $now = time();
+        $count = 0;
+        foreach ($sourcedefs as $sourcedef) {
+            foreach (sourcedef_manager::depositors($sourcedef) as $userid) {
+                $count += (int) self::queue($campaign, self::TYPE_MANUAL, (int) $sourcedef->id, $userid, $now);
+            }
+        }
+        journal::add($campaign->oseid, $campaign->id, 'sources_reminded', 'campaign', $campaign->id, [
+            'sources' => array_values(array_map('intval', array_column($sourcedefs, 'id'))), 'count' => $count]);
+        self::send_pending((int) $campaign->id);
+        return $count;
+    }
+
+    /**
+     * Expédie les envois en attente. Chaque envoi est relu sous verrou : il ne part qu'une fois.
+     *
+     * @param int $campaignid Campagne, ou 0 pour toutes.
+     * @return int Nombre de courriels expédiés.
+     */
+    public static function send_pending(int $campaignid = 0): int {
+        global $DB;
+
+        $params = ['status' => self::STATUS_PENDING] + ($campaignid ? ['campaignid' => $campaignid] : []);
+        $factory = \core\lock\lock_config::get_lock_factory('mod_ose_notification');
+        $sent = 0;
+        foreach ($DB->get_records('ose_notification', $params, 'id ASC') as $pending) {
+            if (!$lock = $factory->get_lock('ose_send_' . $pending->id, 1)) {
+                continue;
+            }
+            try {
+                $notification = $DB->get_record('ose_notification', ['id' => $pending->id, 'status' => self::STATUS_PENDING]);
+                if (!$notification) {
+                    continue;
+                }
+                $status = self::send($notification);
+                $DB->update_record('ose_notification', (object) ['id' => $notification->id, 'status' => $status,
+                    'attempts' => $notification->attempts + 1, 'timesent' => $status === self::STATUS_SENT ? time() : 0]);
+                $sent += (int) ($status === self::STATUS_SENT);
+            } finally {
+                $lock->release();
+            }
+        }
+        return $sent;
+    }
+
+    /**
+     * Expédie un envoi.
+     *
+     * @param \stdClass $notification Envoi.
+     * @return string Nouvel état de l'envoi.
+     */
+    private static function send(\stdClass $notification): string {
+        global $DB;
+
+        $user = $DB->get_record('user', ['id' => $notification->userid, 'deleted' => 0, 'suspended' => 0]);
+        $campaign = $DB->get_record('ose_campaign', ['id' => $notification->campaignid]);
+        $cm = get_coursemodule_from_instance('ose', $notification->oseid);
+        if (!$user || !$campaign || !$cm) {
+            return self::STATUS_SKIPPED;
+        }
+        [$subject, $body, $url] = self::render($notification, $campaign, $user, $cm);
+
+        $message = new \core\message\message();
+        $message->component = 'mod_ose';
+        $message->name = 'depositnotice';
+        $message->userfrom = \core_user::get_noreply_user();
+        $message->userto = $user;
+        $message->subject = $subject;
+        $message->fullmessage = $body;
+        $message->fullmessageformat = FORMAT_PLAIN;
+        $message->fullmessagehtml = text_to_html($body, false, false, true);
+        $message->smallmessage = $subject;
+        $message->notification = 1;
+        $message->contexturl = $url->out(false);
+        $message->contexturlname = format_string($campaign->label);
+        $message->courseid = $cm->course;
+        if (message_send($message)) {
+            return self::STATUS_SENT;
+        }
+        return $notification->attempts + 1 >= self::MAX_ATTEMPTS ? self::STATUS_SKIPPED : self::STATUS_PENDING;
+    }
+
+    /**
+     * Compose un courriel dans la langue du destinataire.
+     *
+     * @param \stdClass $notification Envoi.
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass $user Destinataire.
+     * @param \stdClass $cm Module de cours.
+     * @return array [objet, corps, adresse de la page à ouvrir].
+     */
+    public static function render(\stdClass $notification, \stdClass $campaign, \stdClass $user, \stdClass $cm): array {
+        global $DB;
+
+        $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
+        $url = new \moodle_url('/mod/ose/deposits.php', $params);
+        $values = ['firstname' => $user->firstname, 'lastname' => $user->lastname, 'campaign' => $campaign->label,
+            'source' => '', 'sources' => '', 'duedate' => '', 'reason' => ''];
+        $line = static function (\stdClass $sourcedef) use ($user): string {
+            if (!$sourcedef->duedate) {
+                return $sourcedef->title;
+            }
+            $due = userdate($sourcedef->duedate, get_string('strftimedate', 'langconfig'), $user->timezone);
+            return $sourcedef->title . ' (' . $due . ')';
+        };
+        if ($notification->sourcedefid && ($sourcedef = $DB->get_record('ose_source_def', ['id' => $notification->sourcedefid]))) {
+            $values['source'] = $sourcedef->title;
+            $values['sources'] = '- ' . $line($sourcedef);
+            $values['duedate'] = $sourcedef->duedate
+                ? userdate($sourcedef->duedate, get_string('strftimedate', 'langconfig'), $user->timezone) : '';
+        } else {
+            $mine = \mod_ose\local\responsibility::sources_to_deposit((int) $campaign->id, (int) $user->id);
+            $values['sources'] = implode("\n", array_map(static function (\stdClass $sourcedef) use ($line): string {
+                return '- ' . $line($sourcedef);
+            }, $mine));
+        }
+        if (in_array($notification->type, [self::TYPE_REJECTED, self::TYPE_ACCEPTED], true)) {
+            $batch = $DB->get_record('ose_source_batch', ['id' => $notification->refkey], 'id, rejectreason');
+            if ($batch) {
+                $values['reason'] = (string) $batch->rejectreason;
+                $url = new \moodle_url('/mod/ose/batch.php', $params + ['batchid' => $batch->id]);
+            }
+        }
+        $values['url'] = $url->out(false);
+
+        $template = self::template((int) $notification->oseid, $notification->type, $user->lang);
+        $replace = [];
+        foreach ($values as $name => $value) {
+            $replace['{' . $name . '}'] = $value;
+        }
+        return [strtr($template->subject, $replace), strtr($template->body, $replace), $url];
+    }
+}

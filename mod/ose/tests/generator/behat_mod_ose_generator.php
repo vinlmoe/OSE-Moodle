@@ -83,6 +83,12 @@ class behat_mod_ose_generator extends behat_generator_base {
                 'required' => ['ose', 'campaign', 'title'],
                 'switchids' => ['ose' => 'oseid'],
             ],
+            'source batches' => [
+                'singular' => 'source batch',
+                'datagenerator' => 'batch',
+                'required' => ['ose', 'campaign', 'source', 'user', 'rows'],
+                'switchids' => ['ose' => 'oseid', 'user' => 'userid'],
+            ],
         ];
     }
 
@@ -243,5 +249,25 @@ class behat_mod_ose_generator extends behat_generator_base {
             $data['source'] ?? '',
             $data['line'] ?? ''
         );
+    }
+
+    /**
+     * Dépose un lot pour une source attendue, désignée par son intitulé. « rows » porte les lignes
+     * en JSON : une liste d'objets champ => texte. « state » peut valoir « draft ».
+     *
+     * @param array $data Ligne du tableau.
+     */
+    protected function process_batch(array $data): void {
+        global $DB;
+
+        $campaignid = $this->campaign_id($data['oseid'], $data['campaign']);
+        $sourcedef = $DB->get_record('ose_source_def', ['campaignid' => $campaignid, 'title' => $data['source']], '*', MUST_EXIST);
+        $rows = json_decode($data['rows'], true);
+        if (!is_array($rows)) {
+            throw new Exception('The "rows" column must hold a JSON list of rows.');
+        }
+        \core\session\manager::set_user(\core_user::get_user($data['userid']));
+        $this->get_data_generator()->create_batch($sourcedef, $rows, ['userid' => $data['userid'],
+            'state' => $data['state'] ?? '']);
     }
 }

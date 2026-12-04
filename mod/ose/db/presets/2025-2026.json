@@ -205,6 +205,38 @@
             "realised": [
                 "Oui"
             ]
+        },
+        {
+            "id": "types_heure_fc",
+            "label": "Types d'heure de la formation continue (colonnes du dépôt S3)",
+            "values": [
+                "CM",
+                "TD",
+                "TP",
+                "TC"
+            ],
+            "realised": []
+        },
+        {
+            "id": "financeurs",
+            "label": "Financeurs de la formation continue",
+            "values": [
+                "FC",
+                "FC ENSV",
+                "CHELS",
+                "Organisme partenaire"
+            ],
+            "realised": []
+        },
+        {
+            "id": "lieux_reunion",
+            "label": "Lieux de réunion",
+            "values": [
+                "Agro",
+                "Veto",
+                "Distanciel"
+            ],
+            "realised": []
         }
     ],
     "variables": [
@@ -347,6 +379,48 @@
             "value": "31-08",
             "unit": "",
             "description": "P3 [À CONFIRMER]"
+        },
+        {
+            "id": "s2_type_defaut",
+            "label": "Type d'heure par défaut d'un planning clinique (S2)",
+            "value": "TC",
+            "unit": "",
+            "description": "Collecte des sources"
+        },
+        {
+            "id": "presence_presents",
+            "label": "Présence portée pour un présent en réunion (S8)",
+            "value": "Oui",
+            "unit": "",
+            "description": "Collecte des sources"
+        },
+        {
+            "id": "presence_convoques",
+            "label": "Présence portée pour un convoqué ou un membre sans réunion datée (S8, S12)",
+            "value": "A confirmer",
+            "unit": "",
+            "description": "Collecte des sources"
+        },
+        {
+            "id": "these_role_director",
+            "label": "Type d'encadrement d'une thèse (S4) : directeur ou 1er assesseur",
+            "value": "Directeur de thèse ou 1er assesseur de thèse d'exercice vétérinaire",
+            "unit": "",
+            "description": "Collecte des sources"
+        },
+        {
+            "id": "these_role_president",
+            "label": "Type d'encadrement d'une thèse (S4) : président",
+            "value": "Président thèse, M2, Ing3 (hors encadrant et observateur)",
+            "unit": "",
+            "description": "Collecte des sources"
+        },
+        {
+            "id": "these_role_members",
+            "label": "Type d'encadrement d'une thèse (S4) : membre du jury",
+            "value": "Jury thèse, M2, Ing3 (hors encadrant et observateur)",
+            "unit": "",
+            "description": "Collecte des sources"
         }
     ],
     "tables": [

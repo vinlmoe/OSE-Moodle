@@ -171,7 +171,7 @@ class preview {
             foreach (array_keys($importer->fields()) as $field) {
                 $data[$field] = isset($mapping[$field]) ? (string) ($row['cells'][$mapping[$field]] ?? '') : '';
             }
-            $rows[] = ['line' => $row['line'], 'data' => $data];
+            $rows[] = ['line' => $row['line'], 'sheet' => (string) ($row['sheet'] ?? ''), 'data' => $data];
         }
         return $importer->analyse($campaign, $rows);
     }

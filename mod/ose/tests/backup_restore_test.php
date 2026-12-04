@@ -278,15 +278,120 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * Ajoute à la campagne en collecte deux dépôts successifs d'une source, un fichier, un texte de
+     * courriel personnalisé et une correspondance de colonnes propre à la source.
+     *
+     * @param \stdClass $ose Instance du module.
+     * @param \stdClass $agent Déposant.
+     * @return \stdClass[] [campagne, source attendue, premier lot, second lot].
+     */
+    private function add_deposits(\stdClass $ose, \stdClass $agent): array {
+        global $DB;
+
+        $this->redirectMessages();
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_ose');
+        $campaign = $this->add_referentials($ose, $agent);
+        $sourcedef = $DB->get_record('ose_source_def', ['campaignid' => $campaign->id, 'title' => 'Missions'], '*', MUST_EXIST);
+        $rows = [['meeting' => 'Réunion A', 'date' => '10/02/2026', 'duration' => '2', 'present' => 'Hébrard Élodie']];
+        $first = $generator->create_batch($sourcedef, $rows, ['userid' => $agent->id]);
+        \mod_ose\local\source\batch_manager::reject($first->id, 'Durée à vérifier');
+        $second = $generator->create_batch($sourcedef, $rows, ['userid' => $agent->id]);
+        get_file_storage()->create_file_from_string(['contextid' => \context_module::instance($ose->cmid)->id,
+            'component' => 'mod_ose', 'filearea' => 'batchfile', 'itemid' => $second->id, 'filepath' => '/',
+            'filename' => 'reunions.csv'], 'contenu');
+        \mod_ose\local\notification\mailer::save_template($ose->id, 'reminder', 'Objet maison', 'Corps maison');
+        $DB->insert_record('ose_import_map', (object) ['oseid' => $ose->id, 'timemodified' => time(),
+            'importtype' => \mod_ose\local\source\source_importer::type_for($sourcedef->id), 'mapping' => '{"seance":"meeting"}']);
+        return [$campaign, $sourcedef, $first, $second];
+    }
+
+    /**
+     * Dépôts avec les données utilisateur : lots, lignes, fichiers et envois suivent, reliés aux
+     * objets de la copie ; personne n'est prévenu une seconde fois.
+     */
+    public function test_deposits_with_user_data(): void {
+        global $DB;
+
+        [$course, $ose, $agent] = $this->prepare();
+        [$original, $sourcedef] = $this->add_deposits($ose, $agent);
+        $notified = $DB->count_records('ose_notification', ['campaignid' => $original->id]);
+        $this->assertGreaterThanOrEqual(2, $notified);
+        $newcourseid = $this->backup_and_restore($course, true);
+
+        $copy = $DB->get_record('ose', ['course' => $newcourseid], '*', MUST_EXIST);
+        $campaign = $DB->get_record('ose_campaign', ['oseid' => $copy->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        $newdef = $DB->get_record('ose_source_def', ['campaignid' => $campaign->id, 'title' => 'Missions'], '*', MUST_EXIST);
+        $batches = array_values($DB->get_records('ose_source_batch', ['campaignid' => $campaign->id], 'id'));
+        $this->assertCount(2, $batches);
+        $this->assertSame(['replaced', 'checked'], array_column($batches, 'state'));
+        $this->assertEquals([$newdef->id, $newdef->id], array_column($batches, 'sourcedefid'));
+        $this->assertEquals($agent->id, $batches[0]->userid);
+        $this->assertEquals($batches[1]->id, $batches[0]->replacedby);
+        $this->assertSame('Durée à vérifier', $batches[0]->rejectreason);
+
+        $sheet = $DB->get_record('ose_agent', ['campaignid' => $campaign->id], '*', MUST_EXIST);
+        $line = $DB->get_record('ose_source_line', ['batchid' => $batches[1]->id], '*', MUST_EXIST);
+        $this->assertEquals($sheet->id, $line->agentid);
+        $this->assertEquals($campaign->id, $line->campaignid);
+
+        $cm = get_coursemodule_from_instance('ose', $copy->id);
+        $files = get_file_storage()->get_area_files(
+            \context_module::instance($cm->id)->id,
+            'mod_ose',
+            'batchfile',
+            $batches[1]->id,
+            'filename',
+            false
+        );
+        $this->assertSame(['reunions.csv'], array_values(array_map(static function (\stored_file $file): string {
+            return $file->get_filename();
+        }, $files)));
+
+        $this->assertSame('Objet maison', \mod_ose\local\notification\mailer::template($copy->id, 'reminder')->subject);
+        $this->assertSame('{"seance":"meeting"}', $DB->get_field('ose_import_map', 'mapping', ['oseid' => $copy->id,
+            'importtype' => \mod_ose\local\source\source_importer::type_for($newdef->id)]));
+
+        // Les envois déjà faits sont restaurés comme faits : l'ouverture n'est pas réannoncée.
+        $this->assertSame($notified, $DB->count_records('ose_notification', ['campaignid' => $campaign->id]));
+        $rejected = $DB->get_record('ose_notification', ['campaignid' => $campaign->id, 'type' => 'rejected'], '*', MUST_EXIST);
+        $this->assertEquals($batches[0]->id, $rejected->refkey);
+        $this->assertEquals($newdef->id, $rejected->sourcedefid);
+        $this->assertSame(0, \mod_ose\local\notification\mailer::queue_opening($campaign));
+    }
+
+    /**
+     * Dépôts sans les données utilisateur : ni lots, ni lignes, ni envois ; les textes de courriel
+     * et la correspondance des colonnes suivent.
+     */
+    public function test_deposits_without_user_data(): void {
+        global $DB;
+
+        [$course, $ose, $agent] = $this->prepare();
+        $this->add_deposits($ose, $agent);
+        $newcourseid = $this->backup_and_restore($course, false);
+
+        $copy = $DB->get_record('ose', ['course' => $newcourseid], '*', MUST_EXIST);
+        $campaign = $DB->get_record('ose_campaign', ['oseid' => $copy->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        foreach (['ose_source_batch', 'ose_source_line', 'ose_notification'] as $table) {
+            $this->assertSame(0, $DB->count_records($table, ['campaignid' => $campaign->id]), $table);
+        }
+        $newdef = $DB->get_record('ose_source_def', ['campaignid' => $campaign->id, 'title' => 'Missions'], '*', MUST_EXIST);
+        $this->assertTrue($DB->record_exists('ose_import_map', ['oseid' => $copy->id,
+            'importtype' => \mod_ose\local\source\source_importer::type_for($newdef->id)]));
+        $this->assertTrue(\mod_ose\local\notification\mailer::template($copy->id, 'reminder')->custom);
+    }
+
+    /**
      * Supprimer l'activité emporte tout ce qu'elle porte.
      */
     public function test_delete_instance(): void {
         global $DB;
 
         [, $ose, $agent] = $this->prepare();
-        $this->add_referentials($ose, $agent);
+        $this->add_deposits($ose, $agent);
         $tables = ['ose', 'ose_campaign', 'ose_dept', 'ose_dept_head', 'ose_source_def', 'ose_reopening', 'ose_log', 'ose_agent',
-            'ose_alias', 'ose_unmatched', 'ose_config', 'ose_config_draft', 'ose_import', 'ose_import_map'];
+            'ose_alias', 'ose_unmatched', 'ose_config', 'ose_config_draft', 'ose_import', 'ose_import_map', 'ose_source_batch',
+            'ose_source_line', 'ose_notification', 'ose_mail_template'];
         foreach ($tables as $table) {
             $this->assertGreaterThan(0, $DB->count_records($table), $table);
         }

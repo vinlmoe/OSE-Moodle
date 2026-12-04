@@ -17,6 +17,7 @@
 namespace mod_ose\local;
 
 use mod_ose\local\config\config_manager;
+use mod_ose\local\source\source_importer;
 
 /**
  * Reprises d'une campagne sur la suivante, choisies dans l'assistant de création.
@@ -151,7 +152,6 @@ class campaign_seeder {
         $now = time();
         $shift = $campaign->startdate - $previous->startdate;
         foreach ($DB->get_records('ose_source_def', ['campaignid' => $previous->id], 'sortorder, id') as $def) {
-            unset($def->id);
             $def->campaignid = $campaign->id;
             if ($def->deptid) {
                 // Sans copie des départements, la source reste à réattribuer : mieux vaut aucun
@@ -161,7 +161,18 @@ class campaign_seeder {
             $def->duedate = $def->duedate ? $def->duedate + $shift : 0;
             $def->timecreated = $now;
             $def->timemodified = $now;
-            $DB->insert_record('ose_source_def', $def);
+            $oldid = $def->id;
+            unset($def->id);
+            $newid = $DB->insert_record('ose_source_def', $def);
+            // La correspondance des colonnes est mémorisée par définition de source : elle suit la copie.
+            $map = $DB->get_record('ose_import_map', ['oseid' => $campaign->oseid,
+                'importtype' => source_importer::type_for($oldid)]);
+            if ($map) {
+                unset($map->id);
+                $map->importtype = source_importer::type_for($newid);
+                $map->timemodified = $now;
+                $DB->insert_record('ose_import_map', $map);
+            }
             $count++;
         }
         return $count;

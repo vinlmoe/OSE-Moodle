@@ -398,6 +398,12 @@ class campaign_manager {
             'other' => ['label' => $campaign->label, 'from' => $from, 'to' => $to],
         ])->trigger();
 
+        if ($isstate && $to === self::STATE_COLLECTE) {
+            // Ouverture de la collecte : chaque déposant est prévenu, une seule fois par campagne.
+            \mod_ose\local\notification\mailer::queue_opening($campaign);
+            \mod_ose\local\notification\mailer::send_pending((int) $campaign->id);
+        }
+
         return $campaign;
     }
 

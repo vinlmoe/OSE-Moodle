@@ -33,7 +33,8 @@ class behat_mod_ose extends behat_base {
      * Pages d'une activité, désignée par son nom ou son idnumber.
      *
      * Types reconnus : Activity (page d'arrivée), Campaign (suivi de la campagne), New campaign,
-     * Administration, Dashboards, Log.
+     * Administration, Dashboards, Log, Agents, Departments, Parameters, Parameter versions, Names,
+     * My deposits, Sources, Expected sources, Emails.
      *
      * @param string $type Type de page.
      * @param string $identifier Nom ou idnumber de l'activité.
@@ -52,6 +53,10 @@ class behat_mod_ose extends behat_base {
             'parameters' => 'parameters.php',
             'parameter versions' => 'parameters_versions.php',
             'names' => 'names.php',
+            'my deposits' => 'deposits.php',
+            'sources' => 'sources.php',
+            'expected sources' => 'source_definitions.php',
+            'emails' => 'notifications.php',
         ];
         $key = strtolower($type);
         if (!isset($pages[$key])) {

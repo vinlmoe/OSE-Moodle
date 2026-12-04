@@ -6,6 +6,43 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+## mod_ose 0.3.0 — 2026-12-04
+
+Version 2026120402, alpha. La mise à niveau depuis 0.2.0 crée quatre tables ; aucune donnée
+existante n'est modifiée.
+
+### Ajouté
+
+- Collecte des sources : page « Mes dépôts » pour les déposants désignés (plus proche échéance
+  en tête, badge d'état, une action principale), dépôt par gabarit xlsx, par fichier xlsx, xls
+  ou csv, ou par grille en ligne sans JavaScript.
+- Douze types de source, S1 à S12, une classe `\mod_ose\local\source\<type>` chacun :
+  colonnes, intitulés reconnus, scission d'une ligne à deux types d'heure, lecture de toutes
+  les feuilles d'un planning, colonnes d'heures par type, rôles d'une thèse.
+- Lot de dépôt (`ose_source_batch`, `ose_source_line`) : brouillon, déposé, contrôlé, accepté,
+  rejeté avec motif, remplacé sans suppression. Fichier d'origine et pièces jointes conservés.
+- Analyse commune : colonnes obligatoires, types, dates dans l'année (une date hors période est
+  isolée et signalée, pas rejetée), doublons, rapprochement des noms. Correspondance de
+  colonnes mémorisée par source ; cellules fusionnées propagées. Gros fichier analysé par une
+  tâche ad hoc rejouable.
+- Écran « Sources » du gestionnaire : matrice des sources et des déposants, relance
+  individuelle ou groupée, rapport d'analyse, acceptation et rejet réservés à l'état
+  « contrôlé ». Dépôts à contrôler dans les actions en attente du suivi de la campagne.
+- Écran « Sources attendues » : type, périmètre, échéance et déposants de chaque source.
+- Courriels par l'API Messages : ouverture, rappels avant l'échéance, relance, rejet,
+  acceptation ; textes personnalisables sur la page « Courriels ». Table `ose_notification`
+  qui garantit qu'un rappel n'est jamais envoyé deux fois.
+- Réglages `reminderdays` et `analysisthreshold` ; tâche programmée d'envoi des notifications.
+- Listes et variables des sources ajoutées au jeu de paramètres « 2025-2026 ».
+- Sauvegarde, restauration et confidentialité étendues aux dépôts, aux notifications et aux
+  modèles de courriel.
+
+### Modifié
+
+- Le lecteur de tableaux lit au besoin toutes les feuilles d'un classeur et propage les
+  cellules fusionnées.
+- L'assistant de création reprend la correspondance de colonnes de chaque source.
+
 ## mod_ose 0.2.0 — 2026-12-04
 
 Version 2026120401, alpha. La mise à niveau depuis 0.1.0 crée sept tables ; aucune donnée

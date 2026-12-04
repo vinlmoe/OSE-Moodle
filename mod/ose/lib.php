@@ -105,7 +105,9 @@ function ose_delete_instance($id) {
         $DB->delete_records_select('ose_dept', "campaignid $insql", $params);
         $DB->delete_records_select('ose_source_def', "campaignid $insql", $params);
         $DB->delete_records_select('ose_reopening', "campaignid $insql", $params);
-        foreach (['ose_alias', 'ose_agent', 'ose_unmatched', 'ose_config', 'ose_config_draft', 'ose_import'] as $table) {
+        $tables = ['ose_alias', 'ose_agent', 'ose_unmatched', 'ose_config', 'ose_config_draft', 'ose_import', 'ose_source_line',
+            'ose_source_batch', 'ose_notification'];
+        foreach ($tables as $table) {
             $DB->delete_records_select($table, "campaignid $insql", $params);
         }
     }
@@ -113,8 +115,51 @@ function ose_delete_instance($id) {
     $DB->delete_records('ose_log', ['oseid' => $id]);
     $DB->delete_records('ose_import', ['oseid' => $id]);
     $DB->delete_records('ose_import_map', ['oseid' => $id]);
+    $DB->delete_records('ose_notification', ['oseid' => $id]);
+    $DB->delete_records('ose_mail_template', ['oseid' => $id]);
     $DB->delete_records('ose', ['id' => $id]);
     $transaction->allow_commit();
 
     return true;
+}
+
+/**
+ * Sert les fichiers d'un lot de dépôt : le fichier déposé et ses pièces jointes. Seuls les lisent
+ * le gestionnaire des sources et les déposants désignés pour la source du lot.
+ *
+ * @param stdClass $course Cours.
+ * @param stdClass $cm Module de cours.
+ * @param context $context Contexte.
+ * @param string $filearea Zone de fichiers.
+ * @param array $args Reste du chemin : identifiant du lot, puis nom du fichier.
+ * @param bool $forcedownload Vrai pour forcer le téléchargement.
+ * @param array $options Options d'envoi.
+ * @return bool Faux si le fichier n'est pas servi.
+ */
+function ose_pluginfile($course, $cm, $context, $filearea, $args, $forcedownload, array $options = []) {
+    global $DB, $USER;
+
+    if ($context->contextlevel != CONTEXT_MODULE) {
+        return false;
+    }
+    require_login($course, true, $cm);
+    $areas = [\mod_ose\local\source\batch_manager::AREA_FILE, \mod_ose\local\source\batch_manager::AREA_ATTACHMENT];
+    if (!in_array($filearea, $areas, true) || !has_capability('mod/ose:view', $context)) {
+        return false;
+    }
+    $batchid = (int) array_shift($args);
+    $filename = array_pop($args);
+    $sql = "SELECT b.*
+              FROM {ose_source_batch} b
+              JOIN {ose_campaign} c ON c.id = b.campaignid
+             WHERE b.id = :id AND c.oseid = :oseid";
+    $batch = $DB->get_record_sql($sql, ['id' => $batchid, 'oseid' => $cm->instance]);
+    if (!$batch || !\mod_ose\local\source\batch_manager::can_view($context, $batch, $USER->id)) {
+        return false;
+    }
+    $file = get_file_storage()->get_file($context->id, 'mod_ose', $filearea, $batchid, '/', $filename);
+    if (!$file || $file->is_directory()) {
+        return false;
+    }
+    send_stored_file($file, 0, 0, true, $options);
 }

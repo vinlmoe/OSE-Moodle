@@ -1,0 +1,47 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_ose\task;
+
+use mod_ose\local\source\batch_manager;
+
+/**
+ * Analyse d'un gros dépôt hors de la page. La tâche est idempotente : rejouée, elle ne fait rien
+ * si le lot est déjà contrôlé.
+ *
+ * @package   mod_ose
+ * @copyright 2026 Sébastien Lefebvre
+ * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class analyse_batch extends \core\task\adhoc_task {
+    /**
+     * Nom de la tâche.
+     *
+     * @return string
+     */
+    public function get_name() {
+        return get_string('task:analysebatch', 'mod_ose');
+    }
+
+    /**
+     * Exécution.
+     */
+    public function execute() {
+        $data = $this->get_custom_data();
+        $done = batch_manager::analyse((int) $data->batchid);
+        mtrace('mod_ose: batch ' . (int) $data->batchid . ($done ? ' analysed.' : ' already analysed or gone.'));
+    }
+}

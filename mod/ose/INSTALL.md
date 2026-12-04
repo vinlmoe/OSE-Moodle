@@ -89,9 +89,9 @@ qu'elles n'existent pas.
 |---|---|---|
 | Suivi de la campagne | `campaign.php` | `mod/ose:managecampaign` |
 | Ma déclaration | `view.php` | `mod/ose:declare` |
-| Mes dépôts | `deposits.php` (à venir) | `mod/ose:deposit` et déposant désigné d'au moins une source |
+| Mes dépôts | `deposits.php` | `mod/ose:deposit` et déposant désigné d'au moins une source |
 | Mon département | `department.php` | `mod/ose:viewdepartment` et responsable d'au moins un département |
-| Sources | `sources.php` (à venir) | `mod/ose:managesources` |
+| Sources | `sources.php` | `mod/ose:managesources` |
 | Préremplissage | `prefill.php` (à venir) | `mod/ose:prefill` |
 | Vérification | `verification.php` (à venir) | `mod/ose:verify` |
 | Tableaux de bord | `dashboard.php` | `mod/ose:viewdashboard` |
@@ -302,6 +302,115 @@ reprend ses modifications à partir de la version en vigueur.
 L'export JSON suivi d'un import redonne un paramétrage identique. Un import remplace le
 brouillon, jamais la version en vigueur : il passe par la simulation comme toute modification.
 
+## 6. Collecte des sources
+
+La collecte s'ouvre quand la campagne passe à l'état « collecte ». Chaque source attendue a un
+type (S1 à S12), une échéance et un ou plusieurs déposants désignés.
+
+### Sources attendues et déposants
+
+« Administration » → « Sources attendues » (`source_definitions.php`, `mod/ose:managesources`) :
+intitulé, type, périmètre, échéance, déposants. Un déposant est un utilisateur qui a la capacité
+`mod/ose:deposit` ; un enseignant-chercheur chargé d'une responsabilité particulière peut donc
+être désigné sans changer de rôle. Une personne non désignée n'accède à aucune page de dépôt.
+Les sources et leurs déposants sont repris de la campagne précédente par l'assistant de création,
+avec la correspondance de colonnes déjà mémorisée.
+
+### Les douze types de source
+
+Chaque type est une classe `\mod_ose\local\source\<type>` qui déclare ses colonnes, leurs
+intitulés reconnus et la façon dont une ligne déposée devient une ou plusieurs lignes analysées.
+Les colonnes en gras sont obligatoires.
+
+| Type | Source | Colonnes | Particularités |
+|---|---|---|---|
+| S1 | Cours hors emploi du temps | **agent**, cursus, module, intitulé, **date**, date de fin, **heures**, **type d'heure**, contexte, heures de déplacement, commentaire | Une ligne « type A/type B » avec « 2/1 » heures est scindée, chaque type gardant son coefficient |
+| S2 | Planning clinique d'un service | **agent**, date, date de fin, activité, **heures**, type d'heure, service | Toutes les feuilles du classeur sont lues ; type d'heure par défaut pris dans le paramétrage ; décompte annuel sans date admis |
+| S3 | Formation continue | **agent**, formation, intitulé, **date**, date de fin, une colonne d'heures par type d'heure, financeur, rémunéré par ailleurs | Chaque colonne d'heures remplie donne une ligne |
+| S4 | Thèses et soutenances | **étudiant**, titre, **date**, directeur, président, membres du jury | Chaque rôle renseigné donne une ligne d'encadrement ; plusieurs membres séparés par une virgule |
+| S5 | Encadrements | **agent**, **type d'encadrement**, étudiant, intitulé, date, nombre | Le type est une valeur de la liste du paramétrage |
+| S6 | Calendrier des instances | **instance**, **date**, lieu, **durée** | Une ligne par séance |
+| S7 | Composition des instances et groupes de travail | **instance**, **agent**, statut en réunion, campus | Une ligne par membre |
+| S8 | Réunions de département ou de groupe de travail | **réunion**, date, lieu, durée, présents, convoqués, agent, période | Une ligne par réunion avec ses présents ou ses convoqués, ou une ligne par agent avec un cumul sans date |
+| S9 | Offre de formation (coordination) | **module**, année, semestre, **heures étudiantes**, **responsables** | Plusieurs responsables séparés par une virgule |
+| S10 | Lettres de mission | **agent**, **mission**, **eqTD accordés** | — |
+| S11 | Visites et voyages pédagogiques | **agent**, cursus, module, intitulé, **date**, **demi-journées** | — |
+| S12 | Membres de groupe de travail sans réunion datée | **agent**, **groupe** | Sans date ni durée : la présence reste à confirmer par l'agent |
+
+Les types s'appuient sur le paramétrage de la campagne, jamais sur des valeurs écrites dans le
+code. Listes : `types_heure`, `types_heure_fc`, `contextes`, `financeurs`, `lieux_reunion`,
+`statuts_reunion`, `campus`, `types_encadrement`. Variables : `s2_type_defaut`,
+`presence_presents`, `presence_convoques`, `these_role_director`, `these_role_president`,
+`these_role_members`. Une valeur déposée n'est contrôlée que si la liste correspondante existe
+dans le paramétrage.
+
+### Déposer
+
+« Mes dépôts » (`deposits.php`) liste les sources dont la personne est déposante, la plus proche
+échéance en tête, avec un badge d'état et une seule action principale. Trois façons de déposer :
+
+1. télécharger le gabarit xlsx de la source, le remplir, le redéposer : il est reconnu sans
+   correspondance manuelle ;
+2. déposer son propre fichier xlsx, xls ou csv : si les intitulés ne sont pas reconnus, l'écran
+   de correspondance des colonnes s'affiche, et le choix est mémorisé pour cette source ;
+3. saisir dans la grille en ligne (`deposit_grid.php`), sans JavaScript, avec le bouton « Ajouter
+   des lignes ».
+
+Les trois passent par le même parcours que les imports des référentiels (aperçu, erreurs ligne
+par ligne, confirmation) et par la même analyse. Les cellules fusionnées d'un classeur sont
+propagées à toutes les lignes qu'elles couvrent. Des pièces jointes peuvent accompagner le dépôt ;
+elles sont conservées avec le fichier d'origine.
+
+### Analyse et états d'un lot
+
+Chaque dépôt crée un lot (`ose_source_batch`) et ses lignes (`ose_source_line`).
+
+| État | Signification |
+|---|---|
+| Brouillon | Fichier déposé ou grille en cours, pas encore envoyé |
+| Déposé | Envoyé, analyse en attente |
+| Contrôlé | Analysé : le rapport est disponible, le gestionnaire peut décider |
+| Accepté | Retenu pour le préremplissage |
+| Rejeté | Refusé avec un motif, transmis au déposant |
+| Remplacé | Un dépôt plus récent a pris sa place ; rien n'est supprimé |
+
+L'analyse vérifie les colonnes obligatoires, les types (nombre, date, valeur de liste), les
+doublons et rapproche les noms (section 4). Une date hors de l'année de la campagne n'entraîne
+pas de rejet : la ligne est isolée et signalée. Un nom inconnu rejoint la file « noms à
+rapprocher ». Au-delà du nombre de lignes fixé par le réglage `analysisthreshold` (2000 par
+défaut), l'analyse est confiée à une tâche ad hoc ; elle peut être relancée sans doubler les
+lignes.
+
+### Suivi par le gestionnaire
+
+« Sources » (`sources.php`, `mod/ose:managesources`) : matrice des sources et de leurs déposants,
+état de chaque dépôt, relance individuelle ou groupée, accès au rapport d'analyse (`batch.php`).
+L'acceptation et le rejet (motif obligatoire) ne s'appliquent qu'à un lot à l'état « contrôlé » :
+si deux gestionnaires décident en même temps, le second est refusé. Les dépôts à contrôler
+figurent dans les actions en attente du suivi de la campagne.
+
+Un déposant ne lit et ne télécharge que ses propres lots ; les fichiers sont servis par
+`ose_pluginfile` après ce contrôle.
+
+### Courriels
+
+Les messages passent par l'API Messages de Moodle (fournisseur `depositnotice`, que chacun règle
+dans ses préférences de notification) : ouverture de la collecte, rappels avant l'échéance,
+relance manuelle, rejet, acceptation. « Administration » → « Courriels » (`notifications.php`)
+permet d'en personnaliser l'objet et le texte, avec les variables indiquées à l'écran, ou de
+revenir au texte d'origine.
+
+| Réglage (administration du site → Plugins → OSE) | Défaut | Rôle |
+|---|---|---|
+| `reminderdays` | `7,1` | Jours avant l'échéance auxquels un rappel est envoyé |
+| `analysisthreshold` | `2000` | Nombre de lignes au-delà duquel l'analyse passe en tâche ad hoc |
+
+La tâche programmée « envoi des notifications » (`\mod_ose\task\send_notifications`, toutes les
+quinze minutes) prépare et envoie les messages : le cron de Moodle doit tourner. Chaque message
+est inscrit une seule fois dans `ose_notification` ; un rappel n'est donc jamais envoyé deux fois,
+même après une panne du cron ou une restauration, et un cron resté arrêté plusieurs jours n'envoie
+que le rappel le plus récent.
+
 ## Tests unitaires
 
 Depuis un Moodle où le module est installé et l'environnement de test initialisé :
@@ -320,18 +429,22 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/campaign_seeder_test.php` | Options de reprise par étape de l'assistant ; reprise des départements et des sources attendues ; option annoncée mais pas encore disponible |
 | `tests/responsibility_test.php` | Un agent sans responsabilité ne dépose ni ne lit ; désigné, il le peut dans son seul périmètre ; la responsabilité retirée, il ne le peut plus |
 | `tests/navigation_test.php` | Barre de navigation par rôle et par responsabilité ; frise des états ; filtres de liste ; boutons d'action et badges |
-| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels compris ; suppression de l'instance |
-| `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée |
+| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels et dépôts compris ; suppression de l'instance |
+| `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant |
 | `tests/name_matcher_test.php` | Normalisation ; accents, noms composés, particules, ordre inversé, civilités ; nom d'usage court ; nom de famille seul, ambigu ou non ; alias ; co-intervention ; file et propositions ; décision du gestionnaire ; reprise des alias |
 | `tests/formula_evaluator_test.php` | Opérateurs, fonctions et tables ; chaque erreur de formule et son message ; validation ; détail du calcul ; aucun code exécuté |
 | `tests/config_test.php` | Jeu livré et fixture valides ; formule invalide et référence circulaire refusées avec un message précis ; export JSON puis import identiques ; versions ; enregistrement concurrent refusé ; motif exigé à partir de la déclaration ; campagne clôturée ; brouillon ; reprise ; synthèse et simulation |
 | `tests/agent_test.php` | Dates d'absence lues seulement avec `managehr` ou `verify`, ou par l'agent pour les siennes ; journal sans valeur sensible ; seul le responsable d'un département lit les fiches de ses collègues ; règles de saisie ; filtres, agents sans département, doublons ; reprise ; départements |
 | `tests/import_test.php` | Lecture csv et xlsx ; import du SLE et écarts du rapprochement ; SLE aux colonnes dans le désordre, avec accents et lignes vides ; congé saisi à la main conservé ; erreurs ligne par ligne ; correspondance mémorisée ; double confirmation refusée ; liste des enseignants |
+| `tests/source_types_test.php` | Pour chacun des douze types : gabarit rempli puis redéposé accepté sans correspondance manuelle, fichier valide, colonne obligatoire manquante, date hors période, nom inconnu, doublon, cellules fusionnées, colonnes dans le désordre ; scission d'une ligne à deux types d'heure ; feuilles multiples ; colonnes d'heures de la formation continue ; rôles d'une thèse |
+| `tests/batch_test.php` | Vie d'un lot, remplacement sans suppression ; acceptation et rejet refusés hors de l'état « contrôlé » ; brouillon de grille ; analyse différée rejouable sans doubler les lignes ; nouvelle analyse après rapprochement d'un nom ; un déposant ne lit ni ne télécharge le lot d'un autre, un agent non désigné n'accède à aucun dépôt ; fenêtre de dépôt ; sources attendues ; correspondance de colonnes attachée à la source |
+| `tests/notification_test.php` | Ouverture ; rappels jamais envoyés deux fois, y compris après une panne du cron ; plus de rappel une fois le dépôt fait ; acceptation et rejet ; relance manuelle ; modèle personnalisé ; destinataire supprimé ignoré |
 | `tests/no_hardcoded_values_test.php` | Aucun libellé, aucun nombre distinctif ni aucune formule du jeu livré dans le code (hors langues, tests et fichier de paramétrage) |
 | `tests/lang_test.php` | Chaînes françaises et anglaises : mêmes clés, même ordre, mêmes variables ; chaque état a ses libellés |
 | `tests/behat/campaign.feature` | Un gestionnaire crée une campagne, l'ouvre en collecte puis la ramène en préparation ; chaque rôle arrive sur sa page et ne voit que ce qui le concerne |
 | `tests/behat/parameters.feature` | Un gestionnaire modifie un coefficient et une formule (une formule fautive est refusée), utilise le banc d'essai, lance la simulation, enregistre ; la version précédente reste consultable ; chargement du jeu livré et import JSON ; un agent voit sa situation et pas le paramétrage |
 | `tests/behat/referentials.feature` | Département et affectation d'un agent ; import du SLE et rapprochement ; correspondance des colonnes saisie puis mémorisée ; rapprochement d'un nom et alias ; import sans fichier refusé ; le responsable d'un département lit ses collègues et eux seuls |
+| `tests/behat/deposits.feature` | Un chef de service dépose une source S8, le gestionnaire la rejette avec un motif, le chef redépose, le gestionnaire accepte ; saisie dans la grille en ligne, brouillon puis dépôt ; un agent non désigné n'a pas de page de dépôt ; le gestionnaire ajoute une source attendue, relance un retardataire et personnalise un courriel |
 
 Les scénarios Behat n'utilisent pas JavaScript.
 

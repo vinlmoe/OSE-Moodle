@@ -21,8 +21,10 @@ La version 0.1.0 pose le socle : instance, rôles et capacités, campagnes et le
 confidentialité. La version 0.2.0 ajoute les référentiels : agents, imports de la liste des
 enseignants et du SLE, départements, rapprochement des noms, et le paramétrage des calculs
 (listes, variables, tables, rubriques, formules) avec banc d'essai, simulation et versions. La
-collecte, le préremplissage, la déclaration, le moteur de calcul complet, la vérification et les
-sorties viennent avec les prompts 3 à 10.
+version 0.3.0 ajoute la collecte des sources : douze types de source, dépôt par gabarit, fichier
+ou grille en ligne, analyse, lots acceptés ou rejetés, courriels aux déposants. Le
+préremplissage, la déclaration, le moteur de calcul complet, la vérification et les sorties
+viennent avec les prompts 4 à 10.
 
 ## Le circuit
 

@@ -96,6 +96,16 @@ foreach (['sourcesdue', 'declarationsdue', 'verificationdue'] as $field) {
 }
 echo html_writer::table($table);
 
+// Actions en attente du gestionnaire, la plus pressante d'abord.
+$tocheck = has_capability('mod/ose:managesources', $context) ? campaign_counters::batches_to_check((int) $campaign->id) : 0;
+if ($tocheck) {
+    echo $OUTPUT->heading(get_string('pendingactions', 'mod_ose'), 4);
+    echo html_writer::div(ose_render_actions([
+        get_string('pendingbatches', 'mod_ose', $tocheck) => new moodle_url('/mod/ose/sources.php', ['id' => $cm->id,
+            'campaignid' => $campaign->id, 'status' => 'checked']),
+    ], 'btn btn-primary mr-1 mb-1'), 'mb-3');
+}
+
 // Compteurs.
 echo $OUTPUT->heading(get_string('counters', 'mod_ose'), 4);
 $items = [];
