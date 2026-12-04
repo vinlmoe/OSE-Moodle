@@ -40,6 +40,8 @@ existante n'est modifiée.
 - Reprises « Barèmes et listes », « Agents » et « Alias » de l'assistant de création désormais
   disponibles.
 - Encadré « Ma situation » sur la page de l'agent.
+- Page « Mon département » : entre collègues, seul le responsable d'un département lit les
+  fiches des agents de ce département, en lecture seule et sans les données d'absence.
 - Événements `agent_saved`, `config_saved`, `import_completed`, `name_resolved`.
 - Sauvegarde, restauration et confidentialité étendues aux nouvelles tables.
 

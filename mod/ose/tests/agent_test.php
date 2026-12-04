@@ -114,6 +114,47 @@ final class agent_test extends \advanced_testcase {
     }
 
     /**
+     * Entre collègues, seul le responsable d'un département lit les fiches des agents de ce
+     * département : ni un simple collègue, ni le responsable d'un autre département.
+     */
+    public function test_only_department_head_reads_colleagues(): void {
+        $head = $this->user_with(null);
+        $otherhead = $this->user_with(null);
+        $colleague = $this->user_with(null);
+        $self = $this->user_with(null);
+        $hr = $this->user_with('mod/ose:managehr');
+        $alpha = $this->generator->create_dept($this->campaign, ['name' => 'Alpha']);
+        $beta = $this->generator->create_dept($this->campaign, ['name' => 'Beta']);
+        $this->generator->create_dept_head($alpha, $head->id);
+        $this->generator->create_dept_head($beta, $otherhead->id);
+        $start = make_timestamp(2026, 3, 2);
+        $agent = $this->generator->create_agent($this->campaign, ['userid' => $self->id, 'deptid' => $alpha->id,
+            'onleave' => 1, 'leavestart' => $start, 'leaveend' => $start + WEEKSECS]);
+        $orphan = $this->generator->create_agent($this->campaign, ['lastname' => 'Vasseur']);
+
+        $this->assertTrue(agent_manager::can_view($this->context, $agent, $head->id));
+        $this->assertTrue(agent_manager::can_view($this->context, $agent, $self->id));
+        $this->assertTrue(agent_manager::can_view($this->context, $agent, $hr->id));
+        $this->assertFalse(agent_manager::can_view($this->context, $agent, $otherhead->id));
+        $this->assertFalse(agent_manager::can_view($this->context, $agent, $colleague->id));
+        // Un agent sans département n'a pas de responsable : aucun collègue ne le lit.
+        $this->assertFalse(agent_manager::can_view($this->context, $orphan, $head->id));
+
+        // Le responsable lit la fiche, pas les dates d'absence.
+        $this->assertFalse(agent_manager::can_view_sensitive($this->context, $agent, $head->id));
+        $this->assertObjectNotHasProperty('leavestart', agent_manager::for_reader($this->context, $agent, $head->id));
+
+        // La responsabilité retirée, ou la capacité interdite, il ne lit plus.
+        \mod_ose\local\responsibility::remove_department_head($alpha->id, $head->id);
+        $this->assertFalse(agent_manager::can_view($this->context, $agent, $head->id));
+        $roleid = $this->getDataGenerator()->create_role();
+        assign_capability('mod/ose:viewdepartment', CAP_PROHIBIT, $roleid, $this->context->id, true);
+        role_assign($roleid, $otherhead->id, $this->context->id);
+        $inbeta = $this->generator->create_agent($this->campaign, ['lastname' => 'Marchand', 'deptid' => $beta->id]);
+        $this->assertFalse(agent_manager::can_view($this->context, $inbeta, $otherhead->id));
+    }
+
+    /**
      * Le journal dit quels champs ont changé, jamais les dates d'absence.
      */
     public function test_log_has_no_sensitive_value(): void {

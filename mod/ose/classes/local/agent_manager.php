@@ -53,6 +53,26 @@ class agent_manager {
     }
 
     /**
+     * Dit si une personne peut lire la fiche d'un agent : la RH, le gestionnaire de la campagne et
+     * le validateur lisent toutes les fiches ; l'agent lit la sienne ; entre collègues, seul le
+     * responsable d'un département lit celles des agents de ce département.
+     *
+     * @param \context_module $context Contexte de l'activité.
+     * @param \stdClass $agent Agent.
+     * @param int $userid Personne qui lit.
+     * @return bool
+     */
+    public static function can_view(\context_module $context, \stdClass $agent, int $userid): bool {
+        if ((int) ($agent->userid ?? 0) === $userid && $userid > 0) {
+            return true;
+        }
+        if (has_any_capability(['mod/ose:managehr', 'mod/ose:managecampaign', 'mod/ose:verify'], $context, $userid)) {
+            return true;
+        }
+        return !empty($agent->deptid) && responsibility::can_view_department($context, (int) $agent->deptid, $userid);
+    }
+
+    /**
      * Dit si une personne peut lire les dates d'absence et de maladie d'un agent : la RH, le
      * validateur, et l'agent pour les siennes.
      *

@@ -339,6 +339,9 @@ $string['deptnone'] = 'No department is defined for this campaign.';
 $string['deptsaved'] = 'Department "{$a}" saved.';
 $string['deptdeleted'] = 'Department "{$a}" deleted.';
 $string['deptdeleteconfirm'] = 'Delete the department "{$a}"?';
+$string['mydepartmentof'] = 'My department — {$a}';
+$string['mydepartment_help'] = 'Here you read the records of the staff members of the departments you head, and only theirs. Leave and absence dates are not shown.';
+$string['mydepartmentempty'] = 'No staff member is assigned to this department.';
 
 // Imports.
 $string['import:teachers'] = 'Import the teacher list';

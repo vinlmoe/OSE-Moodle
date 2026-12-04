@@ -128,3 +128,30 @@ Feature: Staff members, departments and name matching
     When I follow "Import the teacher list"
     And I press "Read the file"
     Then I should see "Upload a file or paste its content"
+
+  Scenario: Only the head of a department reads the colleagues of that department
+    Given the following "users" exist:
+      | username | firstname | lastname | email              |
+      | agent2   | Zoé       | Martin   | agent2@example.com |
+    And the following "course enrolments" exist:
+      | user   | course | role    |
+      | agent2 | OSE    | student |
+    And the following "mod_ose > departments" exist:
+      | ose  | campaign  | name  |
+      | ose1 | 2025-2026 | Alpha |
+      | ose1 | 2025-2026 | Beta  |
+    And the following "mod_ose > department heads" exist:
+      | ose  | campaign  | department | user   |
+      | ose1 | 2025-2026 | Alpha      | agent1 |
+    And the following "mod_ose > agents" exist:
+      | ose  | campaign  | lastname | firstname | status | department |
+      | ose1 | 2025-2026 | Roux     | Marc      | EC     | Alpha      |
+      | ose1 | 2025-2026 | Blanc    | Lise      | EC     | Beta       |
+    When I am on the "Service statements" "mod_ose > Activity" page logged in as agent1
+    And I follow "My department"
+    Then I should see "Alpha"
+    And I should see "Roux Marc"
+    And I should not see "Blanc Lise"
+    And I should not see "Petit Nina"
+    When I am on the "Service statements" "mod_ose > Activity" page logged in as agent2
+    Then "My department" "link" should not exist

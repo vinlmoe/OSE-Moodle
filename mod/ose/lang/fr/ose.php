@@ -339,6 +339,9 @@ $string['deptnone'] = 'Aucun département n\'est défini pour cette campagne.';
 $string['deptsaved'] = 'Département « {$a} » enregistré.';
 $string['deptdeleted'] = 'Département « {$a} » supprimé.';
 $string['deptdeleteconfirm'] = 'Supprimer le département « {$a} » ?';
+$string['mydepartmentof'] = 'Mon département — {$a}';
+$string['mydepartment_help'] = 'Vous lisez ici les fiches des agents des départements dont vous êtes responsable, et d\'eux seuls. Les dates de congé ou d\'arrêt n\'y figurent pas.';
+$string['mydepartmentempty'] = 'Aucun agent n\'est affecté à ce département.';
 
 // Imports.
 $string['import:teachers'] = 'Importer la liste des enseignants';

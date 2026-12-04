@@ -90,7 +90,7 @@ qu'elles n'existent pas.
 | Suivi de la campagne | `campaign.php` | `mod/ose:managecampaign` |
 | Ma déclaration | `view.php` | `mod/ose:declare` |
 | Mes dépôts | `deposits.php` (à venir) | `mod/ose:deposit` et déposant désigné d'au moins une source |
-| Mon département | `department.php` (à venir) | `mod/ose:viewdepartment` et responsable d'au moins un département |
+| Mon département | `department.php` | `mod/ose:viewdepartment` et responsable d'au moins un département |
 | Sources | `sources.php` (à venir) | `mod/ose:managesources` |
 | Préremplissage | `prefill.php` (à venir) | `mod/ose:prefill` |
 | Vérification | `verification.php` (à venir) | `mod/ose:verify` |
@@ -155,6 +155,12 @@ campagne.
   un lien vers la liste « à compléter ». Cette liste bloquera la publication du préremplissage.
 - **Reprise.** La campagne suivante reprend les agents inclus et leur département ; les congés,
   propres à une année, ne sont pas reconduits.
+- **Qui lit une fiche.** La RH (`mod/ose:managehr`), le gestionnaire de la campagne et le
+  validateur lisent toutes les fiches ; l'agent lit la sienne. Entre collègues, seul le
+  responsable d'un département lit les fiches des agents de ce département, par la page « Mon
+  département » (`department.php`), en lecture seule et sans les données d'absence. Un simple
+  collègue, ou le responsable d'un autre département, ne lit rien ; un agent sans département
+  n'est lu par aucun collègue.
 - **Données d'absence.** Les dates de congé ou d'arrêt et l'eqTD de congé ne sont lus que par
   les personnes ayant `mod/ose:managehr` ou `mod/ose:verify`, et par l'agent pour les siennes
   (page « Ma déclaration », encadré « Ma situation »). Le journal consigne quels champs ont
@@ -319,13 +325,13 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/name_matcher_test.php` | Normalisation ; accents, noms composés, particules, ordre inversé, civilités ; nom d'usage court ; nom de famille seul, ambigu ou non ; alias ; co-intervention ; file et propositions ; décision du gestionnaire ; reprise des alias |
 | `tests/formula_evaluator_test.php` | Opérateurs, fonctions et tables ; chaque erreur de formule et son message ; validation ; détail du calcul ; aucun code exécuté |
 | `tests/config_test.php` | Jeu livré et fixture valides ; formule invalide et référence circulaire refusées avec un message précis ; export JSON puis import identiques ; versions ; enregistrement concurrent refusé ; motif exigé à partir de la déclaration ; campagne clôturée ; brouillon ; reprise ; synthèse et simulation |
-| `tests/agent_test.php` | Dates d'absence lues seulement avec `managehr` ou `verify`, ou par l'agent pour les siennes ; journal sans valeur sensible ; règles de saisie ; filtres, agents sans département, doublons ; reprise ; départements |
+| `tests/agent_test.php` | Dates d'absence lues seulement avec `managehr` ou `verify`, ou par l'agent pour les siennes ; journal sans valeur sensible ; seul le responsable d'un département lit les fiches de ses collègues ; règles de saisie ; filtres, agents sans département, doublons ; reprise ; départements |
 | `tests/import_test.php` | Lecture csv et xlsx ; import du SLE et écarts du rapprochement ; SLE aux colonnes dans le désordre, avec accents et lignes vides ; congé saisi à la main conservé ; erreurs ligne par ligne ; correspondance mémorisée ; double confirmation refusée ; liste des enseignants |
 | `tests/no_hardcoded_values_test.php` | Aucun libellé, aucun nombre distinctif ni aucune formule du jeu livré dans le code (hors langues, tests et fichier de paramétrage) |
 | `tests/lang_test.php` | Chaînes françaises et anglaises : mêmes clés, même ordre, mêmes variables ; chaque état a ses libellés |
 | `tests/behat/campaign.feature` | Un gestionnaire crée une campagne, l'ouvre en collecte puis la ramène en préparation ; chaque rôle arrive sur sa page et ne voit que ce qui le concerne |
 | `tests/behat/parameters.feature` | Un gestionnaire modifie un coefficient et une formule (une formule fautive est refusée), utilise le banc d'essai, lance la simulation, enregistre ; la version précédente reste consultable ; chargement du jeu livré et import JSON ; un agent voit sa situation et pas le paramétrage |
-| `tests/behat/referentials.feature` | Département et affectation d'un agent ; import du SLE et rapprochement ; correspondance des colonnes saisie puis mémorisée ; rapprochement d'un nom et alias ; import sans fichier refusé |
+| `tests/behat/referentials.feature` | Département et affectation d'un agent ; import du SLE et rapprochement ; correspondance des colonnes saisie puis mémorisée ; rapprochement d'un nom et alias ; import sans fichier refusé ; le responsable d'un département lit ses collègues et eux seuls |
 
 Les scénarios Behat n'utilisent pas JavaScript.
 
