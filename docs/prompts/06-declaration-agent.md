@@ -16,10 +16,15 @@ PAGE « MA DÉCLARATION »
   clavier et lecteur d'écran utilisables, filtres et tri, pagination au-delà de 100 lignes
   (l'enregistrement porte sur la page affichée, et changer de page avec des modifications non
   enregistrées est signalé).
-  Point à arbitrer n° 12 — si l'enregistrement en place est retenu : ajouter un module AMD
-  (amd/src/declaration_grid.js) qui enregistre chaque cellule modifiée par la fonction externe
-  mod_ose_save_line et réaffiche l'eqTD recalculé ; le bouton « Enregistrer » reste, la page
-  fonctionne à l'identique sans le module, et l'étape grunt s'ajoute au contrôle continu.
+- Enregistrement en place : un module AMD/ES6 (amd/src/declaration_grid.js, chargé par
+  js_call_amd) enregistre chaque cellule dès qu'elle est quittée, par la fonction externe
+  mod_ose_save_line (classes/external/save_line.php, déclarée dans db/services.php avec
+  'ajax' => true), puis réaffiche sans recharger la page l'eqTD recalculé, le badge de la
+  ligne, les compteurs des onglets et l'état « enregistré / en cours / en échec » de la
+  cellule. Le commentaire obligatoire est demandé dans la ligne avant l'envoi. Un échec
+  (réseau, session expirée, ligne modifiée ailleurs, règle refusée) laisse la valeur saisie
+  dans le champ, la signale et dit pourquoi ; rien n'est perdu en silence. Le bouton
+  « Enregistrer » reste : sans JavaScript la page fonctionne à l'identique.
 
 CE QUE L'AGENT PEUT FAIRE SUR UNE LIGNE PRÉREMPLIE
 - changer « Réalisé » / « Présence » (liste de valeurs du contexte commun) ;
@@ -84,7 +89,12 @@ MISE EN FORME ET PRATIQUES
 - Toutes les règles (commentaire obligatoire, champs non modifiables, eqTD non saisissable,
   ligne préremplie non supprimable, rubrique fermée, appartenance de la ligne à l'agent) sont
   appliquées par une seule classe côté serveur, que la grille, la page de détail, l'import xlsx
-  et les fonctions externes appellent toutes.
+  et les fonctions externes appellent toutes. Le module AMD n'applique aucune règle : il envoie,
+  et affiche la réponse.
+- Module AMD : source ES6 dans amd/src, version compilée dans amd/build versionnée, chaînes par
+  core/str, appels par core/ajax, messages par core/notification, zone d'état annoncée aux
+  lecteurs d'écran (aria-live) ; aucun gabarit dupliqué côté client (les fragments réaffichés
+  sont rendus par core/templates à partir des mêmes gabarits Mustache).
 - Enregistrement : si la ligne a été modifiée ailleurs depuis l'affichage (autre onglet,
   complément de l'établissement, réouverture close), l'envoi est refusé pour cette ligne avec
   un message qui montre la valeur actuelle ; les autres lignes de la page sont enregistrées.
@@ -105,6 +115,12 @@ MISE EN FORME ET PRATIQUES
 CRITÈRES D'ACCEPTATION
 - Tests Behat (sans JavaScript) : modifier une ligne (commentaire exigé), ajouter une ligne,
   tentative de soumission bloquée par une ligne incomplète, soumission, rappel avant échéance.
+- Un scénario @javascript : une cellule modifiée s'enregistre en place, l'eqTD et le compteur
+  se mettent à jour, et la valeur est toujours là après rechargement de la page.
+- Tests PHPUnit de mod_ose_save_line : mêmes refus que la grille (ligne d'autrui, champ non
+  modifiable, commentaire manquant, rubrique fermée, version périmée).
+- moodle-plugin-ci grunt passe (amd/build à jour) ; l'étape est ajoutée au workflow, et l'étape
+  Behat laisse désormais moodle-plugin-ci démarrer son navigateur piloté.
 - Test : un agent ne peut lire ni modifier la déclaration d'un autre, par l'interface comme par
   les fonctions externes.
 - Test : un enregistrement sur une ligne modifiée entre-temps est refusé sans rien écraser.

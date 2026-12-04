@@ -57,7 +57,9 @@ faut en reprendre est écrit ci-dessous, sections « Mise en forme » et « Bonn
 - Identifiants (classes, fonctions, variables, tables, champs, clés de chaînes) en anglais ;
   commentaires et blocs de documentation en français ; libellés d'interface via `get_string()`.
 - Pages rendues par le serveur, utilisables sans JavaScript. Un module AMD/ES6 (`amd/src`) n'est
-  écrit que comme amélioration d'une page qui fonctionne déjà sans lui (voir « Mise en forme »).
+  écrit que comme amélioration d'une page qui fonctionne déjà sans lui (voir « Mise en forme ») ;
+  le seul prévu est l'enregistrement en place de la grille de déclaration (prompt 6).
+- Rôles : uniquement les rôles standard de Moodle, aucun rôle propre au module (voir « Rôles »).
 
 ## Mise en forme (reprise de StageCompagnon)
 
@@ -76,8 +78,9 @@ actions ; `$OUTPUT->header()`, `$OUTPUT->heading()`, barre de navigation, conten
 
 **Page d'arrivée selon le rôle.** `view.php` enregistre la consultation (achèvement et événement
 `course_module_viewed`) puis redirige chacun vers ce qui l'attend : le gestionnaire vers ses
-actions en attente, classées par priorité ; le chef de service vers ses dépôts ; la direction vers
-les tableaux de bord ; l'agent reste sur sa page « Ma déclaration ».
+actions en attente, classées par priorité ; la direction vers les tableaux de bord ; l'agent
+reste sur sa page « Ma déclaration », où un encadré lui signale, le cas échéant, les sources
+qu'il doit déposer et les déclarations de son département.
 
 **Barre de navigation commune.** Une fonction `ose_render_navlinks($cm, $context)` affiche sous le
 titre, sur toutes les pages, les destinations permises par les capabilities de l'utilisateur, en
@@ -110,10 +113,34 @@ context (json) » valide. Classe de rendu correspondante dans `classes/output` (
 `templatable`). Pas de style ni de script en ligne. `styles.css` reste court : uniquement des
 classes préfixées `ose-`, chacune précédée d'un commentaire disant à quoi elle sert.
 
-**JavaScript.** Aucune page ne dépend de JavaScript : les scénarios Behat tournent sans
-navigateur piloté. Une grille de saisie s'enregistre par un bouton « Enregistrer » ; un module AMD
-peut ensuite y ajouter l'enregistrement en place, sans être nécessaire. Les graphiques
-`core\chart_*` sont toujours doublés du tableau de leurs valeurs.
+**JavaScript.** Aucune page ne dépend de JavaScript : les scénarios Behat des parcours tournent
+sans navigateur piloté. Une grille de saisie s'enregistre par un bouton « Enregistrer ». Seule la
+grille de déclaration de l'agent reçoit en plus un module AMD d'enregistrement en place
+(prompt 6) : le bouton reste, la page fonctionne à l'identique sans le module, et un scénario
+`@javascript` le couvre. Les graphiques `core\chart_*` sont toujours doublés du tableau de leurs
+valeurs.
+
+## Rôles
+
+Le module n'utilise que les rôles standard de Moodle, comme `mod_stage`. Aucun rôle « … OSE » ne
+doit être créé.
+
+| Rôle Moodle | Rôle fonctionnel | Droits dans l'activité |
+|---|---|---|
+| Étudiant (`student`) | Agent | Consulter et corriger sa déclaration ; déposer les sources dont il est le déposant désigné ; lire les déclarations du département dont il est responsable |
+| Enseignant non éditeur (`teacher`) | Direction | Tableaux de bord, lecture de toutes les déclarations, exports |
+| Enseignant (`editingteacher`) | Gestionnaire, validateur, RH | Campagnes, paramétrage, sources, préremplissage, vérification, données RH, exports |
+| Manager (`manager`) | Administration | Tous les droits sur l'activité |
+
+Déposer une source et suivre un département ne sont pas des rôles mais des responsabilités
+portées par des données : un enseignant-chercheur est d'abord un agent, et peut en plus être le
+déposant désigné d'une source (`ose_source_def`) ou le responsable d'un département
+(`ose_dept_head`). Les capabilities `mod/ose:deposit` et `mod/ose:viewdepartment` sont donc
+données à tous les agents ; ce qu'elles ouvrent réellement est borné, côté serveur, aux sources
+et au département que ces tables attribuent à la personne. Une responsabilité se donne et se
+retire dans l'administration du module, sans toucher aux rôles Moodle. Si la RH ne doit pas
+avoir les droits du gestionnaire, cela se règle par une dérogation de permissions sur
+l'activité, documentée dans `INSTALL.md`.
 
 **Accessibilité.** Titres hiérarchisés, libellés associés à chaque champ, tableaux avec en-têtes,
 aucune information portée par la seule couleur, navigation complète au clavier.
@@ -200,7 +227,7 @@ aucune information portée par la seule couleur, navigation complète au clavier
   (`the following "mod_ose > agents" exist`). `tests/behat/behat_mod_ose.php` sait ouvrir chaque
   page du module (`I am on the "OSE" "mod_ose > Verification" page logged in as …`).
 - Behat : scénarios rédigés en anglais (les libellés testés sont ceux de `lang/en`), sans
-  `@javascript`, un fichier `.feature` par parcours.
+  `@javascript` (hors celui de la grille de déclaration), un fichier `.feature` par parcours.
 - Services extérieurs : jamais d'appel réseau en test ; un faux client dans `tests/fixtures/`.
 - Aucune donnée nominative réelle dans le dépôt : noms fictifs partout.
 - `lang/fr/ose.php` et `lang/en/ose.php` sont complets tous les deux, dans le même ordre,
@@ -213,7 +240,8 @@ aucune information portée par la seule couleur, navigation complète au clavier
   `mustache`, `phpunit`, `behat`), sur trois combinaisons : la borne basse annoncée par
   `version.php` avec PostgreSQL ; la version déployée avec PostgreSQL, où la couverture est
   mesurée (pcov) et les scénarios Behat joués sans JavaScript sur le serveur intégré de PHP ; la
-  même avec MariaDB. `grunt` s'ajoute le jour où un module AMD existe.
+  même avec MariaDB. À partir du prompt 6, l'étape `grunt` s'ajoute et Behat démarre son
+  navigateur piloté pour le scénario `@javascript` de la grille.
 - Ne jamais ignorer, désactiver ni mettre en quarantaine un test pour obtenir un contrôle vert.
 
 **Fin de chaque session.** Avant de rendre la main : `phpcs` sans écart ; PHPUnit et Behat joués

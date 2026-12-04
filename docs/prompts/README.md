@@ -51,7 +51,8 @@ sorties) est inchangé. Sont modifiés :
 | Sujet | Version d'origine | Version adaptée |
 |---|---|---|
 | Langue du code | Code, commentaires et identifiants en anglais | Identifiants en anglais, commentaires et blocs de documentation en français |
-| JavaScript | Modules AMD ; grille à modification en place et enregistrement automatique | Pages utilisables sans JavaScript ; enregistrement par bouton ; module AMD seulement en amélioration (prompt 6) |
+| JavaScript | Modules AMD ; grille à modification en place et enregistrement automatique | Pages utilisables sans JavaScript ; un seul module AMD, l'enregistrement en place de la grille de déclaration, en amélioration d'une grille qui s'enregistre aussi par bouton (prompt 6) |
+| Rôles | Cinq rôles propres « … OSE » | Rôles standard de Moodle seulement ; déposer et suivre un département sont des responsabilités portées par des données |
 | Onglets | Écrans organisés en onglets | Pages reliées par `tabtree` ou par une page sommaire « Administration » |
 | Navigation | Tableau de bord unique adapté au rôle | Page d'arrivée par rôle et barre de navigation commune en boutons |
 | Imports | Correspondance de colonnes mémorisée | Idem, plus gabarit, aperçu avant écriture et erreurs ligne par ligne partout |
@@ -62,7 +63,7 @@ sorties) est inchangé. Sont modifiés :
 | Prompt 12 | Absent | Guides par public avec captures rejouables ; analyse avant mise en production |
 
 Deux écarts volontaires avec `mod_stage` : la logique vit dans des classes plutôt que dans un
-`locallib.php` unique, et le module crée ses propres rôles si le point 11 ci-dessous le retient.
+`locallib.php` unique, et la grille de déclaration reçoit un module AMD.
 
 ## Points [À CONFIRMER]
 
@@ -99,5 +100,10 @@ Deux écarts volontaires avec `mod_stage` : la logique vit dans des classes plut
 | 8 | Une instance unique du module pour toutes les campagnes (retenu) ou une instance par année ? | prompt 1 |
 | 9 | Le responsable de département doit-il voir les déclarations de son département, ou seulement leur état ? | prompt 6 |
 | 10 | Qui a le droit de modifier le paramétrage des calculs (gestionnaire seul, ou validation par un second rôle) ? | prompt 2 |
-| 11 | Rôles : cinq rôles propres « … OSE » (retenu), ou les seuls rôles standard de Moodle comme dans `mod_stage` (étudiant, enseignant non éditeur, enseignant, manager) ? | prompt 1 |
-| 12 | Grille de déclaration : enregistrement par bouton seul (retenu), ou module AMD d'enregistrement en place dès la première version ? | prompt 6 |
+
+## Points arbitrés
+
+| Question | Décision | Où |
+|---|---|---|
+| Rôles propres au module ou rôles standard de Moodle ? | Rôles standard uniquement : un enseignant-chercheur peut avoir une responsabilité particulière qui lui permet de déposer, ce n'est pas un rôle à part. | `CLAUDE.md` « Rôles », prompts 1 et 3 |
+| Grille de déclaration : bouton seul ou enregistrement en place ? | Enregistrement en place par module AMD dès la première version, le bouton restant disponible. | prompt 6 |

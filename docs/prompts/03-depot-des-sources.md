@@ -9,7 +9,9 @@ PRINCIPE
 - Le gestionnaire définit, par campagne, la liste des SOURCES ATTENDUES (table ose_source_def) :
   type de source, intitulé, déposant désigné (utilisateur ou responsable d'un département),
   échéance, caractère obligatoire. La liste est reprise de la campagne précédente.
-- Le déposant (mod/ose:deposit) voit ses sources attendues et, pour chacune : télécharge le gabarit
+  Le déposant n'a pas de rôle Moodle particulier : c'est le plus souvent un agent, qui garde sa
+  propre déclaration. Le désigner ou le remplacer se fait ici, sans toucher aux rôles.
+- Le déposant (mod/ose:deposit ET désigné pour la source) voit ses sources attendues et, pour chacune : télécharge le gabarit
   xlsx, dépose son fichier (xlsx, xls, csv) ou saisit les lignes dans une grille en ligne.
 - Chaque dépôt (table ose_source_batch) suit le cycle :
   brouillon → déposé → contrôlé (rapport d'analyse) → accepté | rejeté (motif) → remplacé.
@@ -67,8 +69,8 @@ SUIVI
 - Toute ligne importée conserve : lot d'origine, numéro de ligne dans le fichier, déposant.
 
 MISE EN FORME ET PRATIQUES
-- Page d'arrivée du chef de service : la liste de ses sources attendues, la plus proche de son
-  échéance en tête, un badge d'état par source et une seule action principale par ligne
+- Page « Mes dépôts » (annoncée par un encadré sur la page d'arrivée de l'agent qui en a) : la
+  liste de ses sources attendues, la plus proche de son échéance en tête, un badge d'état par source et une seule action principale par ligne
   (« Déposer », « Corriger », « Voir le rapport »). Pour le gestionnaire, les dépôts à contrôler
   rejoignent ses actions en attente, classées par priorité (échéance dépassée, puis proche,
   puis le reste).
@@ -103,6 +105,7 @@ CRITÈRES D'ACCEPTATION
   nom inconnu, doublon, cellules fusionnées, scission CM/TD, colonnes dans le désordre.
 - Test Behat : un chef de service dépose S8, le gestionnaire rejette avec motif, le chef redépose,
   le gestionnaire accepte.
-- Test : un déposant ne peut ni lire ni télécharger le lot d'un autre déposant.
+- Test : un déposant ne peut ni lire ni télécharger le lot d'un autre déposant ; un agent qui
+  n'est désigné pour aucune source n'accède à aucune page de dépôt.
 - phpcs sans écart, suite verte sur PostgreSQL et MariaDB, version.php et CHANGELOG.md à jour.
 ```

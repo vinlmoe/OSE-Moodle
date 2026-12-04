@@ -39,24 +39,33 @@ DÉPÔT (à la racine, en plus de ce qui s'y trouve déjà)
     intégré de PHP (php -S localhost:8000 -t moodle), les scénarios n'utilisant pas JavaScript.
   Ajuster les branches si le point à arbitrer n° 5 donne une autre version de plateforme.
 
-CAPABILITIES (db/access.php) et rôles types
-- mod/ose:view                  voir l'activité
-- mod/ose:declare               agent : consulter et corriger sa propre déclaration
-- mod/ose:deposit               chef de service / responsable de département : déposer des sources
-- mod/ose:viewdepartment        responsable de département : lire les déclarations de son département
-- mod/ose:managesources         gestionnaire : valider, rejeter, relancer les sources et les API
-- mod/ose:prefill               gestionnaire : générer et publier le préremplissage
-- mod/ose:verify                gestionnaire : vérifier, décider, valider les déclarations
-- mod/ose:managecampaign        gestionnaire : créer, ouvrir, fermer, clôturer une campagne ; barèmes
-- mod/ose:managehr              RH : importer le SLE, modifier statut, quotité, congés
-- mod/ose:export                gestionnaire, direction : exports de paiement, tableau détaillé, CNECA
-- mod/ose:viewdashboard         direction : tableaux de bord agrégés
-- mod/ose:viewall               lire toutes les déclarations
-Fournis, dans INSTALL.md §2, le tableau « capacité | objet | archétypes » (editingteacher,
-manager…) et la procédure de création des rôles « Agent OSE », « Chef de service OSE »,
-« Gestionnaire OSE », « RH OSE », « Direction OSE » (point à arbitrer n° 11 : à défaut, s'en
-tenir aux rôles standard de Moodle et le dire dans ce même §2).
-Le département d'un responsable vient de la table des départements, pas des groupes Moodle.
+CAPABILITIES (db/access.php) — rôles standard de Moodle uniquement, aucun rôle à créer
+(archétypes entre crochets ; manager les reçoit toutes)
+- mod/ose:addinstance           ajouter l'activité à un cours [editingteacher]
+- mod/ose:view                  voir l'activité [student, teacher, editingteacher]
+- mod/ose:declare               agent : consulter et corriger sa propre déclaration [student]
+- mod/ose:deposit               déposer les sources dont on est le déposant désigné [student, editingteacher]
+- mod/ose:viewdepartment        lire les déclarations du département dont on est responsable [student]
+- mod/ose:managesources         gestionnaire : valider, rejeter, relancer les sources et les API [editingteacher]
+- mod/ose:prefill               gestionnaire : générer et publier le préremplissage [editingteacher]
+- mod/ose:verify                gestionnaire : vérifier, décider, valider les déclarations [editingteacher]
+- mod/ose:managecampaign        gestionnaire : créer, ouvrir, fermer, clôturer une campagne ; barèmes [editingteacher]
+- mod/ose:managehr              RH : importer le SLE, modifier statut, quotité, congés [editingteacher]
+- mod/ose:export                exports de paiement, tableau détaillé, CNECA [teacher, editingteacher]
+- mod/ose:viewdashboard         direction : tableaux de bord agrégés [teacher, editingteacher]
+- mod/ose:viewall               lire toutes les déclarations [teacher, editingteacher]
+Rôles fonctionnels : agent = Étudiant (student) ; direction = Enseignant non éditeur (teacher) ;
+gestionnaire, validateur et RH = Enseignant (editingteacher) ; administration = Manager.
+Chef de service et responsable de département ne sont PAS des rôles : un enseignant-chercheur
+est un agent qui peut, en plus, porter une responsabilité. mod/ose:deposit et
+mod/ose:viewdepartment sont donc donnés à tous les agents, et une seule classe
+(mod_ose\local\responsibility) répond, côté serveur, à « cette personne peut-elle déposer cette
+source ? » (déposant désigné de la source, prompt 3) et « peut-elle lire cette déclaration ? »
+(responsable du département de l'agent, table ose_dept_head — pas les groupes Moodle). Toute
+page et toute fonction externe passe par elle ; la capability seule n'ouvre rien.
+Fournis, dans INSTALL.md §2, le tableau « rôle Moodle | rôle fonctionnel | droits », le tableau
+« capacité | objet | archétypes », la phrase « aucun rôle propre au module ne doit être créé »,
+et la dérogation de permissions à poser si la RH ne doit pas avoir les droits du gestionnaire.
 
 CAMPAGNE (table ose_campaign)
 Champs : instance, libellé (« 2025-2026 »), date de début et de fin d'année universitaire, état,
@@ -94,8 +103,10 @@ enregistré (acteur, date, objet, détail JSON) et déclenche un événement Moo
 
 PAGES D'ARRIVÉE (view.php redirige selon le rôle, après avoir enregistré la consultation)
 - Agent : reste sur view.php — état de sa déclaration, échéance, accès à l'historique de ses
-  campagnes.
-- Chef de service : sources attendues de lui, état de chaque dépôt.
+  campagnes. S'il porte une responsabilité, un encadré en tête le dit : sources attendues de
+  lui avec l'état de chaque dépôt, lien vers les déclarations de son département. Les boutons
+  « Mes dépôts » et « Mon département » n'apparaissent dans la barre que pour ceux qui ont
+  quelque chose à y voir.
 - Gestionnaire : frise des états de la campagne, compteurs (sources reçues / attendues,
   déclarations publiées, soumises, à vérifier, validées), actions de transition.
 - Direction : tableaux de bord (page vide à ce stade, remplie au prompt 9).
@@ -131,6 +142,10 @@ CRITÈRES D'ACCEPTATION
 - Test Behat (sans JavaScript) : un gestionnaire crée une campagne, l'ouvre en collecte puis la
   ramène en préparation.
 - Sauvegarde/restauration d'une instance avec deux campagnes sans perte (test PHPUnit).
-- Chaque rôle arrive sur sa page et ne voit dans la barre que ce que ses capabilities permettent.
+- Chaque rôle arrive sur sa page et ne voit dans la barre que ce que ses capabilities et ses
+  responsabilités permettent.
+- Test : un agent sans responsabilité ne peut ni déposer ni lire la déclaration d'un collègue,
+  malgré ses capabilities ; désigné déposant ou responsable, il le peut, dans ce seul périmètre ;
+  la responsabilité retirée, il ne le peut plus.
 - version.php, CHANGELOG.md, README.md et INSTALL.md à jour ; chaînes fr et en complètes.
 ```
