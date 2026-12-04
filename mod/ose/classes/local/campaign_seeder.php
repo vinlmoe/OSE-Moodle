@@ -17,6 +17,7 @@
 namespace mod_ose\local;
 
 use mod_ose\local\config\config_manager;
+use mod_ose\local\connector\hp_rules;
 use mod_ose\local\source\source_importer;
 
 /**
@@ -52,7 +53,7 @@ class campaign_seeder {
             'instances' => ['step' => self::STEP_REFERENTIALS, 'available' => false, 'default' => true],
             'aliases' => ['step' => self::STEP_REFERENTIALS, 'available' => true, 'default' => true],
             'importtemplates' => ['step' => self::STEP_REFERENTIALS, 'available' => false, 'default' => true],
-            'hprules' => ['step' => self::STEP_REFERENTIALS, 'available' => false, 'default' => true],
+            'hprules' => ['step' => self::STEP_REFERENTIALS, 'available' => true, 'default' => true],
             'coordinations' => ['step' => self::STEP_SEEDDATA, 'available' => false, 'default' => false],
             'visits' => ['step' => self::STEP_SEEDDATA, 'available' => false, 'default' => false],
             'missions' => ['step' => self::STEP_SEEDDATA, 'available' => false, 'default' => false],
@@ -107,6 +108,9 @@ class campaign_seeder {
         }
         if (in_array('sourcedefs', $selected, true)) {
             $done['sourcedefs'] = self::copy_source_definitions($campaign, $previous, $deptmap);
+        }
+        if (in_array('hprules', $selected, true)) {
+            $done['hprules'] = hp_rules::copy($campaign, $previous);
         }
         return $done;
     }

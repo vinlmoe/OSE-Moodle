@@ -1,0 +1,32 @@
+{
+ "response": {
+  "numFound": 2,
+  "start": 0,
+  "docs": [
+   {
+    "docid": "1010",
+    "halId_s": "hal-0010",
+    "title_s": [
+     "Article hors collection"
+    ],
+    "authFullName_s": [
+     "P. Marchand"
+    ],
+    "journalTitle_s": "Revue fictive",
+    "producedDateY_i": 2024
+   },
+   {
+    "docid": "1011",
+    "halId_s": "hal-0011",
+    "title_s": [
+     "Homonyme possible"
+    ],
+    "authFullName_s": [
+     "Paul Marchand-Dupuis"
+    ],
+    "journalTitle_s": "Revue fictive",
+    "producedDateY_i": 2024
+   }
+  ]
+ }
+}

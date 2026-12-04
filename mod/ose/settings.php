@@ -59,4 +59,59 @@ if ($ADMIN->fulltree) {
         2000,
         PARAM_INT
     ));
+
+    // Connecteurs : ce qui sort de Moodle va vers ces deux services, et nulle part ailleurs.
+    $settings->add(new admin_setting_heading(
+        'mod_ose/connectorsheading',
+        get_string('settings:connectors', 'mod_ose'),
+        get_string('settings:connectors_desc', 'mod_ose')
+    ));
+    $settings->add(new admin_setting_configtext(
+        'mod_ose/hpurl',
+        get_string('settings:hpurl', 'mod_ose'),
+        get_string('settings:hpurl_desc', 'mod_ose'),
+        '',
+        PARAM_URL
+    ));
+    $settings->add(new admin_setting_configtext(
+        'mod_ose/hpuser',
+        get_string('settings:hpuser', 'mod_ose'),
+        get_string('settings:hpuser_desc', 'mod_ose'),
+        '',
+        PARAM_RAW_TRIMMED
+    ));
+    $settings->add(new admin_setting_configpasswordunmask(
+        'mod_ose/hppassword',
+        get_string('settings:hppassword', 'mod_ose'),
+        get_string('settings:hppassword_desc', 'mod_ose'),
+        ''
+    ));
+    $settings->add(new admin_setting_configtext(
+        'mod_ose/halurl',
+        get_string('settings:halurl', 'mod_ose'),
+        get_string('settings:halurl_desc', 'mod_ose'),
+        'https://api.archives-ouvertes.fr/search',
+        PARAM_URL
+    ));
+    $settings->add(new admin_setting_configtext(
+        'mod_ose/halcollection',
+        get_string('settings:halcollection', 'mod_ose'),
+        get_string('settings:halcollection_desc', 'mod_ose'),
+        '',
+        PARAM_ALPHANUMEXT
+    ));
+    $settings->add(new admin_setting_configtext(
+        'mod_ose/haldoctype',
+        get_string('settings:haldoctype', 'mod_ose'),
+        get_string('settings:haldoctype_desc', 'mod_ose'),
+        'ART',
+        PARAM_ALPHANUMEXT
+    ));
+    $settings->add(new admin_setting_configtext(
+        'mod_ose/halyearsback',
+        get_string('settings:halyearsback', 'mod_ose'),
+        get_string('settings:halyearsback_desc', 'mod_ose'),
+        2,
+        PARAM_INT
+    ));
 }

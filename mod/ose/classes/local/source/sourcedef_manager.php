@@ -63,7 +63,7 @@ class sourcedef_manager {
         global $DB;
 
         campaign_manager::require_not_closed($campaign);
-        if (!in_array($data->sourcetype, source_type::codes(), true)) {
+        if (!in_array($data->sourcetype, array_merge(source_type::codes(), source_type::connector_codes()), true)) {
             throw new \moodle_exception('error:sourcetype', 'mod_ose', '', $data->sourcetype);
         }
         $now = time();

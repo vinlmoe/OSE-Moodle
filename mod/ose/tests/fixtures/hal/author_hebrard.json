@@ -1,0 +1,34 @@
+{
+ "response": {
+  "numFound": 2,
+  "start": 0,
+  "docs": [
+   {
+    "docid": "1001",
+    "halId_s": "hal-0001",
+    "title_s": [
+     "Étude des sols"
+    ],
+    "authFullName_s": [
+     "Élodie Hébrard",
+     "Jean Tiers"
+    ],
+    "journalTitle_s": "Revue fictive",
+    "producedDateY_i": 2024,
+    "doiId_s": "10.1000/a1"
+   },
+   {
+    "docid": "1020",
+    "halId_s": "hal-0020",
+    "title_s": [
+     "Article déposé ailleurs"
+    ],
+    "authFullName_s": [
+     "E. Hébrard"
+    ],
+    "journalTitle_s": "Revue fictive",
+    "producedDateY_i": 2024
+   }
+  ]
+ }
+}

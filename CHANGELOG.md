@@ -6,6 +6,47 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+## mod_ose 0.4.0 — 2026-12-04
+
+Version 2026120403, alpha. La mise à niveau depuis 0.3.0 crée deux tables (`ose_hp_rule`,
+`ose_connector_state`) ; aucune donnée existante n'est modifiée.
+
+### Ajouté
+
+- Connecteurs (`\mod_ose\local\connector`) : interface `connector` (test_connection, fetch,
+  map), client séparé du connecteur, exécution par `sync_manager`. Chaque synchronisation crée un
+  lot de source soumis au contrôle et à l'acceptation ; aucune n'écrit dans les déclarations.
+- Page « Connecteurs » : état, dernière synchronisation réussie, dernier échec, âge du cache,
+  boutons « Tester la connexion » et « Synchroniser maintenant ».
+- Cache de la dernière réponse valide et bascule sur ce cache, annoncée à l'écran, quand le
+  service ne répond pas. Synchronisation reprenable, sans lot à moitié écrit ni doublon.
+- Emploi du temps (type C1) : import du fichier « Extraction HP » par le parcours commun,
+  conversion des durées, développement des périodes en une séance par semaine, lignes non
+  retenues avec leur motif. Le client du service web ne fait encore que tester l'adresse : ses
+  opérations restent à renseigner pour l'établissement.
+- Moteur de règles de classement (`ose_hp_rule`) : règles ordonnées et éditables, jeu
+  « 2025-2026 » livré, compteur de séances par règle, simulation avant application, reprise
+  d'une campagne à l'autre.
+- Contrôles de l'emploi du temps : périodes développées, lignes non retenues, séances à
+  plusieurs enseignants, chevauchements, enseignants non reconnus, et deux listes de
+  signalement pour le validateur.
+- Publications (type C2) : requête sur la collection de l'établissement, attribution aux
+  agents, dédoublonnage, requête de contrôle par auteur dont les résultats sont proposés « à
+  vérifier » et retenus ou écartés par le gestionnaire.
+- Annuaire : point d'extension `directory_client` pour un export RH automatisé.
+- Réglages du site `hpurl`, `hpuser`, `hppassword`, `halurl`, `halcollection`, `haldoctype`,
+  `halyearsback` ; tâches planifiées `sync_hyperplanning` et `sync_hal`.
+- Liste `hp_types_decomptes` et variables `hp_type_ete`, `hp_statuts_signales`,
+  `hal_statuts_controle` ajoutées au jeu de paramètres « 2025-2026 ».
+- Sauvegarde et restauration des règles de classement ; confidentialité : auteur d'une règle,
+  et envoi du nom de l'agent à l'archive ouverte déclaré.
+
+### Modifié
+
+- Un type de source peut être alimenté par un connecteur : il n'est pas proposé aux déposants,
+  et l'acceptation ou le rejet de son lot n'envoie pas de courriel.
+- Le rapport d'un lot compte les propositions à vérifier.
+
 ## mod_ose 0.3.0 — 2026-12-04
 
 Version 2026120402, alpha. La mise à niveau depuis 0.2.0 crée quatre tables ; aucune donnée

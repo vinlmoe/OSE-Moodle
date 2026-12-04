@@ -45,6 +45,7 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
             new restore_path_element('ose_dept', '/activity/ose/campaigns/campaign/depts/dept'),
             new restore_path_element('ose_source_def', '/activity/ose/campaigns/campaign/sourcedefs/sourcedef'),
             new restore_path_element('ose_config', '/activity/ose/campaigns/campaign/configs/config'),
+            new restore_path_element('ose_hp_rule', '/activity/ose/campaigns/campaign/hprules/hprule'),
             new restore_path_element('ose_import_map', '/activity/ose/importmaps/importmap'),
             new restore_path_element('ose_mail_template', '/activity/ose/mailtemplates/mailtemplate'),
         ];
@@ -274,6 +275,20 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
             $data->objectid = $this->mapped_user($data->objectid);
         }
         $DB->insert_record('ose_log', $data);
+    }
+
+    /**
+     * Règle de classement des séances.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_hp_rule($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->usermodified = $this->mapped_user($data->usermodified);
+        $DB->insert_record('ose_hp_rule', $data);
     }
 
     /**

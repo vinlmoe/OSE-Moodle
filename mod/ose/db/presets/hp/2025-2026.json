@@ -1,0 +1,235 @@
+{
+    "rules": [
+        {
+            "name": "1. Mémo commençant par CM",
+            "fields": "memo",
+            "pattern": "^\\s*CM\\b",
+            "effect": "type",
+            "value": "CM",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 1
+        },
+        {
+            "name": "1. Mémo mentionnant TD ou TDn",
+            "fields": "memo",
+            "pattern": "\\bTD\\d*\\b",
+            "effect": "type",
+            "value": "TD",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 1
+        },
+        {
+            "name": "2. Mémo contenant NP",
+            "fields": "memo",
+            "pattern": "NP",
+            "effect": "type",
+            "value": "NP",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 1
+        },
+        {
+            "name": "2. Mémo contenant TT ou TD",
+            "fields": "memo",
+            "pattern": "TT|TD",
+            "effect": "type",
+            "value": "TD",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 1
+        },
+        {
+            "name": "2. Mémo contenant TP",
+            "fields": "memo",
+            "pattern": "TP",
+            "effect": "type",
+            "value": "TP",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 1
+        },
+        {
+            "name": "2. Mémo contenant CM",
+            "fields": "memo",
+            "pattern": "CM",
+            "effect": "type",
+            "value": "CM",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 1
+        },
+        {
+            "name": "3. Matières cliniques, hors rotations [liste à compléter]",
+            "fields": "subject",
+            "pattern": "^(?!.*rotation).*clinique",
+            "effect": "type",
+            "value": "TC",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 1
+        },
+        {
+            "name": "3. Matières EP",
+            "fields": "subject",
+            "pattern": "\\bEP\\b",
+            "effect": "type",
+            "value": "TD",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 1
+        },
+        {
+            "name": "4. Examens et rattrapages",
+            "fields": "subject",
+            "pattern": "examen|rattrapage",
+            "effect": "type",
+            "value": "Exam",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 1
+        },
+        {
+            "name": "4. Réservations de salle, matière à préciser",
+            "fields": "subject",
+            "pattern": "r[ée]servation|[àa] pr[ée]ciser",
+            "effect": "type",
+            "value": "Réservation",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 1
+        },
+        {
+            "name": "4. Réunions, événements, stages, vacances, rotations",
+            "fields": "subject",
+            "pattern": "r[ée]union|[ée]v[èeé]nement|stage|vacances|rotation",
+            "effect": "type",
+            "value": "Autres",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 1
+        },
+        {
+            "name": "5. Promotion entière dans une seule salle",
+            "fields": "public",
+            "pattern": "\\b(?:gr(?:oupe)?|g)\\.?\\s*\\d+\\b",
+            "effect": "promotion",
+            "value": "CM",
+            "altvalue": "TD",
+            "scopetypes": "CM, TD",
+            "scopecursus": "Veto, Ingenieur",
+            "enabled": 1
+        },
+        {
+            "name": "6. Matière EP, A5 ou A6",
+            "fields": "subject",
+            "pattern": "\\bEP\\b|A5|A6",
+            "effect": "cursus",
+            "value": "Veto",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 1
+        },
+        {
+            "name": "6. Mention Bachelor",
+            "fields": "subject,memo,public",
+            "pattern": "bachelor",
+            "effect": "cursus",
+            "value": "Bachelor",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 1
+        },
+        {
+            "name": "6. Mention Master",
+            "fields": "subject,memo,public",
+            "pattern": "master",
+            "effect": "cursus",
+            "value": "Master",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 1
+        },
+        {
+            "name": "6. Mention ENSFEA",
+            "fields": "subject,memo,public",
+            "pattern": "ENSFEA",
+            "effect": "cursus",
+            "value": "ENSFEA",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 1
+        },
+        {
+            "name": "6. Public APP ou ING",
+            "fields": "public",
+            "pattern": "\\bAPP|\\bING",
+            "effect": "cursus",
+            "value": "Ingenieur",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 1
+        },
+        {
+            "name": "6. Mention Agro",
+            "fields": "subject,memo,public",
+            "pattern": "agro",
+            "effect": "cursus",
+            "value": "Ingenieur",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 1
+        },
+        {
+            "name": "6. Sinon",
+            "fields": "",
+            "pattern": "",
+            "effect": "cursus",
+            "value": "Veto",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 1
+        },
+        {
+            "name": "7. Formations facturées à part [motifs à compléter]",
+            "fields": "subject,memo",
+            "pattern": "factur",
+            "effect": "exclude",
+            "value": "Formation facturée à part",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 0
+        },
+        {
+            "name": "P4. Soutenances et examens blancs",
+            "fields": "subject,memo",
+            "pattern": "soutenance|examen\\s+blanc",
+            "effect": "signal",
+            "value": "P4",
+            "altvalue": "",
+            "scopetypes": "",
+            "scopecursus": "",
+            "enabled": 1
+        }
+    ]
+}

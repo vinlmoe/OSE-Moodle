@@ -68,6 +68,9 @@ $PAGE->set_context($context);
 
 $importer = new source_importer($sourcedef);
 $type = $importer->source_type();
+if (!$type->accepts_file()) {
+    throw new moodle_exception('error:sourcenofile', 'mod_ose');
+}
 
 if ($template) {
     // Le gabarit est généré de la description du type : il porte exactement les intitulés reconnus.

@@ -99,6 +99,7 @@ if (!$sourcedefs) {
         if ($sourcedef->deptid) {
             $who[] = get_string('sourcedeptheads', 'mod_ose', $depts[$sourcedef->deptid] ?? '?');
         }
+        $fromconnector = in_array($sourcedef->sourcetype, \mod_ose\local\source\source_type::connector_codes(), true);
         $actions = [get_string('edit') => new moodle_url($editurl, ['sourcedefid' => $sourcedef->id])];
         if (!isset($current[$sourcedef->id])) {
             $actions[get_string('delete')] = new moodle_url($pageurl, ['delete' => $sourcedef->id]);
@@ -106,7 +107,10 @@ if (!$sourcedefs) {
         $table->data[] = [
             s($sourcedef->sourcetype),
             format_string($sourcedef->title),
-            $who ? s(implode(', ', $who)) : ose_render_status_badge(get_string('sourcenodepositor', 'mod_ose'), 'badge-warning'),
+            $who ? s(implode(', ', $who)) : ose_render_status_badge(
+                get_string($fromconnector ? 'batchorigin_connector' : 'sourcenodepositor', 'mod_ose'),
+                $fromconnector ? 'badge-info' : 'badge-warning'
+            ),
             $sourcedef->duedate ? ose_format_date($sourcedef->duedate) : '–',
             get_string($sourcedef->mandatory ? 'yes' : 'no'),
             ose_render_actions($actions),

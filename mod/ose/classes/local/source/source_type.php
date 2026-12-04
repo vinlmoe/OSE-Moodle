@@ -48,6 +48,9 @@ abstract class source_type {
     /** @var array Paramétrage de la campagne. */
     protected $config;
 
+    /** @var int Campagne, pour les types qui lisent autre chose que le paramétrage. */
+    protected $campaignid;
+
     /** @var array|null Champs, calculés une fois. */
     private $fields = null;
 
@@ -55,9 +58,11 @@ abstract class source_type {
      * Constructeur.
      *
      * @param array $config Paramétrage de la campagne (config_manager::content).
+     * @param int $campaignid Campagne.
      */
-    public function __construct(array $config) {
+    public function __construct(array $config, int $campaignid = 0) {
         $this->config = $config;
+        $this->campaignid = $campaignid;
     }
 
     /**
@@ -65,14 +70,31 @@ abstract class source_type {
      *
      * @param string $code Code du type, par exemple « S8 ».
      * @param array $config Paramétrage de la campagne.
+     * @param int $campaignid Campagne.
      * @return source_type
      */
-    public static function create(string $code, array $config): source_type {
-        if (!in_array($code, self::codes(), true)) {
+    public static function create(string $code, array $config, int $campaignid = 0): source_type {
+        if (!in_array($code, array_merge(self::codes(), self::connector_codes()), true)) {
             throw new \moodle_exception('error:sourcetype', 'mod_ose', '', $code);
         }
         $class = __NAMESPACE__ . '\\' . strtolower($code);
-        return new $class($config);
+        return new $class($config, $campaignid);
+    }
+
+    /**
+     * Codes des types alimentés par un connecteur : ils ne sont pas proposés aux déposants.
+     *
+     * @return string[]
+     */
+    public static function connector_codes(): array {
+        $codes = [];
+        foreach (glob(__DIR__ . '/c*.php') as $file) {
+            if (preg_match('/^c(\d+)\.php$/', basename($file), $match)) {
+                $codes[(int) $match[1]] = 'C' . $match[1];
+            }
+        }
+        ksort($codes);
+        return array_values($codes);
     }
 
     /**
@@ -196,6 +218,33 @@ abstract class source_type {
     }
 
     /**
+     * Vrai si le type est alimenté par un connecteur.
+     *
+     * @return bool
+     */
+    public function from_connector(): bool {
+        return false;
+    }
+
+    /**
+     * Vrai si la source peut être déposée sous forme de fichier.
+     *
+     * @return bool
+     */
+    public function accepts_file(): bool {
+        return true;
+    }
+
+    /**
+     * Appelé une fois avant l'analyse, avec toutes les lignes : pour ce qui ne se décide qu'en
+     * ayant tout vu.
+     *
+     * @param array $rows Lignes déposées : champ => texte.
+     */
+    public function prepare(array $rows): void {
+    }
+
+    /**
      * Vrai si une ligne peut ne pas porter de date : elle reçoit alors une date technique.
      *
      * @return bool
@@ -209,7 +258,8 @@ abstract class source_type {
      *
      * @param array $data Champ => valeur normalisée.
      * @return array Liste de ['data' => array, 'name' => string|null, 'nodate' => bool, 'messages' => string[]] ;
-     *               « name » est nul quand la ligne ne désigne personne.
+     *               « name » est nul quand la ligne ne désigne personne. Un type qui connaît déjà
+     *               l'agent ajoute « agentid », et « status » pour imposer l'état de la ligne.
      */
     public function expand(array $data): array {
         return [$this->item($data, array_key_exists('agent', $this->fields()) ? $data['agent'] : null)];

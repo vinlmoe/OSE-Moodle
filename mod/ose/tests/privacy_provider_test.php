@@ -255,7 +255,18 @@ final class privacy_provider_test extends \advanced_testcase {
         $this->assertFalse($DB->record_exists('ose_source_line', ['agentid' => $sheet->id]));
         $this->assertSame(1, $DB->count_records('ose_source_line', ['batchid' => $batch->id]));
 
+        // Une règle de classement garde son contenu et perd le nom de qui l'a modifiée.
+        $ruleid = $DB->insert_record('ose_hp_rule', (object) ['campaignid' => $batch->campaignid, 'sortorder' => 1,
+            'name' => 'Règle', 'fields' => 'memo', 'pattern' => 'x', 'effect' => 'type', 'value' => 'V', 'altvalue' => '',
+            'scopetypes' => '', 'scopecursus' => '', 'enabled' => 1, 'usermodified' => $this->manager->id,
+            'timemodified' => time()]);
+        $this->assertContains((int) $this->context->id, array_map('intval', provider::get_contexts_for_userid(
+            $this->manager->id
+        )->get_contextids()));
+
         provider::delete_data_for_users(new approved_userlist($this->context, 'mod_ose', [$this->manager->id]));
         $this->assertEquals(0, $DB->get_field('ose_source_batch', 'decidedby', ['id' => $batch->id]));
+        $this->assertEquals(0, $DB->get_field('ose_hp_rule', 'usermodified', ['id' => $ruleid]));
+        $this->assertSame('Règle', $DB->get_field('ose_hp_rule', 'name', ['id' => $ruleid]));
     }
 }

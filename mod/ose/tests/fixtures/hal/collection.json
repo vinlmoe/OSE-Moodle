@@ -1,0 +1,72 @@
+{
+ "response": {
+  "numFound": 5,
+  "start": 0,
+  "docs": [
+   {
+    "docid": "1001",
+    "halId_s": "hal-0001",
+    "title_s": [
+     "Étude des sols"
+    ],
+    "authFullName_s": [
+     "Élodie Hébrard",
+     "Jean Tiers"
+    ],
+    "journalTitle_s": "Revue fictive",
+    "producedDateY_i": 2024,
+    "doiId_s": "10.1000/a1"
+   },
+   {
+    "docid": "1002",
+    "halId_s": "hal-0002",
+    "title_s": [
+     "Qualité des fourrages"
+    ],
+    "authFullName_s": [
+     "J. Vasseur",
+     "E. Hebrard"
+    ],
+    "journalTitle_s": "Revue fictive",
+    "producedDateY_i": 2024
+   },
+   {
+    "docid": "1003",
+    "halId_s": "hal-0003",
+    "title_s": [
+     "Étude des sols (version auteur)"
+    ],
+    "authFullName_s": [
+     "Hébrard Élodie"
+    ],
+    "journalTitle_s": "Revue fictive",
+    "producedDateY_i": 2024,
+    "doiId_s": "10.1000/A1"
+   },
+   {
+    "docid": "1004",
+    "halId_s": "hal-0004",
+    "title_s": [
+     "Un article sans agent"
+    ],
+    "authFullName_s": [
+     "Paul Martin"
+    ],
+    "journalTitle_s": "Revue fictive",
+    "producedDateY_i": 2024
+   },
+   {
+    "docid": "1005",
+    "halId_s": "hal-0005",
+    "title_s": [
+     "Qualité des fourrages"
+    ],
+    "authFullName_s": [
+     "Joséphine Vasseur"
+    ],
+    "journalTitle_s": "Revue fictive",
+    "producedDateY_i": 2024
+   }
+  ]
+ }
+}

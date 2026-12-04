@@ -50,7 +50,8 @@ class source_importer extends importer {
     public function __construct(\stdClass $sourcedef, ?\stdClass $batch = null) {
         $this->sourcedef = $sourcedef;
         $this->batch = $batch;
-        $this->sourcetype = source_type::create($sourcedef->sourcetype, config_manager::content((int) $sourcedef->campaignid));
+        $campaignid = (int) $sourcedef->campaignid;
+        $this->sourcetype = source_type::create($sourcedef->sourcetype, config_manager::content($campaignid), $campaignid);
     }
 
     /**
@@ -133,7 +134,7 @@ class source_importer extends importer {
         $this->rows = $rows;
         $actions = [analyser::STATUS_OK => self::ACTION_CREATE, analyser::STATUS_ANOMALY => self::ACTION_ERROR,
             analyser::STATUS_UNMATCHED => self::ACTION_UNMATCHED, analyser::STATUS_EXTERNAL => self::ACTION_UNCHANGED,
-            analyser::STATUS_IGNORED => self::ACTION_UNCHANGED];
+            analyser::STATUS_IGNORED => self::ACTION_UNCHANGED, analyser::STATUS_TOCHECK => self::ACTION_UNCHANGED];
         $lines = [];
         foreach ((new analyser($campaign, $this->sourcetype))->analyse($rows) as $line) {
             if ($line['outofperiod']) {

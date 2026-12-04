@@ -1,0 +1,59 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_ose/connector_card
+
+    Bloc d'un connecteur sur la page « Connecteurs » : état, dernières synchronisations, âge du
+    cache, actions.
+
+    Context variables required for this template:
+    * title - Nom du connecteur.
+    * description - Ce que le connecteur va chercher.
+    * badge - Badge d'état, déjà rendu.
+    * facts - Liste de { label, value } : dernière synchronisation, dernier échec, âge du cache.
+    * warning - Avertissement à afficher, vide s'il n'y en a pas.
+    * buttons - Boutons d'action, déjà rendus.
+    * links - Liens vers les écrans du connecteur, déjà rendus.
+
+    Example context (json):
+    {
+        "title": "Publications",
+        "description": "Articles of the institution's collection.",
+        "badge": "<span class=\"badge badge-success\">Up to date</span>",
+        "facts": [{ "label": "Last successful synchronisation", "value": "4 December 2026, 3:12 AM" }],
+        "warning": "",
+        "buttons": "",
+        "links": ""
+    }
+}}
+<div class="card mb-3 ose-connector">
+    <div class="card-body">
+        <h3 class="h5 card-title">{{title}} {{{badge}}}</h3>
+        <p class="card-text">{{description}}</p>
+        {{#warning}}
+            <div class="alert alert-warning" role="alert">{{warning}}</div>
+        {{/warning}}
+        <dl class="row mb-2">
+            {{#facts}}
+                <dt class="col-sm-4">{{label}}</dt>
+                <dd class="col-sm-8">{{value}}</dd>
+            {{/facts}}
+        </dl>
+        <div class="mb-2">{{{buttons}}}</div>
+        <div>{{{links}}}</div>
+    </div>
+</div>

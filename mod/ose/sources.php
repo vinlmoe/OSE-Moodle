@@ -139,9 +139,12 @@ foreach ($sourcedefs as $sourcedef) {
         return $users[$userid] ?? get_string('deptheadgone', 'mod_ose');
     }, sourcedef_manager::depositors($sourcedef));
     $rowactions = [];
+    $fromconnector = in_array($sourcedef->sourcetype, source_type::connector_codes(), true);
     if ($batch) {
         $key = $batch->state === batch_manager::STATE_CHECKED ? 'batchcontrol' : 'depositreport';
         $rowactions[get_string($key, 'mod_ose')] = new moodle_url('/mod/ose/batch.php', $params + ['batchid' => $batch->id]);
+    } else if ($fromconnector) {
+        $rowactions[get_string('adminconnectors', 'mod_ose')] = new moodle_url('/mod/ose/connectors.php', $params);
     } else if (batch_manager::can_deposit($context, $campaign, $sourcedef, $USER->id)) {
         $rowactions[get_string('depositaction', 'mod_ose')] = new moodle_url('/mod/ose/deposit.php', $params + [
             'sourcedefid' => $sourcedef->id]);
@@ -153,8 +156,8 @@ foreach ($sourcedefs as $sourcedef) {
         format_string($sourcedef->title) . html_writer::empty_tag('br') . html_writer::span(s($sourcedef->sourcetype)
             . ($sourcedef->mandatory ? '' : ' - ' . get_string('sourceoptional', 'mod_ose')), 'text-muted small'),
         $depositors ? s(implode(', ', $depositors)) : ose_render_status_badge(
-            get_string('sourcenodepositor', 'mod_ose'),
-            'badge-warning'
+            get_string($fromconnector ? 'batchorigin_connector' : 'sourcenodepositor', 'mod_ose'),
+            $fromconnector ? 'badge-info' : 'badge-warning'
         ),
         $sourcedef->duedate ? ose_format_date($sourcedef->duedate) : '–',
         ose_source_status_badge($state),

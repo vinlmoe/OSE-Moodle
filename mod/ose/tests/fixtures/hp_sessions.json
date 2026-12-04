@@ -1,0 +1,524 @@
+{
+ "sessions": [
+  {
+   "id": "s01",
+   "subject": "Anatomie",
+   "memo": "CM introduction",
+   "public": "A1",
+   "room": "Amphi 1",
+   "expected": {
+    "hourtype": "CM",
+    "cursus": "Veto",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s02",
+   "subject": "Anatomie",
+   "memo": "CM introduction",
+   "public": "A1 Gr1",
+   "room": "Amphi 1",
+   "expected": {
+    "hourtype": "TD",
+    "cursus": "Veto",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s03",
+   "subject": "Anatomie",
+   "memo": "CM",
+   "public": "A1 Gr1, A1 Gr2",
+   "room": "Amphi 1",
+   "expected": {
+    "hourtype": "CM",
+    "cursus": "Veto",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s04",
+   "subject": "Anatomie",
+   "memo": "CM",
+   "public": "A1",
+   "room": "Amphi 1, Salle 2",
+   "expected": {
+    "hourtype": "TD",
+    "cursus": "Veto",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s05",
+   "subject": "Physiologie",
+   "memo": "TD2 exercices",
+   "public": "A1 Gr2",
+   "room": "Salle 3",
+   "expected": {
+    "hourtype": "TD",
+    "cursus": "Veto",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s06",
+   "subject": "Physiologie",
+   "memo": "Séance TD",
+   "public": "A1",
+   "room": "Salle 3",
+   "expected": {
+    "hourtype": "CM",
+    "cursus": "Veto",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s07",
+   "subject": "Biochimie",
+   "memo": "NP",
+   "public": "A2",
+   "room": "Salle 4",
+   "expected": {
+    "hourtype": "NP",
+    "cursus": "Veto",
+    "counted": false,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s08",
+   "subject": "Biochimie",
+   "memo": "TT encadré",
+   "public": "A2 Gr1",
+   "room": "Salle 4",
+   "expected": {
+    "hourtype": "TD",
+    "cursus": "Veto",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s09",
+   "subject": "Biochimie",
+   "memo": "TP paillasse",
+   "public": "A2 Gr2",
+   "room": "Labo 1",
+   "expected": {
+    "hourtype": "TP",
+    "cursus": "Veto",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s10",
+   "subject": "Zootechnie",
+   "memo": "rappel CM précédent",
+   "public": "A2",
+   "room": "Amphi 2",
+   "expected": {
+    "hourtype": "CM",
+    "cursus": "Veto",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s11",
+   "subject": "Consultation clinique",
+   "memo": "",
+   "public": "A4",
+   "room": "Clinique",
+   "expected": {
+    "hourtype": "TC",
+    "cursus": "Veto",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s12",
+   "subject": "EP équine",
+   "memo": "",
+   "public": "A5 Gr1",
+   "room": "Salle 5",
+   "expected": {
+    "hourtype": "TD",
+    "cursus": "Veto",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s13",
+   "subject": "EP bovine",
+   "memo": "",
+   "public": "A5 Gr2",
+   "room": "Salle 5",
+   "expected": {
+    "hourtype": "TD",
+    "cursus": "Veto",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s14",
+   "subject": "Examen de pharmacie",
+   "memo": "",
+   "public": "A3",
+   "room": "Amphi 1",
+   "expected": {
+    "hourtype": "Exam",
+    "cursus": "Veto",
+    "counted": false,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s15",
+   "subject": "Rattrapage anatomie",
+   "memo": "",
+   "public": "A1",
+   "room": "Amphi 1",
+   "expected": {
+    "hourtype": "Exam",
+    "cursus": "Veto",
+    "counted": false,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s16",
+   "subject": "Réservation de salle",
+   "memo": "",
+   "public": "",
+   "room": "Salle 6",
+   "expected": {
+    "hourtype": "Réservation",
+    "cursus": "Veto",
+    "counted": false,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s17",
+   "subject": "Matière à préciser",
+   "memo": "",
+   "public": "A3",
+   "room": "Salle 6",
+   "expected": {
+    "hourtype": "Réservation",
+    "cursus": "Veto",
+    "counted": false,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s18",
+   "subject": "Réservation de salle",
+   "memo": "TP microscopie",
+   "public": "A3 Gr1",
+   "room": "Labo 2",
+   "expected": {
+    "hourtype": "TP",
+    "cursus": "Veto",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s19",
+   "subject": "Réunion pédagogique",
+   "memo": "",
+   "public": "",
+   "room": "Salle 7",
+   "expected": {
+    "hourtype": "Autres",
+    "cursus": "Veto",
+    "counted": false,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s20",
+   "subject": "Événement portes ouvertes",
+   "memo": "",
+   "public": "",
+   "room": "Hall",
+   "expected": {
+    "hourtype": "Autres",
+    "cursus": "Veto",
+    "counted": false,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s21",
+   "subject": "Stage en exploitation",
+   "memo": "",
+   "public": "A2",
+   "room": "",
+   "expected": {
+    "hourtype": "Autres",
+    "cursus": "Veto",
+    "counted": false,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s22",
+   "subject": "Vacances",
+   "memo": "",
+   "public": "A1",
+   "room": "",
+   "expected": {
+    "hourtype": "Autres",
+    "cursus": "Veto",
+    "counted": false,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s23",
+   "subject": "Rotation hôpital",
+   "memo": "",
+   "public": "A4",
+   "room": "Clinique",
+   "expected": {
+    "hourtype": "Autres",
+    "cursus": "Veto",
+    "counted": false,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s24",
+   "subject": "Rotation clinique",
+   "memo": "",
+   "public": "A4",
+   "room": "Clinique",
+   "expected": {
+    "hourtype": "Autres",
+    "cursus": "Veto",
+    "counted": false,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s25",
+   "subject": "Nutrition",
+   "memo": "",
+   "public": "ING1",
+   "room": "Amphi 3",
+   "expected": {
+    "hourtype": "",
+    "cursus": "Ingenieur",
+    "counted": false,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s26",
+   "subject": "Nutrition",
+   "memo": "CM",
+   "public": "ING1",
+   "room": "Amphi 3",
+   "expected": {
+    "hourtype": "CM",
+    "cursus": "Ingenieur",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s27",
+   "subject": "Nutrition",
+   "memo": "TD1",
+   "public": "ING1 Gr1",
+   "room": "Salle 8",
+   "expected": {
+    "hourtype": "TD",
+    "cursus": "Ingenieur",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s28",
+   "subject": "Nutrition",
+   "memo": "TD2",
+   "public": "ING1 Gr2",
+   "room": "Salle 8",
+   "expected": {
+    "hourtype": "TD",
+    "cursus": "Ingenieur",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s29",
+   "subject": "Nutrition",
+   "memo": "TP",
+   "public": "ING1",
+   "room": "Labo 3",
+   "expected": {
+    "hourtype": "TP",
+    "cursus": "Ingenieur",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s30",
+   "subject": "Projet",
+   "memo": "CM",
+   "public": "APP2",
+   "room": "Salle 9",
+   "expected": {
+    "hourtype": "CM",
+    "cursus": "Ingenieur",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s31",
+   "subject": "Sciences du sol Agro",
+   "memo": "TD",
+   "public": "M1",
+   "room": "Salle 9",
+   "expected": {
+    "hourtype": "CM",
+    "cursus": "Ingenieur",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s32",
+   "subject": "Bachelor agroécologie",
+   "memo": "CM",
+   "public": "B1",
+   "room": "Salle 10",
+   "expected": {
+    "hourtype": "CM",
+    "cursus": "Bachelor",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s33",
+   "subject": "Bachelor agroécologie",
+   "memo": "TD",
+   "public": "B1",
+   "room": "Salle 10",
+   "expected": {
+    "hourtype": "TD",
+    "cursus": "Bachelor",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s34",
+   "subject": "Master santé publique",
+   "memo": "CM",
+   "public": "M2",
+   "room": "Salle 11",
+   "expected": {
+    "hourtype": "CM",
+    "cursus": "Master",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s35",
+   "subject": "Didactique",
+   "memo": "TD",
+   "public": "ENSFEA 1",
+   "room": "Salle 12",
+   "expected": {
+    "hourtype": "TD",
+    "cursus": "ENSFEA",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s36",
+   "subject": "Chirurgie A6",
+   "memo": "TP",
+   "public": "A6",
+   "room": "Bloc",
+   "expected": {
+    "hourtype": "TP",
+    "cursus": "Veto",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s37",
+   "subject": "Soutenance de thèse",
+   "memo": "",
+   "public": "A6",
+   "room": "Salle 13",
+   "expected": {
+    "hourtype": "",
+    "cursus": "Veto",
+    "counted": false,
+    "signal": "P4"
+   }
+  },
+  {
+   "id": "s38",
+   "subject": "Examen blanc",
+   "memo": "",
+   "public": "A3",
+   "room": "Amphi 1",
+   "expected": {
+    "hourtype": "Exam",
+    "cursus": "Veto",
+    "counted": false,
+    "signal": "P4"
+   }
+  },
+  {
+   "id": "s39",
+   "subject": "Formation facturée",
+   "memo": "CM",
+   "public": "A1",
+   "room": "Amphi 1",
+   "expected": {
+    "hourtype": "CM",
+    "cursus": "Veto",
+    "counted": true,
+    "signal": ""
+   }
+  },
+  {
+   "id": "s40",
+   "subject": "Pharmacologie",
+   "memo": "cm de synthèse",
+   "public": "A3 Gr2",
+   "room": "Amphi 1",
+   "expected": {
+    "hourtype": "TD",
+    "cursus": "Veto",
+    "counted": true,
+    "signal": ""
+   }
+  }
+ ]
+}

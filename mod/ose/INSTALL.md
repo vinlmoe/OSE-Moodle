@@ -411,6 +411,167 @@ est inscrit une seule fois dans `ose_notification` ; un rappel n'est donc jamais
 même après une panne du cron ou une restauration, et un cron resté arrêté plusieurs jours n'envoie
 que le rappel le plus récent.
 
+## 7. Connecteurs
+
+Un connecteur va chercher une source auprès d'un service. « Administration » → « Connecteurs »
+(`connectors.php`, `mod/ose:managesources`) affiche un bloc par connecteur : état, dernière
+synchronisation réussie, dernier échec et son message, âge du cache, boutons « Tester la
+connexion » et « Synchroniser maintenant ».
+
+Chaque synchronisation crée un lot de source (section 6), soumis au même contrôle et à la même
+acceptation qu'un dépôt. Aucune synchronisation n'écrit dans les déclarations.
+
+| Connecteur | Type de source | Service | Voie de repli |
+|---|---|---|---|
+| Emploi du temps (Hyperplanning) | C1 | Service web de l'établissement | Fichier « Extraction HP » |
+| Publications (HAL) | C2 | Interface de recherche de l'archive ouverte | — |
+| Annuaire | — | Comptes Moodle ; point d'extension pour un export RH | Import du SLE par fichier (section 4) |
+
+### Réglages
+
+Réglages du site (administration du site → Plugins → OSE) :
+
+| Réglage | Défaut | Rôle |
+|---|---|---|
+| `hpurl` | vide | Adresse du service web de l'emploi du temps |
+| `hpuser` | vide | Compte technique du service web |
+| `hppassword` | vide | Mot de passe du compte technique, masqué à la saisie |
+| `halurl` | `https://api.archives-ouvertes.fr/search` | Interface de recherche de l'archive ouverte |
+| `halcollection` | vide | Collection de l'établissement ; tant qu'elle est vide, le connecteur n'est pas réglé |
+| `haldoctype` | `ART` | Type de document demandé |
+| `halyearsback` | `2` | Les publications sont demandées depuis le 1er janvier de l'année de début de la campagne, moins ce nombre d'années |
+
+Ce qui dépend de la campagne se règle dans le module : règles de classement, date de début des
+publications, agents toujours contrôlés par auteur.
+
+### Tâches planifiées
+
+| Tâche | Fréquence par défaut | Rôle |
+|---|---|---|
+| `\mod_ose\task\sync_hyperplanning` | chaque nuit, vers 3 h | Synchronise l'emploi du temps |
+| `\mod_ose\task\sync_hal` | chaque nuit, vers 4 h | Synchronise les publications |
+
+Elles ne traitent que les campagnes en collecte ou en contrôle, ne font rien tant que le
+connecteur n'est pas réglé, et se désactivent dans l'administration du site (Serveur → Tâches
+programmées). Rejouée, une tâche ne crée pas de second lot si le service rend la même chose.
+
+### En cas de panne
+
+- Les appels passent par la classe `\curl` de Moodle, avec un délai d'attente borné : les
+  restrictions de sécurité du site (hôtes et ports bloqués) s'appliquent.
+- Chaque réponse valide est gardée en cache. Si le service ne répond pas, ou répond quelque chose
+  d'illisible, la dernière réponse valide est reprise : la page l'affiche en avertissement, avec
+  l'âge du cache, et pas seulement dans le journal. Sans réponse antérieure, rien n'est créé.
+- Une panne au milieu d'une synchronisation ne laisse ni lot à moitié écrit ni doublon à la
+  reprise : le lot et l'état du connecteur s'écrivent dans la même transaction, et l'identifiant
+  source de chaque séance sert de clé.
+- Ni identifiant, ni adresse complète, ni contenu de réponse n'apparaît dans les messages
+  d'erreur, le journal du module ou les journaux de Moodle.
+
+### Emploi du temps
+
+Le client du service web (`\mod_ose\local\connector\hyperplanning_client`) sait vérifier que
+l'adresse répond. Les opérations du service dépendent de la version installée dans
+l'établissement : tant qu'elles n'ont pas été relevées dans sa documentation, « Synchroniser
+maintenant » répond que le fichier d'extraction est à déposer.
+
+Le fichier « Extraction HP » se dépose depuis la page « Connecteurs » et passe par le parcours
+d'import commun (aperçu, lignes non retenues avec leur motif, confirmation). Colonnes : Durée,
+« Du-Au sur la période », Place, Public, Matière, Enseignant, « Salle / véhicule », Mémo.
+
+- Durée : « 1h30 » vaut 1,5 heure.
+- Période : date simple (« 12 sept. 2025 »), numéro de série de tableur, ou plages séparées par
+  « - » (« 12 sept. au 28 nov. 2025 »). Une plage donne une séance tous les sept jours ; si le
+  mois de début suit le mois de fin, le début appartient à l'année précédente.
+- Une ligne n'est pas retenue, et le dit : « Date non extraite », « Durée non exploitable »
+  (nulle, ou de 24 heures et plus), « Créneau sans heure ».
+
+Le service web et le fichier alimentent la même structure : identifiant source, date, créneau,
+durée, matière, mémo, public, salle, enseignants.
+
+### Règles de classement
+
+« Connecteurs » → « Règles de classement » (`hp_rules.php`). Chaque séance reçoit un type
+d'heure, un cursus et, le cas échéant, un contexte, par des règles ordonnées (table
+`ose_hp_rule`). Aucune règle n'est écrite dans le code.
+
+| Effet | Ce que la règle fixe | Si plusieurs règles reconnaissent la séance |
+|---|---|---|
+| Type d'heure, cursus, contexte | La valeur donnée | La première dans l'ordre décide |
+| Exclusion | Le motif d'exclusion | Les motifs se cumulent |
+| Signalement | Un libellé pour le validateur | Les libellés se cumulent |
+| Promotion entière | Un type si le public est la promotion entière dans une seule salle, un autre sinon | Appliquée en dernier, aux types et cursus qu'elle désigne |
+
+Une règle teste une expression régulière, insensible à la casse, dans les champs cochés (matière,
+mémo, public, salle) ; sans expression, elle s'applique à toute séance. Pour la règle de
+promotion, l'expression dit comment un groupe s'écrit dans le public : la promotion est entière
+si aucun groupe n'est mentionné ou si tous les groupes rencontrés pour cette promotion sont
+présents.
+
+Le jeu « 2025-2026 » (`db/presets/hp/2025-2026.json`) se charge par un bouton et se reprend d'une
+campagne à l'autre par l'assistant de création. Les expressions des matières cliniques et des
+formations facturées à part sont à compléter par l'établissement.
+
+Monter, descendre, modifier, désactiver, supprimer : tout se fait par envoi de formulaire. La
+liste indique combien de séances du lot en cours chaque règle a classées. Le bouton « Simuler »
+d'une règle dit, avant tout enregistrement, combien de séances changeraient de type ou de
+cursus, avec un échantillon. Une fois la règle enregistrée, le lot encore à contrôler est
+reclassé ; un lot déjà accepté ne l'est pas.
+
+Seules les séances dont le type figure dans la liste `hp_types_decomptes` du paramétrage, et qui
+ne sont pas exclues, sont marquées comme décomptées.
+
+### Contrôles de l'emploi du temps
+
+« Connecteurs » → « Contrôles de l'emploi du temps » (`hp_controls.php`), en lecture seule :
+
+| Onglet | Contenu |
+|---|---|
+| Périodes développées | Ce que la ligne disait et ce qu'elle est devenue, par agent |
+| Lignes non retenues | Avec leur motif |
+| Plusieurs enseignants | Séances en co-intervention |
+| Chevauchements | Même agent, même date, même créneau |
+| Enseignants non reconnus | Noms en attente de rapprochement |
+| Séances cliniques d'été | Type `hp_type_ete` dans la période `tc_ete_debut` – `tc_ete_fin` |
+| Séances non décomptées signalées | Règles de signalement, pour les statuts de `hp_statuts_signales` |
+
+Les deux derniers onglets ne font que signaler au validateur : aucune règle particulière n'est
+appliquée aux séances.
+
+### Publications
+
+La requête sur la collection de l'établissement demande les documents du type réglé, produits
+depuis la date de début. Une publication est attribuée à un agent quand tous les mots de son nom
+de famille figurent dans un nom d'auteur, avec son prénom principal ou son initiale. Les
+doublons (même identifiant, même DOI ou même titre) ne comptent qu'une fois.
+
+Pour les agents des statuts de la variable `hal_statuts_controle` restés sans publication, et
+pour ceux de la liste « toujours contrôlés », une requête par auteur est ajoutée. Ses résultats
+ne sont jamais ajoutés d'office : ils figurent dans « Publications à vérifier »
+(`hal_review.php`), où le gestionnaire retient ou écarte chacun. Sa décision est gardée pour les
+synchronisations suivantes.
+
+### Annuaire
+
+Les comptes Moodle fournissent l'identité et le courriel. Les données RH viennent de l'import du
+SLE par fichier. Un établissement qui dispose d'un export automatisé écrit une classe qui
+implémente `\mod_ose\local\connector\directory_client` et la nomme dans `config.php` :
+
+```php
+$CFG->forced_plugin_settings['mod_ose']['directoryclient'] = '\\local_monetab\\sle_export';
+```
+
+### Ce qui sort de Moodle
+
+- Vers l'archive ouverte : le code de la collection, la date de début et, pour la requête par
+  auteur, le prénom et le nom de l'agent. Rien d'autre.
+- Vers le service web de l'emploi du temps : rien tant que ses opérations ne sont pas
+  renseignées, hormis la demande qui vérifie que l'adresse répond.
+
+L'état des connecteurs (cache, décisions sur les publications, liste des agents toujours
+contrôlés) n'est pas sauvegardé avec l'activité : une synchronisation le refait. Les règles de
+classement, elles, suivent la sauvegarde.
+
 ## Tests unitaires
 
 Depuis un Moodle où le module est installé et l'environnement de test initialisé :
@@ -429,8 +590,8 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/campaign_seeder_test.php` | Options de reprise par étape de l'assistant ; reprise des départements et des sources attendues ; option annoncée mais pas encore disponible |
 | `tests/responsibility_test.php` | Un agent sans responsabilité ne dépose ni ne lit ; désigné, il le peut dans son seul périmètre ; la responsabilité retirée, il ne le peut plus |
 | `tests/navigation_test.php` | Barre de navigation par rôle et par responsabilité ; frise des états ; filtres de liste ; boutons d'action et badges |
-| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels et dépôts compris ; suppression de l'instance |
-| `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant |
+| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts et règles de classement compris ; suppression de l'instance |
+| `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant ; auteur d'une règle de classement |
 | `tests/name_matcher_test.php` | Normalisation ; accents, noms composés, particules, ordre inversé, civilités ; nom d'usage court ; nom de famille seul, ambigu ou non ; alias ; co-intervention ; file et propositions ; décision du gestionnaire ; reprise des alias |
 | `tests/formula_evaluator_test.php` | Opérateurs, fonctions et tables ; chaque erreur de formule et son message ; validation ; détail du calcul ; aucun code exécuté |
 | `tests/config_test.php` | Jeu livré et fixture valides ; formule invalide et référence circulaire refusées avec un message précis ; export JSON puis import identiques ; versions ; enregistrement concurrent refusé ; motif exigé à partir de la déclaration ; campagne clôturée ; brouillon ; reprise ; synthèse et simulation |
@@ -439,12 +600,16 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/source_types_test.php` | Pour chacun des douze types : gabarit rempli puis redéposé accepté sans correspondance manuelle, fichier valide, colonne obligatoire manquante, date hors période, nom inconnu, doublon, cellules fusionnées, colonnes dans le désordre ; scission d'une ligne à deux types d'heure ; feuilles multiples ; colonnes d'heures de la formation continue ; rôles d'une thèse |
 | `tests/batch_test.php` | Vie d'un lot, remplacement sans suppression ; acceptation et rejet refusés hors de l'état « contrôlé » ; brouillon de grille ; analyse différée rejouable sans doubler les lignes ; nouvelle analyse après rapprochement d'un nom ; un déposant ne lit ni ne télécharge le lot d'un autre, un agent non désigné n'accède à aucun dépôt ; fenêtre de dépôt ; sources attendues ; correspondance de colonnes attachée à la source |
 | `tests/notification_test.php` | Ouverture ; rappels jamais envoyés deux fois, y compris après une panne du cron ; plus de rappel une fois le dépôt fait ; acceptation et rejet ; relance manuelle ; modèle personnalisé ; destinataire supprimé ignoré |
+| `tests/hp_parser_test.php` | Conversion des durées ; développement des périodes : date simple, numéro de série, plage, plages multiples, plage sur deux années civiles, cellules illisibles ; créneau avec ou sans heure |
+| `tests/hp_rules_test.php` | Jeu de règles 2025-2026 sur quarante séances couvrant chaque règle, résultat attendu ligne à ligne ; ordre, cumul, règle « sinon », règle désactivée ; enregistrement, contrôles, déplacement, export et reprise des règles ; fichier d'extraction et lignes non retenues ; contrôles et signalements ; compteurs, simulation sans écriture, reclassement du lot |
+| `tests/hal_connector_test.php` | Sur réponses enregistrées, sans appel réseau : attribution des publications, dédoublonnage, publications à vérifier et décisions gardées ; réglages par campagne ; bascule sur le cache ; reprise après une panne sans doublon ; rien d'écrit hors des lots ; tâche planifiée, connecteur non réglé, annuaire ; emploi du temps par le service |
 | `tests/no_hardcoded_values_test.php` | Aucun libellé, aucun nombre distinctif ni aucune formule du jeu livré dans le code (hors langues, tests et fichier de paramétrage) |
 | `tests/lang_test.php` | Chaînes françaises et anglaises : mêmes clés, même ordre, mêmes variables ; chaque état a ses libellés |
 | `tests/behat/campaign.feature` | Un gestionnaire crée une campagne, l'ouvre en collecte puis la ramène en préparation ; chaque rôle arrive sur sa page et ne voit que ce qui le concerne |
 | `tests/behat/parameters.feature` | Un gestionnaire modifie un coefficient et une formule (une formule fautive est refusée), utilise le banc d'essai, lance la simulation, enregistre ; la version précédente reste consultable ; chargement du jeu livré et import JSON ; un agent voit sa situation et pas le paramétrage |
 | `tests/behat/referentials.feature` | Département et affectation d'un agent ; import du SLE et rapprochement ; correspondance des colonnes saisie puis mémorisée ; rapprochement d'un nom et alias ; import sans fichier refusé ; le responsable d'un département lit ses collègues et eux seuls |
 | `tests/behat/deposits.feature` | Un chef de service dépose une source S8, le gestionnaire la rejette avec un motif, le chef redépose, le gestionnaire accepte ; saisie dans la grille en ligne, brouillon puis dépôt ; un agent non désigné n'a pas de page de dépôt ; le gestionnaire ajoute une source attendue, relance un retardataire et personnalise un courriel |
+| `tests/behat/connectors.feature` | Page des connecteurs et réglages des publications ; chargement du jeu de règles, dépôt du fichier d'extraction, compteurs, simulation puis application d'une règle, déplacement et désactivation, contrôles, acceptation du lot ; un agent n'atteint pas les connecteurs |
 
 Les scénarios Behat n'utilisent pas JavaScript.
 

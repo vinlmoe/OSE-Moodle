@@ -95,6 +95,10 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
             'userid', 'type', 'sourcedefid', 'refkey', 'status', 'attempts', 'timecreated', 'timesent',
         ]);
 
+        $hprules = new backup_nested_element('hprules');
+        $hprule = new backup_nested_element('hprule', ['id'], ['sortorder', 'name', 'fields', 'pattern', 'effect', 'value',
+            'altvalue', 'scopetypes', 'scopecursus', 'enabled', 'usermodified', 'timemodified']);
+
         $mailtemplates = new backup_nested_element('mailtemplates');
         $mailtemplate = new backup_nested_element('mailtemplate', ['id'], ['type', 'subject', 'body', 'usermodified',
             'timemodified']);
@@ -117,6 +121,8 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $sourcedefs->add_child($sourcedef);
         $campaign->add_child($reopenings);
         $reopenings->add_child($reopening);
+        $campaign->add_child($hprules);
+        $hprules->add_child($hprule);
         $campaign->add_child($configs);
         $configs->add_child($config);
         $campaign->add_child($agents);
@@ -145,6 +151,8 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $sourcedef->set_source_table('ose_source_def', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
         // Le paramétrage et la correspondance des colonnes sont de la structure : ils suivent toujours.
         $config->set_source_table('ose_config', ['campaignid' => backup::VAR_PARENTID], 'version ASC');
+        // Les règles de classement aussi. L'état des connecteurs, lui, ne suit pas : une synchronisation le refait.
+        $hprule->set_source_table('ose_hp_rule', ['campaignid' => backup::VAR_PARENTID], 'sortorder ASC, id ASC');
         $importmap->set_source_table('ose_import_map', ['oseid' => backup::VAR_PARENTID], 'id ASC');
         $mailtemplate->set_source_table('ose_mail_template', ['oseid' => backup::VAR_PARENTID], 'id ASC');
         if ($userinfo) {
@@ -180,6 +188,7 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $batch->annotate_ids('user', 'decidedby');
         $notification->annotate_ids('user', 'userid');
         $mailtemplate->annotate_ids('user', 'usermodified');
+        $hprule->annotate_ids('user', 'usermodified');
 
         $ose->annotate_files('mod_ose', 'intro', null);
         $batch->annotate_files('mod_ose', 'batchfile', 'id');

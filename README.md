@@ -22,9 +22,10 @@ confidentialité. La version 0.2.0 ajoute les référentiels : agents, imports d
 enseignants et du SLE, départements, rapprochement des noms, et le paramétrage des calculs
 (listes, variables, tables, rubriques, formules) avec banc d'essai, simulation et versions. La
 version 0.3.0 ajoute la collecte des sources : douze types de source, dépôt par gabarit, fichier
-ou grille en ligne, analyse, lots acceptés ou rejetés, courriels aux déposants. Le
-préremplissage, la déclaration, le moteur de calcul complet, la vérification et les sorties
-viennent avec les prompts 4 à 10.
+ou grille en ligne, analyse, lots acceptés ou rejetés, courriels aux déposants. La version 0.4.0
+ajoute les connecteurs : emploi du temps (fichier d'extraction et règles de classement),
+publications, point d'extension pour l'annuaire. Le préremplissage, la déclaration, le moteur de
+calcul complet, la vérification et les sorties viennent avec les prompts 5 à 10.
 
 ## Le circuit
 
@@ -82,7 +83,11 @@ demande de fusion :
   reprises d'une année sur l'autre en dépendent.
 - Ne créer aucun rôle propre au module ; si la RH ne doit pas avoir les droits du gestionnaire,
   poser la dérogation décrite dans `INSTALL.md` §2.
-- La version 0.1.0 est une version alpha : elle ne permet pas encore de mener une campagne.
+- Ce qui sort de Moodle : le connecteur des publications envoie à l'archive ouverte le code de
+  la collection et, pour la requête par auteur, le prénom et le nom de l'agent ; le connecteur
+  de l'emploi du temps n'envoie rien d'autre qu'une demande vérifiant que l'adresse répond. Rien
+  ne sort tant que les réglages des connecteurs sont vides (`INSTALL.md` §7).
+- Le module est en version alpha : il ne permet pas encore de mener une campagne jusqu'au bout.
 
 ## Développement
 

@@ -406,5 +406,52 @@
         <INDEX NAME="oseid-type" UNIQUE="true" FIELDS="oseid, type"/>
       </INDEXES>
     </TABLE>
+    <TABLE NAME="ose_hp_rule" COMMENT="Règles ordonnées de classement des séances d'emploi du temps, par campagne">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="campaignid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="sortorder" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="name" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="fields" TYPE="char" LENGTH="100" NOTNULL="true" SEQUENCE="false" COMMENT="Champs testés, séparés par des virgules"/>
+        <FIELD NAME="pattern" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Expression régulière, insensible à la casse"/>
+        <FIELD NAME="effect" TYPE="char" LENGTH="20" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="value" TYPE="char" LENGTH="100" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="altvalue" TYPE="char" LENGTH="100" NOTNULL="true" SEQUENCE="false" COMMENT="Règle de promotion : valeur donnée quand la promotion n'est pas entière"/>
+        <FIELD NAME="scopetypes" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false" COMMENT="Règle de promotion : types d'heure concernés"/>
+        <FIELD NAME="scopecursus" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false" COMMENT="Règle de promotion : cursus concernés"/>
+        <FIELD NAME="enabled" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="1" SEQUENCE="false"/>
+        <FIELD NAME="usermodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="campaignid" TYPE="foreign" FIELDS="campaignid" REFTABLE="ose_campaign" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="campaign_order" UNIQUE="false" FIELDS="campaignid, sortorder"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="ose_connector_state" COMMENT="État d'un connecteur pour une campagne : dernière réponse valide, dernier succès, dernier échec, réglages">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="campaignid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="connector" TYPE="char" LENGTH="30" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="cache" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Dernière réponse brute valide du service"/>
+        <FIELD NAME="timecached" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timesuccess" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timefailure" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="failuremessage" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="usedcache" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="batchid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="batchhash" TYPE="char" LENGTH="40" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="options" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Réglages du connecteur propres à la campagne, en JSON"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="campaignid" TYPE="foreign" FIELDS="campaignid" REFTABLE="ose_campaign" REFFIELDS="id"/>
+        <KEY NAME="campaign_connector" TYPE="unique" FIELDS="campaignid, connector"/>
+      </KEYS>
+    </TABLE>
   </TABLES>
 </XMLDB>

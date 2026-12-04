@@ -55,7 +55,14 @@ $PAGE->set_context($context);
 
 campaign_manager::require_not_closed($campaign);
 
-$form = new sourcedef_form($pageurl, ['types' => source_type::menu(), 'users' => ose_user_menu($context),
+// Une source alimentée par un connecteur garde son type : il n'est pas proposé pour les autres.
+$types = source_type::menu();
+$fromconnector = $sourcedef && !isset($types[$sourcedef->sourcetype]);
+if ($fromconnector) {
+    $types = [$sourcedef->sourcetype => $sourcedef->sourcetype . ' - '
+        . get_string('sourcetype:' . strtolower($sourcedef->sourcetype), 'mod_ose')];
+}
+$form = new sourcedef_form($pageurl, ['types' => $types, 'connector' => $fromconnector, 'users' => ose_user_menu($context),
     'depts' => department_manager::menu($campaign->id)]);
 if ($sourcedef) {
     $form->set_data(['sourcetype' => $sourcedef->sourcetype, 'title' => $sourcedef->title,

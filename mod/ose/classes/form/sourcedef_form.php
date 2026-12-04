@@ -68,7 +68,8 @@ class sourcedef_form extends \moodleform {
         if (trim($data['title'] ?? '') === '') {
             $errors['title'] = get_string('required');
         }
-        if (empty($data['depositorid']) && empty($data['deptid'])) {
+        // Une source alimentée par un connecteur n'a pas besoin de déposant.
+        if (empty($this->_customdata['connector']) && empty($data['depositorid']) && empty($data['deptid'])) {
             $errors['depositorid'] = get_string('error:sourcenodepositor', 'mod_ose');
         }
         return $errors;

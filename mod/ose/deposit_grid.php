@@ -68,7 +68,10 @@ if (!batch_manager::can_deposit($context, $campaign, $sourcedef, $USER->id)) {
     );
 }
 
-$type = source_type::create($sourcedef->sourcetype, config_manager::content($campaign->id));
+$type = source_type::create($sourcedef->sourcetype, config_manager::content($campaign->id), (int) $campaign->id);
+if ($type->from_connector()) {
+    throw new moodle_exception('error:sourcenofile', 'mod_ose');
+}
 
 // La grille reprend le brouillon en cours, sinon le dernier dépôt saisi en ligne, pour le corriger.
 $draft = batch_manager::grid_draft($sourcedef->id, $USER->id);

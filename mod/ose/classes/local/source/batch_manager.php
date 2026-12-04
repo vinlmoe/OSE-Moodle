@@ -48,6 +48,8 @@ class batch_manager {
     const ORIGIN_FILE = 'file';
     /** Saisie dans la grille en ligne. */
     const ORIGIN_GRID = 'grid';
+    /** Lot créé par la synchronisation d'un connecteur. */
+    const ORIGIN_CONNECTOR = 'connector';
 
     /** Zone de fichiers : le fichier déposé. */
     const AREA_FILE = 'batchfile';
@@ -191,7 +193,7 @@ class batch_manager {
             }
             $campaign = $DB->get_record('ose_campaign', ['id' => $batch->campaignid], '*', MUST_EXIST);
             $sourcedef = $DB->get_record('ose_source_def', ['id' => $batch->sourcedefid], '*', MUST_EXIST);
-            $type = source_type::create($sourcedef->sourcetype, config_manager::content($campaign->id));
+            $type = source_type::create($sourcedef->sourcetype, config_manager::content($campaign->id), (int) $campaign->id);
             $rows = (array) json_decode((string) $batch->content, true);
             $now = time();
 
@@ -323,6 +325,10 @@ class batch_manager {
             'reason' => (string) $batch->rejectreason,
         ]);
         self::trigger($action, $batch, $campaign);
+        if ($batch->origin === self::ORIGIN_CONNECTOR) {
+            // Personne n'a déposé ce lot : il n'y a personne à prévenir de la décision.
+            return;
+        }
         mailer::queue($campaign, $mailtype, (int) $batch->sourcedefid, (int) $batch->userid, (int) $batch->id);
         mailer::send_pending((int) $campaign->id);
     }

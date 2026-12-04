@@ -106,6 +106,17 @@
                 "Jury"
             ],
             "realised": []
+        },
+        {
+            "id": "hp_types_decomptes",
+            "label": "Types décomptés (démo)",
+            "values": [
+                "Magistral",
+                "Dirigé",
+                "Pratique",
+                "Soin"
+            ],
+            "realised": []
         }
     ],
     "variables": [
@@ -164,6 +175,41 @@
             "value": "Jury",
             "unit": "",
             "description": "Collecte des sources"
+        },
+        {
+            "id": "hp_type_ete",
+            "label": "Type d'heure signalé quand il tombe dans la période d'été",
+            "value": "Soin",
+            "unit": "",
+            "description": "P3 : signalement seul, aucune règle appliquée"
+        },
+        {
+            "id": "hp_statuts_signales",
+            "label": "Statuts dont les séances non décomptées signalées sont listées (séparés par des virgules)",
+            "value": "Second",
+            "unit": "",
+            "description": "P4 : signalement seul, aucune règle appliquée"
+        },
+        {
+            "id": "hal_statuts_controle",
+            "label": "Statuts contrôlés par une requête par auteur quand la collection ne leur attribue aucune publication (séparés par des virgules)",
+            "value": "Premier",
+            "unit": "",
+            "description": "Connecteur des publications"
+        },
+        {
+            "id": "tc_ete_debut",
+            "label": "Été : début",
+            "value": "01-07",
+            "unit": "",
+            "description": ""
+        },
+        {
+            "id": "tc_ete_fin",
+            "label": "Été : fin",
+            "value": "31-08",
+            "unit": "",
+            "description": ""
         }
     ],
     "tables": [

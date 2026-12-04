@@ -103,10 +103,14 @@ if ($manages && $batch->state === batch_manager::STATE_CHECKED) {
     $actions[get_string('batchreject', 'mod_ose')] = new moodle_url($decideurl, ['action' => 'reject']);
     $actions[get_string('batchreanalyse', 'mod_ose')] = new moodle_url($decideurl, ['action' => 'reanalyse']);
 }
-if ($live && batch_manager::can_deposit($context, $campaign, $sourcedef, $USER->id)) {
+$fromconnector = in_array($sourcedef->sourcetype, \mod_ose\local\source\source_type::connector_codes(), true);
+if ($live && !$fromconnector && batch_manager::can_deposit($context, $campaign, $sourcedef, $USER->id)) {
     $key = $batch->state === batch_manager::STATE_REJECTED ? 'depositfixfile' : 'depositagain';
     $script = $batch->origin === batch_manager::ORIGIN_GRID ? 'deposit_grid.php' : 'deposit.php';
     $actions[get_string($key, 'mod_ose')] = new moodle_url('/mod/ose/' . $script, $params + ['sourcedefid' => $sourcedef->id]);
+}
+if ($fromconnector && $manages) {
+    $actions[get_string('adminconnectors', 'mod_ose')] = new moodle_url('/mod/ose/connectors.php', $params);
 }
 $actions[get_string('back')] = new moodle_url($manages ? '/mod/ose/sources.php' : '/mod/ose/deposits.php', $params);
 echo html_writer::div(ose_render_actions($actions, 'btn btn-secondary mr-1 mb-1'), 'mb-3');
@@ -116,6 +120,10 @@ $summary = (array) json_decode((string) $batch->report, true);
 if ($summary) {
     $items = [];
     foreach ($summary as $key => $value) {
+        // Les propositions à vérifier ne concernent que les lots d'un connecteur.
+        if ($key === analyser::STATUS_TOCHECK && !$value) {
+            continue;
+        }
         $items[] = ['label' => get_string('batchcount_' . $key, 'mod_ose'), 'value' => $value];
     }
     echo $OUTPUT->render_from_template('mod_ose/counters', ['caption' => get_string('batchcounters', 'mod_ose'),
@@ -156,7 +164,7 @@ if (!$lines) {
 } else {
     $classes = [analyser::STATUS_OK => 'badge-success', analyser::STATUS_ANOMALY => 'badge-danger',
         analyser::STATUS_UNMATCHED => 'badge-warning', analyser::STATUS_EXTERNAL => 'badge-secondary',
-        analyser::STATUS_IGNORED => 'badge-secondary'];
+        analyser::STATUS_IGNORED => 'badge-secondary', analyser::STATUS_TOCHECK => 'badge-info'];
     $table = new html_table();
     $table->attributes['class'] = 'generaltable';
     $table->head = [get_string('importline', 'mod_ose'), get_string('batchsheet', 'mod_ose'), get_string('batchperson', 'mod_ose'),

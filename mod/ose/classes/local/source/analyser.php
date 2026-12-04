@@ -39,6 +39,8 @@ class analyser {
     const STATUS_EXTERNAL = 'external';
     /** Ligne d'un nom à ignorer. */
     const STATUS_IGNORED = 'ignored';
+    /** Ligne proposée, à vérifier par le gestionnaire : elle n'est jamais retenue d'office. */
+    const STATUS_TOCHECK = 'tocheck';
 
     /** @var \stdClass Campagne. */
     private $campaign;
@@ -73,6 +75,7 @@ class analyser {
     public function analyse(array $rows, string $lineprefix = ''): array {
         $lines = [];
         $seen = [];
+        $this->type->prepare(array_column($rows, 'data'));
         foreach ($rows as $row) {
             [$data, $messages] = $this->check_fields($row['data']);
             foreach ($this->type->expand($data) as $item) {
@@ -186,6 +189,11 @@ class analyser {
      */
     private function people(array $item, array $base, string $lineprefix): array {
         $base += ['status' => self::STATUS_OK, 'agentid' => null, 'rawname' => '', 'cointervention' => 0, 'data' => $item['data']];
+        if (!empty($item['agentid'])) {
+            // Le type a déjà attribué la ligne : pas de rapprochement par le nom.
+            return [['agentid' => (int) $item['agentid'], 'rawname' => (string) $item['name'],
+                'status' => $item['status'] ?? self::STATUS_OK] + $base];
+        }
         if ($item['name'] === null || trim($item['name']) === '') {
             return [$base];
         }
@@ -246,7 +254,8 @@ class analyser {
      */
     public static function summary(array $rows, array $lines): array {
         $summary = ['rows' => count($rows), 'lines' => count($lines), self::STATUS_OK => 0, self::STATUS_ANOMALY => 0,
-            self::STATUS_UNMATCHED => 0, self::STATUS_EXTERNAL => 0, self::STATUS_IGNORED => 0, 'outofperiod' => 0, 'nodate' => 0];
+            self::STATUS_UNMATCHED => 0, self::STATUS_EXTERNAL => 0, self::STATUS_IGNORED => 0, self::STATUS_TOCHECK => 0,
+            'outofperiod' => 0, 'nodate' => 0];
         foreach ($lines as $line) {
             $summary[$line['status']]++;
             $summary['outofperiod'] += (int) $line['outofperiod'];

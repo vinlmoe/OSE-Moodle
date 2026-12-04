@@ -292,6 +292,9 @@ final class backup_restore_test extends \advanced_testcase {
         $generator = $this->getDataGenerator()->get_plugin_generator('mod_ose');
         $campaign = $this->add_referentials($ose, $agent);
         $sourcedef = $DB->get_record('ose_source_def', ['campaignid' => $campaign->id, 'title' => 'Missions'], '*', MUST_EXIST);
+        // Règles de classement de l'emploi du temps, et état d'un connecteur.
+        \mod_ose\local\connector\hp_rules::load_preset($campaign, '2025-2026');
+        \mod_ose\local\connector\sync_manager::set_options((int) $campaign->id, 'hal', ['alwaysagents' => [1]]);
         $rows = [['meeting' => 'Réunion A', 'date' => '10/02/2026', 'duration' => '2', 'present' => 'Hébrard Élodie']];
         $first = $generator->create_batch($sourcedef, $rows, ['userid' => $agent->id]);
         \mod_ose\local\source\batch_manager::reject($first->id, 'Durée à vérifier');
@@ -379,6 +382,16 @@ final class backup_restore_test extends \advanced_testcase {
         $this->assertTrue($DB->record_exists('ose_import_map', ['oseid' => $copy->id,
             'importtype' => \mod_ose\local\source\source_importer::type_for($newdef->id)]));
         $this->assertTrue(\mod_ose\local\notification\mailer::template($copy->id, 'reminder')->custom);
+
+        // Les règles de classement sont du paramétrage : elles suivent, dans l'ordre. L'état des
+        // connecteurs ne suit pas : une synchronisation le refait.
+        $original = $DB->get_record('ose_campaign', ['oseid' => $ose->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        $this->assertSame(
+            \mod_ose\local\connector\hp_rules::export_json((int) $original->id),
+            \mod_ose\local\connector\hp_rules::export_json((int) $campaign->id)
+        );
+        $this->assertGreaterThan(10, $DB->count_records('ose_hp_rule', ['campaignid' => $campaign->id]));
+        $this->assertSame(0, $DB->count_records('ose_connector_state', ['campaignid' => $campaign->id]));
     }
 
     /**
@@ -391,7 +404,7 @@ final class backup_restore_test extends \advanced_testcase {
         $this->add_deposits($ose, $agent);
         $tables = ['ose', 'ose_campaign', 'ose_dept', 'ose_dept_head', 'ose_source_def', 'ose_reopening', 'ose_log', 'ose_agent',
             'ose_alias', 'ose_unmatched', 'ose_config', 'ose_config_draft', 'ose_import', 'ose_import_map', 'ose_source_batch',
-            'ose_source_line', 'ose_notification', 'ose_mail_template'];
+            'ose_source_line', 'ose_notification', 'ose_mail_template', 'ose_hp_rule', 'ose_connector_state'];
         foreach ($tables as $table) {
             $this->assertGreaterThan(0, $DB->count_records($table), $table);
         }

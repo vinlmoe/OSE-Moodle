@@ -55,5 +55,15 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026120402, 'ose');
     }
 
+    if ($oldversion < 2026120403) {
+        // Connecteurs : règles de classement de l'emploi du temps, état de chaque connecteur.
+        foreach (['ose_hp_rule', 'ose_connector_state'] as $name) {
+            if (!$dbman->table_exists($name)) {
+                $dbman->install_one_table_from_xmldb_file($CFG->dirroot . '/mod/ose/db/install.xml', $name);
+            }
+        }
+        upgrade_mod_savepoint(true, 2026120403, 'ose');
+    }
+
     return true;
 }
