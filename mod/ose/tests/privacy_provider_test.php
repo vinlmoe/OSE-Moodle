@@ -1,0 +1,169 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_ose;
+
+use core_privacy\local\request\approved_contextlist;
+use core_privacy\local\request\approved_userlist;
+use core_privacy\local\request\userlist;
+use core_privacy\local\request\writer;
+use mod_ose\local\campaign_manager;
+use mod_ose\privacy\provider;
+
+/**
+ * Tests du fournisseur de confidentialité : ce qui appartient à l'agent est effacé, ce qu'a fait le
+ * gestionnaire est dissocié.
+ *
+ * @package   mod_ose
+ * @category  test
+ * @copyright 2026 Sébastien Lefebvre
+ * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ * @covers    \mod_ose\privacy\provider
+ */
+final class privacy_provider_test extends \advanced_testcase {
+    /** @var \stdClass Instance du module. */
+    private $ose;
+
+    /** @var \context_module Contexte de l'activité. */
+    private $context;
+
+    /** @var \stdClass Gestionnaire. */
+    private $manager;
+
+    /** @var \stdClass Agent, responsable de département et déposant. */
+    private $agent;
+
+    /** @var \stdClass Campagne en vérification. */
+    private $campaign;
+
+    /**
+     * Prépare une campagne menée par un gestionnaire, et un agent qui porte des responsabilités.
+     */
+    protected function setUp(): void {
+        parent::setUp();
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $this->manager = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $this->agent = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $this->ose = $this->getDataGenerator()->create_module('ose', ['course' => $course]);
+        $this->context = \context_module::instance($this->ose->cmid);
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_ose');
+
+        $this->setUser($this->manager);
+        $this->campaign = $generator->create_campaign($this->ose, ['state' => 'verification']);
+        $dept = $generator->create_dept($this->campaign);
+        $generator->create_dept_head($dept, $this->agent->id);
+        $generator->create_source_def($this->campaign, ['depositorid' => $this->agent->id]);
+        campaign_manager::reopen_declaration($this->campaign->id, $this->agent->id, time() + DAYSECS, 'Oubli');
+    }
+
+    /**
+     * Les deux personnes sont trouvées dans le contexte de l'activité, et lui seul.
+     */
+    public function test_contexts_and_users(): void {
+        foreach ([$this->manager, $this->agent] as $user) {
+            $this->assertEquals([$this->context->id], provider::get_contexts_for_userid($user->id)->get_contextids());
+        }
+        $stranger = $this->getDataGenerator()->create_user();
+        $this->assertSame([], provider::get_contexts_for_userid($stranger->id)->get_contextids());
+
+        $userlist = new userlist($this->context, 'mod_ose');
+        provider::get_users_in_context($userlist);
+        $this->assertEqualsCanonicalizing([$this->manager->id, $this->agent->id], $userlist->get_userids());
+    }
+
+    /**
+     * L'export de l'agent contient sa réouverture et ses responsabilités ; celui du gestionnaire, son journal.
+     */
+    public function test_export(): void {
+        $contextlist = new approved_contextlist($this->agent, 'mod_ose', [$this->context->id]);
+        provider::export_user_data($contextlist);
+        $writer = writer::with_context($this->context);
+        $reopenings = $writer->get_data([get_string('privacy:path:reopenings', 'mod_ose')]);
+        $this->assertSame('Oubli', $reopenings->reopenings[0]['reason']);
+        $responsibilities = $writer->get_data([get_string('privacy:path:responsibilities', 'mod_ose')]);
+        $this->assertCount(1, $responsibilities->departments);
+        $this->assertCount(1, $responsibilities->sources);
+        $this->assertEmpty($writer->get_data([get_string('privacy:path:journal', 'mod_ose')]));
+
+        writer::reset();
+        $contextlist = new approved_contextlist($this->manager, 'mod_ose', [$this->context->id]);
+        provider::export_user_data($contextlist);
+        $journal = writer::with_context($this->context)->get_data([get_string('privacy:path:journal', 'mod_ose')]);
+        $this->assertNotEmpty($journal->entries);
+    }
+
+    /**
+     * Suppression de l'agent : réouverture et responsabilités effacées, campagne et journal conservés.
+     */
+    public function test_delete_agent(): void {
+        global $DB;
+
+        $logs = $DB->count_records('ose_log', ['oseid' => $this->ose->id]);
+        provider::delete_data_for_user(new approved_contextlist($this->agent, 'mod_ose', [$this->context->id]));
+
+        $this->assertFalse($DB->record_exists('ose_reopening', ['userid' => $this->agent->id]));
+        $this->assertFalse($DB->record_exists('ose_dept_head', ['userid' => $this->agent->id]));
+        $this->assertFalse($DB->record_exists('ose_source_def', ['depositorid' => $this->agent->id]));
+        // La source reste attendue : elle n'a simplement plus de déposant.
+        $this->assertSame(1, $DB->count_records('ose_source_def', ['campaignid' => $this->campaign->id]));
+        $this->assertSame($logs, $DB->count_records('ose_log', ['oseid' => $this->ose->id]));
+        $this->assertFalse($DB->record_exists('ose_log', ['objecttype' => 'user', 'objectid' => $this->agent->id]));
+        $this->assertEquals($this->manager->id, $DB->get_field('ose_campaign', 'stateuser', ['id' => $this->campaign->id]));
+    }
+
+    /**
+     * Suppression du gestionnaire : ses actions sont dissociées, rien de l'agent ni de la campagne ne bouge.
+     */
+    public function test_delete_manager(): void {
+        global $DB;
+
+        $logs = $DB->count_records('ose_log', ['oseid' => $this->ose->id]);
+        $userlist = new approved_userlist($this->context, 'mod_ose', [$this->manager->id]);
+        provider::delete_data_for_users($userlist);
+
+        $campaign = $DB->get_record('ose_campaign', ['id' => $this->campaign->id], '*', MUST_EXIST);
+        $this->assertSame('verification', $campaign->state);
+        $this->assertEquals(0, $campaign->stateuser);
+        $this->assertEquals(0, $campaign->usermodified);
+        $this->assertSame($logs, $DB->count_records('ose_log', ['oseid' => $this->ose->id]));
+        $this->assertFalse($DB->record_exists('ose_log', ['userid' => $this->manager->id]));
+        $reopening = $DB->get_record('ose_reopening', ['userid' => $this->agent->id], '*', MUST_EXIST);
+        $this->assertEquals(0, $reopening->createdby);
+        $this->assertTrue($DB->record_exists('ose_dept_head', ['userid' => $this->agent->id]));
+    }
+
+    /**
+     * Suppression de tous dans le contexte ; une autre activité n'est pas touchée.
+     */
+    public function test_delete_all_in_context(): void {
+        global $DB;
+
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $other = $this->getDataGenerator()->create_module('ose', ['course' => $course]);
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_ose');
+        $elsewhere = $generator->create_campaign($other);
+        $generator->create_dept_head($generator->create_dept($elsewhere), $this->agent->id);
+
+        provider::delete_data_for_all_users_in_context($this->context);
+
+        $this->assertSame(0, $DB->count_records('ose_reopening', ['campaignid' => $this->campaign->id]));
+        $this->assertSame(0, $DB->count_records_select('ose_log', 'oseid = ? AND userid <> 0', [$this->ose->id]));
+        $this->assertSame(1, $DB->count_records('ose_dept_head', ['userid' => $this->agent->id]));
+        $this->assertNotEquals(0, $DB->get_field('ose_campaign', 'stateuser', ['id' => $elsewhere->id]));
+    }
+}

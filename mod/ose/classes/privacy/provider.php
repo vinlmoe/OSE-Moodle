@@ -1,0 +1,301 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_ose\privacy;
+
+use core_privacy\local\metadata\collection;
+use core_privacy\local\request\approved_contextlist;
+use core_privacy\local\request\approved_userlist;
+use core_privacy\local\request\contextlist;
+use core_privacy\local\request\helper;
+use core_privacy\local\request\transform;
+use core_privacy\local\request\userlist;
+use core_privacy\local\request\writer;
+
+/**
+ * Fournisseur de confidentialité de mod_ose.
+ *
+ * Règle de suppression : ce qui appartient à la personne comme agent (réouverture de sa
+ * déclaration, responsabilités de département et de dépôt) est effacé ; ce qu'elle a fait comme
+ * gestionnaire (transitions, lignes du journal, réouvertures accordées) est dissocié de son
+ * identifiant, sans toucher aux campagnes ni aux données des autres.
+ *
+ * @package   mod_ose
+ * @copyright 2026 Sébastien Lefebvre
+ * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class provider implements
+    \core_privacy\local\metadata\provider,
+    \core_privacy\local\request\core_userlist_provider,
+    \core_privacy\local\request\plugin\provider {
+    /**
+     * Données personnelles tenues par le module.
+     *
+     * @param collection $collection Collection à compléter.
+     * @return collection
+     */
+    public static function get_metadata(collection $collection): collection {
+        $tables = [
+            'ose_campaign' => ['stateuser', 'forecastuser', 'usermodified', 'timemodified'],
+            'ose_log' => ['userid', 'action', 'detail', 'timecreated'],
+            'ose_reopening' => ['userid', 'deadline', 'reason', 'createdby'],
+            'ose_dept_head' => ['userid', 'deptid'],
+            'ose_source_def' => ['depositorid', 'title'],
+        ];
+        foreach ($tables as $table => $fields) {
+            $privacyfields = [];
+            foreach ($fields as $field) {
+                $privacyfields[$field] = "privacy:metadata:$table:$field";
+            }
+            $collection->add_database_table($table, $privacyfields, "privacy:metadata:$table");
+        }
+        return $collection;
+    }
+
+    /**
+     * Requêtes qui donnent, par table, l'instance du module et l'utilisateur concernés.
+     *
+     * @return string[] Requêtes « SELECT oseid, userid ».
+     */
+    private static function user_sources(): array {
+        return [
+            "SELECT c.oseid, c.stateuser AS userid FROM {ose_campaign} c",
+            "SELECT c.oseid, c.forecastuser AS userid FROM {ose_campaign} c",
+            "SELECT c.oseid, c.usermodified AS userid FROM {ose_campaign} c",
+            "SELECT l.oseid, l.userid FROM {ose_log} l",
+            "SELECT c.oseid, r.userid FROM {ose_reopening} r JOIN {ose_campaign} c ON c.id = r.campaignid",
+            "SELECT c.oseid, r.createdby AS userid FROM {ose_reopening} r JOIN {ose_campaign} c ON c.id = r.campaignid",
+            "SELECT c.oseid, h.userid
+               FROM {ose_dept_head} h
+               JOIN {ose_dept} d ON d.id = h.deptid
+               JOIN {ose_campaign} c ON c.id = d.campaignid",
+            "SELECT c.oseid, s.depositorid AS userid FROM {ose_source_def} s JOIN {ose_campaign} c ON c.id = s.campaignid",
+        ];
+    }
+
+    /**
+     * Contextes où le module tient des données d'un utilisateur.
+     *
+     * @param int $userid Utilisateur.
+     * @return contextlist
+     */
+    public static function get_contexts_for_userid(int $userid): contextlist {
+        $contextlist = new contextlist();
+        foreach (self::user_sources() as $source) {
+            $sql = "SELECT ctx.id
+                      FROM {context} ctx
+                      JOIN {course_modules} cm ON cm.id = ctx.instanceid AND ctx.contextlevel = :contextlevel
+                      JOIN {modules} m ON m.id = cm.module AND m.name = :modname
+                      JOIN ($source) src ON src.oseid = cm.instance
+                     WHERE src.userid = :userid";
+            $contextlist->add_from_sql($sql, ['contextlevel' => CONTEXT_MODULE, 'modname' => 'ose', 'userid' => $userid]);
+        }
+        return $contextlist;
+    }
+
+    /**
+     * Utilisateurs dont le module tient des données dans un contexte.
+     *
+     * @param userlist $userlist Liste à compléter.
+     */
+    public static function get_users_in_context(userlist $userlist) {
+        $context = $userlist->get_context();
+        if (!$context instanceof \context_module) {
+            return;
+        }
+        foreach (self::user_sources() as $source) {
+            $sql = "SELECT src.userid
+                      FROM {course_modules} cm
+                      JOIN {modules} m ON m.id = cm.module AND m.name = :modname
+                      JOIN ($source) src ON src.oseid = cm.instance
+                     WHERE cm.id = :cmid AND src.userid IS NOT NULL AND src.userid <> 0";
+            $userlist->add_from_sql('userid', $sql, ['modname' => 'ose', 'cmid' => $context->instanceid]);
+        }
+    }
+
+    /**
+     * Instance du module portée par un contexte, ou nul si le contexte n'est pas le sien.
+     *
+     * @param \context $context Contexte.
+     * @return int|null
+     */
+    private static function instance_id(\context $context): ?int {
+        if (!$context instanceof \context_module) {
+            return null;
+        }
+        $cm = get_coursemodule_from_id('ose', $context->instanceid);
+        return $cm ? (int) $cm->instance : null;
+    }
+
+    /**
+     * Exporte les données d'un utilisateur.
+     *
+     * @param approved_contextlist $contextlist Contextes approuvés.
+     */
+    public static function export_user_data(approved_contextlist $contextlist) {
+        global $DB;
+
+        $user = $contextlist->get_user();
+        foreach ($contextlist->get_contexts() as $context) {
+            $oseid = self::instance_id($context);
+            if (!$oseid) {
+                continue;
+            }
+            $writer = writer::with_context($context);
+            $writer->export_data([], helper::get_context_data($context, $user));
+
+            $sql = "SELECT r.id, c.label, r.deadline, r.reason, r.userid, r.createdby
+                      FROM {ose_reopening} r
+                      JOIN {ose_campaign} c ON c.id = r.campaignid
+                     WHERE c.oseid = :oseid AND (r.userid = :userid OR r.createdby = :createdby)";
+            $reopenings = [];
+            foreach ($DB->get_records_sql($sql, ['oseid' => $oseid, 'userid' => $user->id, 'createdby' => $user->id]) as $row) {
+                $reopenings[] = [
+                    'campaign' => $row->label,
+                    'deadline' => transform::datetime($row->deadline),
+                    'reason' => $row->reason,
+                    'declarationowner' => transform::yesno($row->userid == $user->id),
+                    'grantedbyme' => transform::yesno($row->createdby == $user->id),
+                ];
+            }
+            if ($reopenings) {
+                $writer->export_data([get_string('privacy:path:reopenings', 'mod_ose')], (object) ['reopenings' => $reopenings]);
+            }
+
+            $sql = "SELECT d.id, c.label, d.name
+                      FROM {ose_dept_head} h
+                      JOIN {ose_dept} d ON d.id = h.deptid
+                      JOIN {ose_campaign} c ON c.id = d.campaignid
+                     WHERE c.oseid = :oseid AND h.userid = :userid";
+            $departments = [];
+            foreach ($DB->get_records_sql($sql, ['oseid' => $oseid, 'userid' => $user->id]) as $row) {
+                $departments[] = ['campaign' => $row->label, 'department' => $row->name];
+            }
+            $sql = "SELECT s.id, c.label, s.title
+                      FROM {ose_source_def} s
+                      JOIN {ose_campaign} c ON c.id = s.campaignid
+                     WHERE c.oseid = :oseid AND s.depositorid = :userid";
+            $sources = [];
+            foreach ($DB->get_records_sql($sql, ['oseid' => $oseid, 'userid' => $user->id]) as $row) {
+                $sources[] = ['campaign' => $row->label, 'source' => $row->title];
+            }
+            if ($departments || $sources) {
+                $writer->export_data(
+                    [get_string('privacy:path:responsibilities', 'mod_ose')],
+                    (object) ['departments' => $departments, 'sources' => $sources]
+                );
+            }
+
+            $entries = [];
+            foreach ($DB->get_records('ose_log', ['oseid' => $oseid, 'userid' => $user->id], 'timecreated, id') as $row) {
+                $entries[] = [
+                    'date' => transform::datetime($row->timecreated),
+                    'action' => $row->action,
+                    'detail' => $row->detail,
+                ];
+            }
+            if ($entries) {
+                $writer->export_data([get_string('privacy:path:journal', 'mod_ose')], (object) ['entries' => $entries]);
+            }
+        }
+    }
+
+    /**
+     * Efface ou dissocie les données de tous les utilisateurs d'un contexte.
+     *
+     * @param \context $context Contexte.
+     */
+    public static function delete_data_for_all_users_in_context(\context $context) {
+        $oseid = self::instance_id($context);
+        if ($oseid) {
+            self::forget($oseid, null);
+        }
+    }
+
+    /**
+     * Efface ou dissocie les données d'un utilisateur dans des contextes.
+     *
+     * @param approved_contextlist $contextlist Contextes approuvés.
+     */
+    public static function delete_data_for_user(approved_contextlist $contextlist) {
+        foreach ($contextlist->get_contexts() as $context) {
+            $oseid = self::instance_id($context);
+            if ($oseid) {
+                self::forget($oseid, [$contextlist->get_user()->id]);
+            }
+        }
+    }
+
+    /**
+     * Efface ou dissocie les données de plusieurs utilisateurs dans un contexte.
+     *
+     * @param approved_userlist $userlist Utilisateurs approuvés.
+     */
+    public static function delete_data_for_users(approved_userlist $userlist) {
+        $oseid = self::instance_id($userlist->get_context());
+        if ($oseid && $userlist->get_userids()) {
+            self::forget($oseid, $userlist->get_userids());
+        }
+    }
+
+    /**
+     * Applique la règle de suppression à une instance.
+     *
+     * @param int $oseid Instance du module.
+     * @param int[]|null $userids Utilisateurs concernés, nul pour tous.
+     */
+    private static function forget(int $oseid, ?array $userids): void {
+        global $DB;
+
+        $campaignids = $DB->get_fieldset_select('ose_campaign', 'id', 'oseid = ?', [$oseid]);
+        [$campsql, $campparams] = $DB->get_in_or_equal($campaignids ?: [0], SQL_PARAMS_NAMED, 'camp');
+        $deptsql = "deptid IN (SELECT d.id FROM {ose_dept} d WHERE d.campaignid $campsql)";
+
+        // Clause « cet utilisateur », propre à chaque champ ; vraie pour tous quand $userids est nul.
+        $who = static function (string $field) use ($DB, $userids): array {
+            if ($userids === null) {
+                return ['1 = 1', []];
+            }
+            [$sql, $params] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, $field);
+            return ["$field $sql", $params];
+        };
+
+        // Ce qui appartient à l'agent : effacé.
+        [$usersql, $userparams] = $who('userid');
+        $DB->delete_records_select('ose_reopening', "campaignid $campsql AND $usersql", $campparams + $userparams);
+        $DB->delete_records_select('ose_dept_head', "$deptsql AND $usersql", $campparams + $userparams);
+        [$depsql, $depparams] = $who('depositorid');
+        $DB->set_field_select('ose_source_def', 'depositorid', null, "campaignid $campsql AND $depsql", $campparams + $depparams);
+        // Lignes du journal qui parlent de l'agent : la référence à sa personne est retirée.
+        [$objsql, $objparams] = $who('objectid');
+        $DB->set_field_select(
+            'ose_log',
+            'objectid',
+            0,
+            "oseid = :oseid AND objecttype = 'user' AND $objsql",
+            ['oseid' => $oseid] + $objparams
+        );
+
+        // Ce qu'il a fait comme gestionnaire : dissocié.
+        [$sql, $params] = $who('createdby');
+        $DB->set_field_select('ose_reopening', 'createdby', 0, "campaignid $campsql AND $sql", $campparams + $params);
+        $DB->set_field_select('ose_log', 'userid', 0, "oseid = :oseid AND $usersql", ['oseid' => $oseid] + $userparams);
+        foreach (['stateuser', 'forecastuser', 'usermodified'] as $field) {
+            [$sql, $params] = $who($field);
+            $DB->set_field_select('ose_campaign', $field, 0, "oseid = :oseid AND $sql", ['oseid' => $oseid] + $params);
+        }
+    }
+}

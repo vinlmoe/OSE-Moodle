@@ -1,0 +1,171 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Générateur Behat de mod_ose.
+ *
+ * @package   mod_ose
+ * @category  test
+ * @copyright 2026 Sébastien Lefebvre
+ * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+/**
+ * Générateur Behat de mod_ose : campagnes, départements, responsables et sources attendues créés
+ * depuis les tableaux « the following "mod_ose > ..." exist » des scénarios.
+ *
+ * @package   mod_ose
+ * @category  test
+ * @copyright 2026 Sébastien Lefebvre
+ * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class behat_mod_ose_generator extends behat_generator_base {
+    /**
+     * Entités créables. L'activité est désignée par son nom ou son idnumber, la campagne par son
+     * libellé, le département par son nom, les personnes par leur nom d'utilisateur.
+     *
+     * @return array
+     */
+    protected function get_creatable_entities(): array {
+        return [
+            'campaigns' => [
+                'singular' => 'campaign',
+                'datagenerator' => 'campaign',
+                'required' => ['ose', 'label'],
+                'switchids' => ['ose' => 'oseid'],
+            ],
+            'departments' => [
+                'singular' => 'department',
+                'datagenerator' => 'dept',
+                'required' => ['ose', 'campaign', 'name'],
+                'switchids' => ['ose' => 'oseid'],
+            ],
+            'department heads' => [
+                'singular' => 'department head',
+                'datagenerator' => 'dept_head',
+                'required' => ['ose', 'campaign', 'department', 'user'],
+                'switchids' => ['ose' => 'oseid', 'user' => 'userid'],
+            ],
+            'source definitions' => [
+                'singular' => 'source definition',
+                'datagenerator' => 'source_def',
+                'required' => ['ose', 'campaign', 'title'],
+                'switchids' => ['ose' => 'oseid'],
+            ],
+        ];
+    }
+
+    /**
+     * Identifiant d'une instance à partir du nom ou de l'idnumber de l'activité.
+     *
+     * @param string $identifier Nom ou idnumber.
+     * @return int
+     */
+    protected function get_ose_id(string $identifier): int {
+        return (int) $this->get_cm_by_activity_name('ose', $identifier)->instance;
+    }
+
+    /**
+     * Identifiant d'une campagne à partir de son libellé.
+     *
+     * @param int $oseid Instance du module.
+     * @param string $label Libellé.
+     * @return int
+     */
+    private function campaign_id(int $oseid, string $label): int {
+        global $DB;
+
+        return (int) $DB->get_field('ose_campaign', 'id', ['oseid' => $oseid, 'label' => $label], MUST_EXIST);
+    }
+
+    /**
+     * Crée une campagne.
+     *
+     * @param array $data Ligne du tableau.
+     */
+    protected function process_campaign(array $data): void {
+        $oseid = $data['oseid'];
+        unset($data['oseid']);
+        // La création journalise son auteur : sans session, c'est l'administrateur.
+        $this->set_user_if_needed();
+        $this->get_data_generator()->create_campaign($oseid, $data);
+    }
+
+    /**
+     * Crée un département.
+     *
+     * @param array $data Ligne du tableau.
+     */
+    protected function process_dept(array $data): void {
+        $campaignid = $this->campaign_id($data['oseid'], $data['campaign']);
+        unset($data['oseid'], $data['campaign']);
+        $this->get_data_generator()->create_dept($campaignid, $data);
+    }
+
+    /**
+     * Désigne un responsable de département.
+     *
+     * @param array $data Ligne du tableau.
+     */
+    protected function process_dept_head(array $data): void {
+        global $DB;
+
+        $campaignid = $this->campaign_id($data['oseid'], $data['campaign']);
+        $deptid = $DB->get_field('ose_dept', 'id', ['campaignid' => $campaignid, 'name' => $data['department']], MUST_EXIST);
+        $this->get_data_generator()->create_dept_head($deptid, $data['userid']);
+    }
+
+    /**
+     * Crée une source attendue. Le déposant est désigné par « depositor » (nom d'utilisateur) ou
+     * par « department » (nom du département dont les responsables déposent).
+     *
+     * @param array $data Ligne du tableau.
+     */
+    protected function process_source_def(array $data): void {
+        global $DB;
+
+        $campaignid = $this->campaign_id($data['oseid'], $data['campaign']);
+        if (!empty($data['depositor'])) {
+            $data['depositorid'] = $DB->get_field('user', 'id', ['username' => $data['depositor']], MUST_EXIST);
+        }
+        if (!empty($data['department'])) {
+            $data['deptid'] = $DB->get_field('ose_dept', 'id', ['campaignid' => $campaignid,
+                'name' => $data['department']], MUST_EXIST);
+        }
+        unset($data['oseid'], $data['campaign'], $data['depositor'], $data['department']);
+        $this->get_data_generator()->create_source_def($campaignid, $data);
+    }
+
+    /**
+     * Ouvre une session d'administrateur si aucune n'est ouverte.
+     */
+    private function set_user_if_needed(): void {
+        global $USER;
+
+        if (empty($USER->id)) {
+            \core\session\manager::set_user(get_admin());
+        }
+    }
+
+    /**
+     * Générateur du module.
+     *
+     * @return mod_ose_generator
+     */
+    private function get_data_generator(): mod_ose_generator {
+        return behat_util::get_data_generator()->get_plugin_generator('mod_ose');
+    }
+}

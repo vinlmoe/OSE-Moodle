@@ -1,0 +1,45 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_ose/counters
+
+    Compteurs du suivi d'une campagne : un libellé et sa valeur par ligne.
+
+    Context variables required for this template:
+    * caption - Titre du tableau, lu par les lecteurs d'écran.
+    * items - Liste de {label, value}.
+
+    Example context (json):
+    {
+        "caption": "Follow-up counters",
+        "items": [
+            {"label": "Expected sources", "value": "12"},
+            {"label": "Submitted declarations", "value": "-"}
+        ]
+    }
+}}
+<table class="generaltable ose-counters">
+    <caption class="sr-only">{{caption}}</caption>
+    <tbody>
+        {{#items}}
+        <tr>
+            <th scope="row">{{label}}</th>
+            <td>{{value}}</td>
+        </tr>
+        {{/items}}
+    </tbody>
+</table>

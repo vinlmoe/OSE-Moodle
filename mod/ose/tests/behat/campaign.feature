@@ -1,0 +1,90 @@
+@mod @mod_ose
+Feature: Campaign life cycle
+  In order to run the yearly service statement process
+  As a manager
+  I need to create a campaign and move it from one stage to the next
+
+  Background:
+    Given the following "users" exist:
+      | username | firstname | lastname | email                |
+      | manager1 | Anne      | Durand   | manager1@example.com |
+      | agent1   | Luc       | Bernard  | agent1@example.com   |
+      | agent2   | Zoé       | Martin   | agent2@example.com   |
+      | board1   | Paul      | Leroy    | board1@example.com   |
+    And the following "courses" exist:
+      | fullname      | shortname |
+      | Service space | OSE       |
+    And the following "course enrolments" exist:
+      | user     | course | role           |
+      | manager1 | OSE    | editingteacher |
+      | agent1   | OSE    | student        |
+      | agent2   | OSE    | student        |
+      | board1   | OSE    | teacher        |
+    And the following "activities" exist:
+      | activity | course | name               | idnumber |
+      | ose      | OSE    | Service statements | ose1     |
+
+  Scenario: A manager creates a campaign, opens the collection and brings it back to preparation
+    Given I am on the "Service statements" "mod_ose > Activity" page logged in as manager1
+    Then I should see "This activity has no campaign yet"
+    When I follow "New campaign"
+    Then I should see "Step 1 of 4"
+    When I set the field "Label" to "2025-2026"
+    And I press "Next step"
+    Then I should see "Step 2 of 4"
+    When I press "Previous step"
+    Then the field "Label" matches value "2025-2026"
+    When I press "Next step"
+    And I press "Next step"
+    And I press "Next step"
+    Then I should see "Step 4 of 4"
+    When I press "Create the campaign"
+    Then I should see "Campaign 2025-2026 created"
+    And I should see "Current stage: Preparation."
+    When I follow "Move on to \"Collection of sources\""
+    Then I should see "will move from \"Preparation\" to \"Collection of sources\""
+    When I press "Confirm"
+    Then I should see "The campaign is now at the \"Collection of sources\" stage."
+    And I should see "Current stage: Collection of sources."
+    When I follow "Go back to \"Preparation\""
+    Then I should see "This is a step back"
+    When I press "Confirm"
+    Then I should see "A reason is required."
+    When I set the field "Reason" to "Reference data still incomplete"
+    And I press "Confirm"
+    Then I should see "Current stage: Preparation."
+    When I am on the "Service statements" "mod_ose > Log" page
+    Then I should see "Reference data still incomplete"
+    And I should see "Campaign created"
+
+  Scenario: Each role lands on its own page and only sees what it may use
+    Given the following "mod_ose > campaigns" exist:
+      | ose                | label     | state    |
+      | Service statements | 2025-2026 | collecte |
+    And the following "mod_ose > departments" exist:
+      | ose                | campaign  | name     |
+      | Service statements | 2025-2026 | Clinique |
+    And the following "mod_ose > department heads" exist:
+      | ose                | campaign  | department | user   |
+      | Service statements | 2025-2026 | Clinique   | agent1 |
+    And the following "mod_ose > source definitions" exist:
+      | ose                | campaign  | title             | depositor |
+      | Service statements | 2025-2026 | Clinical planning | agent1    |
+    When I am on the "Service statements" "mod_ose > Activity" page logged in as agent1
+    Then I should see "My declaration 2025-2026"
+    And I should see "The institution is gathering the sources."
+    And I should see "My responsibilities"
+    And I should see "You are head of: Clinique."
+    And I should see "Sources to deposit for this campaign: 1."
+    And I should not see "Campaign follow-up"
+    And I should not see "Administration"
+    When I am on the "Service statements" "mod_ose > Activity" page logged in as agent2
+    Then I should see "My declaration 2025-2026"
+    And I should not see "My responsibilities"
+    When I am on the "Service statements" "mod_ose > Activity" page logged in as board1
+    Then I should see "Dashboards"
+    And I should see "Aggregated dashboards will be available"
+    And I should not see "Campaign follow-up"
+    When I am on the "Service statements" "mod_ose > Activity" page logged in as manager1
+    Then I should see "Current stage: Collection of sources."
+    And I should see "Expected sources"

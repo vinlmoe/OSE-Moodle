@@ -1,0 +1,167 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Suivi d'une campagne, page d'arrivée du gestionnaire : frise des états du réalisé, compteurs,
+ * actions de transition, état du prévisionnel, puis la liste des campagnes de l'instance.
+ *
+ * @package   mod_ose
+ * @copyright 2026 Sébastien Lefebvre
+ * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+require(__DIR__ . '/../../config.php');
+require_once($CFG->dirroot . '/mod/ose/locallib.php');
+
+use mod_ose\local\campaign_counters;
+use mod_ose\local\campaign_manager;
+use mod_ose\output\campaign_timeline;
+
+$id = required_param('id', PARAM_INT);
+$campaignid = optional_param('campaignid', 0, PARAM_INT);
+
+[$cm, $course, $ose] = ose_get_page($id);
+require_login($course, true, $cm);
+$context = context_module::instance($cm->id);
+require_capability('mod/ose:view', $context);
+require_capability('mod/ose:managecampaign', $context);
+
+$campaign = ose_get_campaign($ose, $campaignid);
+
+$baseurl = new moodle_url('/mod/ose/campaign.php', ['id' => $cm->id]);
+$pageurl = new moodle_url($baseurl, $campaign ? ['campaignid' => $campaign->id] : []);
+$PAGE->set_url($pageurl);
+$PAGE->set_title(format_string($ose->name) . ' - ' . get_string('campaignfollowup', 'mod_ose'));
+$PAGE->set_heading(format_string($course->fullname));
+$PAGE->set_context($context);
+
+echo ose_page_header($cm, $context, get_string('campaignfollowup', 'mod_ose'));
+
+$newurl = new moodle_url('/mod/ose/campaign_new.php', ['id' => $cm->id]);
+if (!$campaign) {
+    echo $OUTPUT->notification(get_string('nocampaignmanager', 'mod_ose'), 'info');
+    echo html_writer::link($newurl, get_string('newcampaign', 'mod_ose'), ['class' => 'btn btn-primary']);
+    echo $OUTPUT->footer();
+    exit;
+}
+
+$closed = $campaign->state === campaign_manager::STATE_CLOTUREE;
+$returnurl = $pageurl->out_as_local_url(false);
+$transitionurl = new moodle_url('/mod/ose/campaign_transition.php', [
+    'id' => $cm->id,
+    'campaignid' => $campaign->id,
+    'returnurl' => $returnurl,
+]);
+
+echo $OUTPUT->heading(get_string('campaignnamed', 'mod_ose', format_string($campaign->label)), 3);
+echo html_writer::tag('p', get_string('periodfromto', 'mod_ose', [
+    'from' => ose_format_date($campaign->startdate),
+    'to' => ose_format_date($campaign->enddate),
+]));
+
+// Réalisé : frise, puis les transitions permises depuis l'état en cours.
+echo $OUTPUT->heading(get_string('realised', 'mod_ose'), 4);
+echo $OUTPUT->render_from_template('mod_ose/campaign_timeline', (new campaign_timeline($campaign))->export_for_template($OUTPUT));
+
+if ($closed) {
+    echo $OUTPUT->notification(get_string('campaignclosedinfo', 'mod_ose'), 'info');
+} else {
+    echo html_writer::div(ose_campaign_transition_buttons(
+        campaign_manager::allowed_transitions($campaign->state),
+        'state',
+        $campaign->state,
+        $transitionurl
+    ), 'mb-3');
+}
+
+// Échéances.
+$table = new html_table();
+$table->attributes['class'] = 'generaltable ose-counters';
+$table->caption = get_string('deadlines', 'mod_ose');
+foreach (['sourcesdue', 'declarationsdue', 'verificationdue'] as $field) {
+    $table->data[] = [get_string($field, 'mod_ose'), ose_format_date($campaign->$field)];
+}
+echo html_writer::table($table);
+
+// Compteurs.
+echo $OUTPUT->heading(get_string('counters', 'mod_ose'), 4);
+$items = [];
+foreach (campaign_counters::get($campaign) as $key => $value) {
+    $items[] = ['label' => get_string($key, 'mod_ose'), 'value' => $value === null ? '–' : (string) $value];
+}
+echo $OUTPUT->render_from_template('mod_ose/counters', ['caption' => get_string('counters', 'mod_ose'), 'items' => $items]);
+
+// Prévisionnel : sa propre machine, indépendante du réalisé.
+echo $OUTPUT->heading(get_string('forecast', 'mod_ose'), 4);
+echo html_writer::tag('p', get_string('currentforecaststate', 'mod_ose', ose_forecast_label($campaign->forecaststate)) . ' '
+    . get_string('forecast_' . $campaign->forecaststate . '_desc', 'mod_ose'));
+if (!$closed) {
+    echo html_writer::div(ose_campaign_transition_buttons(
+        campaign_manager::allowed_forecast_transitions($campaign->forecaststate),
+        'forecast',
+        $campaign->forecaststate,
+        $transitionurl
+    ), 'mb-3');
+}
+
+// Autres actions sur cette campagne.
+$actions = [];
+if (!$closed) {
+    $actions[get_string('editcampaign', 'mod_ose')] = new moodle_url('/mod/ose/campaign_edit.php', [
+        'id' => $cm->id,
+        'campaignid' => $campaign->id,
+        'returnurl' => $returnurl,
+    ]);
+}
+if ($campaign->state === campaign_manager::STATE_VERIFICATION) {
+    $actions[get_string('reopendeclaration', 'mod_ose')] = new moodle_url('/mod/ose/campaign_reopen.php', [
+        'id' => $cm->id,
+        'campaignid' => $campaign->id,
+        'returnurl' => $returnurl,
+    ]);
+}
+$journalparams = ['id' => $cm->id, 'campaignid' => $campaign->id];
+$actions[get_string('journal', 'mod_ose')] = new moodle_url('/mod/ose/journal.php', $journalparams);
+echo html_writer::div(ose_render_actions($actions, 'btn btn-secondary mr-1 mb-1'), 'mb-4');
+
+// Toutes les campagnes de l'instance.
+echo $OUTPUT->heading(get_string('allcampaigns', 'mod_ose'), 3);
+$table = new html_table();
+$table->attributes['class'] = 'generaltable';
+$table->head = [
+    get_string('campaign', 'mod_ose'),
+    get_string('period', 'mod_ose'),
+    get_string('realised', 'mod_ose'),
+    get_string('forecast', 'mod_ose'),
+    get_string('actions'),
+];
+foreach (campaign_manager::get_all($ose->id) as $item) {
+    $current = (int) $item->id === (int) $campaign->id;
+    $period = ['from' => ose_format_date($item->startdate), 'to' => ose_format_date($item->enddate)];
+    $table->data[] = [
+        format_string($item->label),
+        get_string('periodfromto', 'mod_ose', $period),
+        ose_render_status_badge(ose_state_label($item->state), $current ? 'badge-info' : 'badge-secondary'),
+        ose_render_status_badge(ose_forecast_label($item->forecaststate)),
+        $current ? get_string('campaigndisplayed', 'mod_ose')
+            : ose_render_actions([get_string('opencampaign', 'mod_ose', format_string($item->label))
+                => new moodle_url($baseurl, ['campaignid' => $item->id])]),
+    ];
+}
+echo html_writer::table($table);
+echo html_writer::link($newurl, get_string('newcampaign', 'mod_ose'), ['class' => 'btn btn-primary']);
+
+echo $OUTPUT->footer();

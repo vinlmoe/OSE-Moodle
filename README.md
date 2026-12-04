@@ -1,0 +1,93 @@
+# OSE — obligations de service des enseignants (`mod_ose`)
+
+[![CI](https://github.com/vinlmoe/OSE-Moodle/actions/workflows/ci.yml/badge.svg)](https://github.com/vinlmoe/OSE-Moodle/actions/workflows/ci.yml)
+![Moodle 4.5+](https://img.shields.io/badge/Moodle-4.5%2B-orange)
+![PHP 8.1+](https://img.shields.io/badge/PHP-8.1%2B-blue)
+[![Licence GPL v3+](https://img.shields.io/badge/licence-GPL%20v3%2B-green)](LICENSE)
+
+Module d'activité Moodle qui porte, année après année, la campagne des obligations de service
+des enseignants d'un établissement : collecte des sources auprès des services, préremplissage
+des déclarations, correction par chaque agent, vérification par le gestionnaire, puis édition
+des états individuels, du bilan de paiement et des extraits demandés par la tutelle.
+
+Aucun calcul n'est écrit dans le code : formules, coefficients, plafonds et règles de
+vérification se règlent dans l'administration du module.
+
+## État d'avancement
+
+Le module se construit prompt après prompt (voir [`docs/prompts`](docs/prompts/README.md)).
+La version 0.1.0 pose le socle : instance, rôles et capacités, campagnes et leurs deux machines
+à états, assistant de création, journal, pages d'arrivée par rôle, sauvegarde et restauration,
+confidentialité. Les référentiels, la collecte, le préremplissage, la déclaration, le moteur de
+calcul, la vérification et les sorties viennent avec les prompts 2 à 10.
+
+## Le circuit
+
+```text
+ 1. Préparation   gestionnaire      référentiels et barèmes de la campagne
+        │
+ 2. Collecte      déposants         chaque source attendue est déposée par la personne désignée
+        │         gestionnaire      contrôle, accepte ou rejette chaque dépôt
+        │
+ 3. Contrôle      gestionnaire      génère le préremplissage et le relit
+        │
+ 4. Déclaration   agents            corrigent, complètent et soumettent leur déclaration
+        │         resp. de dép.     suivent, en lecture, les déclarations de leur département
+        │
+ 5. Vérification  gestionnaire      vérifie, décide, valide ; peut rouvrir une déclaration
+        │
+ 6. Validée       gestionnaire      états individuels, bilan de paiement, extraits
+        │         direction         tableaux de bord
+        │
+ 7. Clôturée      —                 lecture seule définitive, archive figée
+```
+
+Le prévisionnel de l'année suivante suit sa propre machine, indépendante : fermé → ouvert →
+clos → repris.
+
+Déposant et responsable de département ne sont pas des rôles : ce sont des responsabilités
+portées par des données (déposant désigné d'une source, responsable d'un département). Le module
+n'utilise que les rôles standard de Moodle.
+
+## Installation rapide
+
+1. Copier le dossier `mod/ose` dans le dossier `mod/` de Moodle (4.5 ou plus récent).
+2. Se connecter en administrateur et terminer la mise à jour proposée, ou lancer
+   `php admin/cli/upgrade.php`.
+3. Créer un cours, y inscrire les personnes avec les rôles standard, ajouter l'activité
+   « OSE » puis créer la première campagne.
+
+Le détail (rôles, capacités, mise en place, tests) est dans [`mod/ose/INSTALL.md`](mod/ose/INSTALL.md).
+
+## Contrôle continu
+
+Le workflow [`ci.yml`](.github/workflows/ci.yml) s'exécute à chaque `push` sur `main` et à chaque
+demande de fusion :
+
+- **Style Moodle** : `phpcs --standard=phpcs.xml`, bloquant, sans écart toléré.
+- **moodle-plugin-ci** sur trois combinaisons — Moodle 4.5 / PHP 8.1 / PostgreSQL (borne basse),
+  Moodle 4.5 / PHP 8.3 / PostgreSQL (couverture et Behat), Moodle 4.5 / PHP 8.3 / MariaDB :
+  `phplint`, `validate`, `savepoints`, `phpdoc`, `mustache`, `phpunit`, `behat` (sans JavaScript).
+
+## Avant une mise en production
+
+- Régler le fuseau horaire de la plateforme et le forcer (`forcetimezone`) : les échéances sont
+  des dates ; la page de réglages du module affiche un avertissement tant que ce n'est pas fait.
+- Une seule instance du module pour l'établissement : elle contient toutes les campagnes, et les
+  reprises d'une année sur l'autre en dépendent.
+- Ne créer aucun rôle propre au module ; si la RH ne doit pas avoir les droits du gestionnaire,
+  poser la dérogation décrite dans `INSTALL.md` §2.
+- La version 0.1.0 est une version alpha : elle ne permet pas encore de mener une campagne.
+
+## Développement
+
+- Identifiants en anglais, commentaires et blocs de documentation en français.
+- Style Moodle : `phpcs --standard=phpcs.xml` (standard `moodle` de `moodlehq/moodle-cs`).
+- Tests : `vendor/bin/phpunit --testsuite mod_ose_testsuite` et
+  `vendor/bin/behat --tags=@mod_ose` depuis un Moodle où le module est installé.
+- Les conventions complètes sont dans [`CLAUDE.md`](CLAUDE.md) ; l'historique dans
+  [`CHANGELOG.md`](CHANGELOG.md).
+
+## Licence
+
+GNU GPL v3 ou ultérieure — voir [`LICENSE`](LICENSE).

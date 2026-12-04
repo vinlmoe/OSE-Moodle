@@ -1,0 +1,58 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+// NOTE: no MOODLE_INTERNAL test here, this file may be required by behat before including /config.php.
+
+require_once(__DIR__ . '/../../../../lib/behat/behat_base.php');
+
+/**
+ * Pas Behat propres à mod_ose : navigation vers les pages d'une activité.
+ *
+ * Usage : « I am on the "Nom de l'activité" "mod_ose > Campaign" page logged in as manager1 ».
+ *
+ * @package   mod_ose
+ * @category  test
+ * @copyright 2026 Sébastien Lefebvre
+ * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class behat_mod_ose extends behat_base {
+    /**
+     * Pages d'une activité, désignée par son nom ou son idnumber.
+     *
+     * Types reconnus : Activity (page d'arrivée), Campaign (suivi de la campagne), New campaign,
+     * Administration, Dashboards, Log.
+     *
+     * @param string $type Type de page.
+     * @param string $identifier Nom ou idnumber de l'activité.
+     * @return moodle_url
+     */
+    protected function resolve_page_instance_url(string $type, string $identifier): moodle_url {
+        $pages = [
+            'activity' => 'view.php',
+            'campaign' => 'campaign.php',
+            'new campaign' => 'campaign_new.php',
+            'administration' => 'administration.php',
+            'dashboards' => 'dashboard.php',
+            'log' => 'journal.php',
+        ];
+        $key = strtolower($type);
+        if (!isset($pages[$key])) {
+            throw new Exception('Unrecognised mod_ose page type "' . $type . '"');
+        }
+        $cm = $this->get_cm_by_activity_name('ose', $identifier);
+        return new moodle_url('/mod/ose/' . $pages[$key], ['id' => $cm->id]);
+    }
+}

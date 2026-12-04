@@ -81,7 +81,7 @@ avec un motif obligatoire pour tout retour en arrière) :
   5. verification  déclarations fermées aux agents ; le gestionnaire vérifie et décide
   6. validee       toutes les déclarations validées ; OSE individuels et bilan de paiement produits
   7. cloturee      lecture seule définitive, archive figée
-Retours autorisés : 3→2, 4→3 (tant qu'aucune déclaration n'est soumise), 5→4 (réouverture
+Retours autorisés : 2→1, 3→2, 4→3 (tant qu'aucune déclaration n'est soumise), 5→4 (réouverture
 générale), 6→5. Aucun retour depuis 7.
 Réouverture individuelle : le gestionnaire peut rouvrir la déclaration d'un seul agent en état 5,
 avec une date limite propre.

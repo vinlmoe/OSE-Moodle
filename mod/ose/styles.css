@@ -1,0 +1,28 @@
+/* Barre de navigation commune : boutons séparés du contenu de la page. */
+.ose-navlinks a {
+    margin-right: 0.5rem;
+}
+
+/* Frise des états d'une campagne : une étape par ligne, l'étape en cours mise en avant. */
+.ose-timeline {
+    list-style: none;
+    padding-left: 0;
+    max-width: 44rem;
+}
+.ose-timeline li {
+    border-left: 3px solid #dee2e6;
+    padding: 0.35rem 0 0.35rem 0.75rem;
+}
+.ose-timeline li.ose-timeline-current {
+    border-left-color: #0f6cbf;
+    font-weight: bold;
+}
+
+/* Compteurs du suivi d'une campagne : libellé puis valeur, alignés. */
+.ose-counters {
+    max-width: 44rem;
+}
+.ose-counters td:last-child {
+    text-align: right;
+    width: 8rem;
+}

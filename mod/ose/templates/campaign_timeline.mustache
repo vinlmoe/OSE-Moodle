@@ -1,0 +1,49 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_ose/campaign_timeline
+
+    Frise des états d'une campagne : chaque étape porte un badge (faite, en cours, à venir) et son
+    libellé ; l'étape en cours est aussi dite en toutes lettres.
+
+    Context variables required for this template:
+    * currentsentence - Phrase qui dit l'état en cours.
+    * steps - Liste de {number, label, description, statuslabel, badgeclass, current}.
+
+    Example context (json):
+    {
+        "currentsentence": "Current stage: Collection of sources.",
+        "steps": [
+            {"number": 1, "label": "Preparation", "description": "Reference data and scales are being set.",
+             "statuslabel": "Done", "badgeclass": "badge-success", "current": false},
+            {"number": 2, "label": "Collection of sources", "description": "Deposits are open.",
+             "statuslabel": "In progress", "badgeclass": "badge-info", "current": true},
+            {"number": 3, "label": "Control", "description": "Pre-filling is generated and checked.",
+             "statuslabel": "To come", "badgeclass": "badge-secondary", "current": false}
+        ]
+    }
+}}
+<p>{{currentsentence}}</p>
+<ol class="ose-timeline">
+    {{#steps}}
+    <li class="{{#current}}ose-timeline-current{{/current}}">
+        <span class="badge {{badgeclass}}">{{statuslabel}}</span>
+        {{number}}. {{label}}
+        <span class="text-muted font-weight-normal">— {{description}}</span>
+    </li>
+    {{/steps}}
+</ol>

@@ -1,0 +1,161 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  style:
+    name: Style Moodle
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+          tools: composer
+
+      - name: Installer le standard Moodle
+        run: |
+          composer global config --no-plugins allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
+          composer global require moodlehq/moodle-cs
+          echo "$(composer global config bin-dir --absolute --quiet)" >> "$GITHUB_PATH"
+
+      - name: phpcs
+        run: phpcs --standard=phpcs.xml -p
+
+  moodle:
+    name: Moodle ${{ matrix.moodle-branch }} / PHP ${{ matrix.php }} / ${{ matrix.database }}
+    runs-on: ubuntu-22.04
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 3
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MYSQL_USER: root
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'true'
+          MYSQL_CHARACTER_SET_SERVER: utf8mb4
+          MYSQL_COLLATION_SERVER: utf8mb4_unicode_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 3
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Borne basse : sans couverture ni Behat.
+          - moodle-branch: MOODLE_405_STABLE
+            php: '8.1'
+            database: pgsql
+            coverage: none
+            behat: false
+          # Combinaison mesurée : couverture pcov et Behat.
+          - moodle-branch: MOODLE_405_STABLE
+            php: '8.3'
+            database: pgsql
+            coverage: pcov
+            behat: true
+          - moodle-branch: MOODLE_405_STABLE
+            php: '8.3'
+            database: mariadb
+            coverage: none
+            behat: false
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: plugin
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pgsql, pdo_pgsql, mysqli, gd, intl, mbstring, soap, zip
+          # Le compilateur à la volée écrit un avertissement sur la sortie d'erreur, ce qui fait
+          # échouer moodle-plugin-ci.
+          ini-values: max_input_vars=5000, opcache.jit=disable
+          coverage: ${{ matrix.coverage }}
+
+      - name: Installer moodle-plugin-ci
+        run: |
+          composer create-project -n --no-dev --prefer-dist moodlehq/moodle-plugin-ci ci ^4
+          echo "$(cd ci/bin; pwd)" >> "$GITHUB_PATH"
+          echo "$(cd ci/vendor/bin; pwd)" >> "$GITHUB_PATH"
+          sudo locale-gen en_AU.UTF-8
+
+      - name: Installer Moodle et le module
+        id: install
+        run: moodle-plugin-ci install --plugin=./plugin/mod/ose --db-host=127.0.0.1
+        env:
+          DB: ${{ matrix.database }}
+          MOODLE_BRANCH: ${{ matrix.moodle-branch }}
+          MOODLE_START_BEHAT_SERVERS: 'NO'
+
+      - name: phplint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci phplint ./plugin/mod/ose
+
+      - name: validate
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci validate ./plugin/mod/ose
+
+      - name: savepoints
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci savepoints ./plugin/mod/ose
+
+      - name: phpdoc
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci phpdoc --max-warnings=0 ./plugin/mod/ose
+
+      # Le vérificateur refuse les fichiers hors de son dossier : on lui donne la copie installée.
+      - name: mustache
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci mustache ./moodle/mod/ose
+
+      - name: phpunit
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.coverage == 'none' }}
+        run: moodle-plugin-ci phpunit ./plugin/mod/ose
+
+      - name: phpunit avec couverture
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.coverage == 'pcov' }}
+        run: moodle-plugin-ci phpunit --coverage-text --coverage-clover --coverage-pcov ./plugin/mod/ose
+
+      - name: Publier le rapport de couverture
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.coverage == 'pcov' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: couverture-clover
+          path: coverage.xml
+          if-no-files-found: warn
+
+      # Les scénarios n'utilisent pas JavaScript : le serveur intégré de PHP suffit.
+      - name: behat
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.behat }}
+        run: |
+          php -S localhost:8000 -t moodle > /dev/null 2>&1 &
+          moodle-plugin-ci behat --profile default ./plugin/mod/ose
+        env:
+          MOODLE_START_BEHAT_SERVERS: 'NO'
