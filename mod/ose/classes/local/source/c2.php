@@ -80,4 +80,13 @@ class c2 extends source_type {
         }
         return [$item];
     }
+
+    /**
+     * Champs techniques ajoutés par l'analyse.
+     *
+     * @return string[]
+     */
+    public function technical_fields(): array {
+        return ['agentid', 'tocheck'];
+    }
 }

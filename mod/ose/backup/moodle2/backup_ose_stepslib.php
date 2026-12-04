@@ -79,6 +79,10 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $unmatched = new backup_nested_element('unmatched', ['id'], ['rawname', 'normkey', 'source', 'linerefs', 'status',
             'timecreated', 'timemodified']);
 
+        $reassigns = new backup_nested_element('reassigns');
+        $reassign = new backup_nested_element('reassign', ['id'], ['sourcedefid', 'linekey', 'summary', 'fromagentid',
+            'rawname', 'toagentid', 'keepboth', 'reason', 'usermodified', 'timecreated']);
+
         $batches = new backup_nested_element('batches');
         $batch = new backup_nested_element('batch', ['id'], [
             'sourcedefid', 'userid', 'state', 'origin', 'filename', 'content', 'report', 'rejectreason', 'replacedby',
@@ -87,7 +91,7 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $lines = new backup_nested_element('lines');
         $line = new backup_nested_element('line', ['id'], [
             'sourcetype', 'sheet', 'linenum', 'agentid', 'rawname', 'status', 'outofperiod', 'nodate', 'cointervention',
-            'linedate', 'data', 'messages', 'timecreated',
+            'linedate', 'data', 'messages', 'reassignid', 'timecreated',
         ]);
 
         $notifications = new backup_nested_element('notifications');
@@ -131,6 +135,9 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $aliases->add_child($alias);
         $campaign->add_child($unmatcheds);
         $unmatcheds->add_child($unmatched);
+        // Avant les lots : une ligne restaurée retrouve la réattribution qui lui a été appliquée.
+        $campaign->add_child($reassigns);
+        $reassigns->add_child($reassign);
         $campaign->add_child($batches);
         $batches->add_child($batch);
         $batch->add_child($lines);
@@ -166,6 +173,7 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
             $agent->set_source_table('ose_agent', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $alias->set_source_table('ose_alias', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $unmatched->set_source_table('ose_unmatched', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $reassign->set_source_table('ose_line_reassign', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $head->set_source_table('ose_dept_head', ['deptid' => backup::VAR_PARENTID], 'id ASC');
             $reopening->set_source_table('ose_reopening', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $log->set_source_table('ose_log', ['oseid' => backup::VAR_PARENTID], 'id ASC');
@@ -189,6 +197,7 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $notification->annotate_ids('user', 'userid');
         $mailtemplate->annotate_ids('user', 'usermodified');
         $hprule->annotate_ids('user', 'usermodified');
+        $reassign->annotate_ids('user', 'usermodified');
 
         $ose->annotate_files('mod_ose', 'intro', null);
         $batch->annotate_files('mod_ose', 'batchfile', 'id');

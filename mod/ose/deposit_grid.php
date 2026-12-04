@@ -30,12 +30,15 @@ use mod_ose\form\deposit_form;
 use mod_ose\form\deposit_grid_form;
 use mod_ose\local\config\config_manager;
 use mod_ose\local\source\batch_manager;
+use mod_ose\local\source\grid;
 use mod_ose\local\source\source_type;
 use mod_ose\local\source\sourcedef_manager;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = required_param('campaignid', PARAM_INT);
 $sourcedefid = required_param('sourcedefid', PARAM_INT);
+$gridpage = optional_param('gridpage', 0, PARAM_INT);
+$extra = max(0, optional_param('extra', grid::STEP, PARAM_INT));
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -54,7 +57,7 @@ $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
 $pageurl = new moodle_url('/mod/ose/deposit_grid.php', $params + ['sourcedefid' => $sourcedef->id]);
 $listurl = new moodle_url($manages ? '/mod/ose/sources.php' : '/mod/ose/deposits.php', $params);
 $title = get_string('depositgridof', 'mod_ose', format_string($sourcedef->title));
-$PAGE->set_url($pageurl);
+$PAGE->set_url(new moodle_url($pageurl, ['gridpage' => $gridpage, 'extra' => $extra]));
 $PAGE->set_title(format_string($ose->name) . ' - ' . $title);
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
@@ -73,40 +76,89 @@ if ($type->from_connector()) {
     throw new moodle_exception('error:sourcenofile', 'mod_ose');
 }
 
-// La grille reprend le brouillon en cours, sinon le dernier dépôt saisi en ligne, pour le corriger.
+// Lignes en cours : le brouillon de grille, sinon le dépôt en vigueur, qu'il vienne d'un fichier ou de la grille.
 $draft = batch_manager::grid_draft($sourcedef->id, $USER->id);
-$rows = $draft ? (array) json_decode((string) $draft->content, true) : [];
-if (!$draft) {
-    $current = batch_manager::current($sourcedef->id);
-    if ($current && $current->origin === batch_manager::ORIGIN_GRID) {
-        $rows = (array) json_decode((string) $DB->get_field('ose_source_batch', 'content', ['id' => $current->id]), true);
-    }
+$current = batch_manager::current($sourcedef->id);
+if ($draft) {
+    $rows = (array) json_decode((string) $draft->content, true);
+    $base = 'd' . $draft->id;
+} else if ($current) {
+    $rows = (array) json_decode((string) $DB->get_field('ose_source_batch', 'content', ['id' => $current->id]), true);
+    $base = 'c' . $current->id;
+} else {
+    $rows = [];
+    $base = 'n';
 }
+$rows = array_values($rows);
 
-$form = new deposit_grid_form($pageurl, ['type' => $type, 'rows' => count($rows)]);
-$defaults = ['gridrows' => max(deposit_grid_form::STEP, count($rows))];
-foreach (array_values($rows) as $index => $row) {
-    foreach ($row['data'] as $field => $value) {
-        $defaults['f_' . $field][$index] = $value;
-    }
-}
+// Pages : les lignes vides à remplir suivent les lignes en cours, sur la dernière page.
+$perpage = grid::perpage($type);
+$total = count($rows);
+$pages = max(1, (int) ceil(($total + $extra) / $perpage));
+$gridpage = min(max(0, $gridpage), $pages - 1);
+$start = $gridpage * $perpage;
+$count = max(0, min($perpage, $total - $start));
+$blank = max(0, min($perpage - $count, $total + $extra - $start - $count));
+
+$messages = grid::check($campaign, $type, $rows);
+$table = $OUTPUT->render_from_template('mod_ose/deposit_grid', grid::context(
+    $type,
+    $rows,
+    $start,
+    $count,
+    $blank,
+    $messages,
+    grid::agent_names((int) $campaign->id)
+));
+$form = new deposit_grid_form(new moodle_url($pageurl, ['gridpage' => $gridpage, 'extra' => $extra]), [
+    'table' => $table,
+    'gridstart' => $start,
+    'gridexisting' => $count,
+    'gridshown' => $count + $blank,
+    'gridbase' => $base,
+    'extra' => $extra,
+    'hasdraft' => (bool) $draft,
+    'page' => $gridpage,
+    'pages' => $pages,
+]);
 $draftitemid = file_get_submitted_draft_itemid('attachments');
 file_prepare_draft_area(
     $draftitemid,
     $context->id,
     'mod_ose',
     batch_manager::AREA_ATTACHMENT,
-    $draft->id ?? null,
+    $draft->id ?? ($current->id ?? null),
     deposit_form::attachment_options()
 );
-$defaults['attachments'] = $draftitemid;
-$form->set_data($defaults);
+$form->set_data(['attachments' => $draftitemid]);
 
 if ($form->is_cancelled()) {
     redirect($listurl);
 }
 if ($data = $form->get_data()) {
-    $entered = $form->rows($data);
+    if ($data->gridbase !== $base) {
+        // Un dépôt ou un brouillon est arrivé entre l'affichage et l'envoi : rien n'est fusionné à l'aveugle.
+        redirect($pageurl, get_string('gridchanged', 'mod_ose'), null, \core\output\notification::NOTIFY_WARNING);
+    }
+    if (!empty($data->discard)) {
+        if ($draft) {
+            batch_manager::delete_draft($draft, $context);
+        }
+        redirect($pageurl, get_string('griddiscarded', 'mod_ose'), null, \core\output\notification::NOTIFY_INFO);
+    }
+    $cells = [];
+    foreach (array_keys($type->fields()) as $field) {
+        $cells[$field] = optional_param_array('f_' . $field, [], PARAM_TEXT);
+    }
+    $posted = grid::posted(
+        $type,
+        $cells,
+        optional_param_array('del', [], PARAM_BOOL),
+        optional_param_array('sheet', [], PARAM_TEXT),
+        (int) $data->gridstart,
+        (int) $data->gridshown
+    );
+    $rows = grid::merge($rows, (int) $data->gridstart, (int) $data->gridexisting, $posted);
     $draft = $draft ?: batch_manager::create_draft($sourcedef, $USER->id, batch_manager::ORIGIN_GRID);
     file_save_draft_area_files(
         $data->attachments,
@@ -116,22 +168,53 @@ if ($data = $form->get_data()) {
         $draft->id,
         deposit_form::attachment_options()
     );
-    if (!empty($data->savedraft)) {
-        batch_manager::save_rows($draft, $entered);
-        redirect($pageurl, get_string('griddraftsaved', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
+    batch_manager::save_rows($draft, $rows);
+
+    if (!empty($data->submitbutton)) {
+        if (!$rows) {
+            redirect($pageurl, get_string('error:gridempty', 'mod_ose'), null, \core\output\notification::NOTIFY_ERROR);
+        }
+        batch_manager::submit((int) $draft->id, $rows);
+        redirect(
+            new moodle_url('/mod/ose/batch.php', $params + ['batchid' => $draft->id]),
+            get_string('depositdone', 'mod_ose'),
+            null,
+            \core\output\notification::NOTIFY_SUCCESS
+        );
     }
-    batch_manager::submit((int) $draft->id, $entered);
-    redirect(
-        new moodle_url('/mod/ose/batch.php', $params + ['batchid' => $draft->id]),
-        get_string('depositdone', 'mod_ose'),
-        null,
-        \core\output\notification::NOTIFY_SUCCESS
-    );
+    $target = $gridpage;
+    $newextra = grid::STEP;
+    if (!empty($data->gotoprev)) {
+        $target--;
+    } else if (!empty($data->gotonext)) {
+        $target++;
+    } else if (!empty($data->addrows)) {
+        // Les nouvelles lignes vides sont sur la dernière page : on y va.
+        $newextra = (int) $data->extra + grid::STEP;
+        $target = intdiv(count($rows) + $newextra - 1, $perpage);
+    }
+    $next = new moodle_url($pageurl, ['gridpage' => max(0, $target), 'extra' => $newextra]);
+    if (!empty($data->savecheck)) {
+        redirect($next, get_string('griddraftsaved', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
+    }
+    redirect($next);
 }
 
 echo ose_page_header($cm, $context, $title);
-echo html_writer::tag('p', $type->code() . ' - ' . $type->title());
-echo html_writer::tag('p', $type->help());
+echo html_writer::tag('p', s($type->code() . ' - ' . $type->title()));
+echo html_writer::tag('p', s($type->help()));
 echo html_writer::tag('p', get_string('depositgrid_help', 'mod_ose'));
+if ($draft) {
+    echo $OUTPUT->notification(get_string('griddraftfrom', 'mod_ose', userdate($draft->timemodified)), 'info');
+} else if ($current) {
+    echo $OUTPUT->notification(get_string('gridcurrentfrom', 'mod_ose', (object) [
+        'date' => userdate($current->timesubmitted ?: $current->timecreated),
+        'origin' => get_string('batchorigin_' . $current->origin, 'mod_ose'),
+        'count' => $total,
+    ]), 'info');
+}
+if ($messages) {
+    echo $OUTPUT->notification(get_string('gridissues', 'mod_ose', count($messages)), 'warning');
+}
 $form->display();
 echo $OUTPUT->footer();

@@ -1,0 +1,247 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_ose\local\source;
+
+/**
+ * Grille de saisie en ligne d'une source. Elle reprend les lignes du dépôt en vigueur, qu'il
+ * vienne d'un fichier ou de la grille : on y corrige, supprime et ajoute des lignes, et le
+ * dépôt suivant porte exactement ce que la grille montre. Rien n'est donc écrasé à l'insu du
+ * déposant.
+ *
+ * Les lignes s'affichent par pages : chaque cellule est une variable du formulaire, et PHP en
+ * limite le nombre (max_input_vars).
+ *
+ * @package   mod_ose
+ * @copyright 2026 Sébastien Lefebvre
+ * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class grid {
+    /** Lignes vides ajoutées à chaque demande. */
+    const STEP = 5;
+    /** Lignes par page, au plus. */
+    const MAXPERPAGE = 50;
+
+    /**
+     * Lignes par page pour un type : assez peu pour rester sous la limite de variables de PHP.
+     *
+     * @param source_type $type Type de source.
+     * @return int
+     */
+    public static function perpage(source_type $type): int {
+        $limit = (int) ini_get('max_input_vars') ?: 1000;
+        // Par ligne : une cellule par champ, la case « Supprimer » et la feuille d'origine.
+        $byrow = count($type->fields()) + 2;
+        return max(self::STEP, min(self::MAXPERPAGE, intdiv($limit - 100, $byrow)));
+    }
+
+    /**
+     * Lignes envoyées par la grille, de l'indice $start à $start + $shown : lignes vides et
+     * lignes cochées « Supprimer » écartées.
+     *
+     * @param source_type $type Type de source.
+     * @param array $cells Champ => [indice => texte].
+     * @param array $deleted Indice => case cochée.
+     * @param array $sheets Indice => feuille d'origine.
+     * @param int $start Premier indice affiché.
+     * @param int $shown Nombre de lignes affichées.
+     * @return array Lignes : ['line' => 0, 'sheet' => string, 'data' => [champ => texte]].
+     */
+    public static function posted(
+        source_type $type,
+        array $cells,
+        array $deleted,
+        array $sheets,
+        int $start,
+        int $shown
+    ): array {
+        $rows = [];
+        $fields = array_keys($type->fields());
+        for ($index = $start; $index < $start + $shown; $index++) {
+            if (!empty($deleted[$index])) {
+                continue;
+            }
+            $data = [];
+            foreach ($fields as $field) {
+                $data[$field] = trim((string) ($cells[$field][$index] ?? ''));
+            }
+            if (implode('', $data) === '') {
+                continue;
+            }
+            $rows[] = ['line' => 0, 'sheet' => (string) ($sheets[$index] ?? ''), 'data' => $data];
+        }
+        return $rows;
+    }
+
+    /**
+     * Remplace, dans les lignes en cours, celles qu'une page affichait par ce qu'elle a renvoyé,
+     * puis renumérote : la ligne n de la grille est la ligne n du rapport.
+     *
+     * @param array $rows Lignes en cours.
+     * @param int $start Première ligne affichée.
+     * @param int $existing Nombre de lignes en cours que la page affichait.
+     * @param array $posted Lignes renvoyées par la page.
+     * @return array
+     */
+    public static function merge(array $rows, int $start, int $existing, array $posted): array {
+        $rows = array_values($rows);
+        $merged = array_merge(array_slice($rows, 0, $start), $posted, array_slice($rows, $start + $existing));
+        foreach ($merged as $index => &$row) {
+            $row['line'] = $index + 1;
+        }
+        return $merged;
+    }
+
+    /**
+     * Vérification à blanc : les remarques de l'analyse pour chaque ligne, sans rien écrire ni
+     * inscrire de nom dans la file des noms à rapprocher.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param source_type $type Type de source.
+     * @param array $rows Lignes numérotées.
+     * @return array Numéro de ligne => remarques.
+     */
+    public static function check(\stdClass $campaign, source_type $type, array $rows): array {
+        $messages = [];
+        if (!$rows) {
+            return $messages;
+        }
+        foreach ((new analyser($campaign, $type))->analyse($rows) as $line) {
+            $found = $line['messages'];
+            if ($line['status'] === analyser::STATUS_UNMATCHED && !$found) {
+                $found[] = get_string('gridunmatched', 'mod_ose', $line['rawname']);
+            }
+            if ($line['outofperiod']) {
+                $found[] = get_string('sourceoutofperiod', 'mod_ose');
+            }
+            foreach ($found as $message) {
+                $messages[$line['line']][$message] = $message;
+            }
+        }
+        return array_map('array_values', $messages);
+    }
+
+    /**
+     * Contexte du gabarit mod_ose/deposit_grid.
+     *
+     * @param source_type $type Type de source.
+     * @param array $rows Lignes en cours.
+     * @param int $start Première ligne affichée.
+     * @param int $count Nombre de lignes en cours affichées.
+     * @param int $blank Lignes vides ajoutées à la fin.
+     * @param array $messages Numéro de ligne => remarques.
+     * @param string[] $names Noms des agents de la campagne, proposés dans les cellules de nom.
+     * @return array
+     */
+    public static function context(
+        source_type $type,
+        array $rows,
+        int $start,
+        int $count,
+        int $blank,
+        array $messages,
+        array $names
+    ): array {
+        $fields = $type->fields();
+        $datalists = [];
+        $columns = [];
+        foreach ($fields as $field => $spec) {
+            $column = ['field' => $field, 'label' => $type->label($field), 'required' => $spec['required'],
+                'options' => null, 'list' => '', 'placeholder' => '', 'inputmode' => 'text'];
+            if ($spec['type'] === source_type::CHOICE && ($values = $type->list_values($spec['list'])) !== null) {
+                $column['options'] = $values;
+            } else if ($spec['type'] === source_type::NAMES && $names) {
+                $column['list'] = 'ose-grid-names';
+                $datalists['ose-grid-names'] = $names;
+            } else if ($field === 'hourtype' && ($values = $type->list_values(hours_splitter::HOURTYPES)) !== null) {
+                // Texte suggéré plutôt que liste fermée : une cellule peut porter « CM/TD ».
+                $column['list'] = 'ose-grid-hourtypes';
+                $datalists['ose-grid-hourtypes'] = $values;
+            }
+            if ($spec['type'] === source_type::DATE) {
+                $column['placeholder'] = get_string('griddateplaceholder', 'mod_ose');
+            } else if ($spec['type'] === source_type::NUMBER || $field === 'hours') {
+                $column['inputmode'] = 'decimal';
+            }
+            $columns[] = $column;
+        }
+
+        $context = ['columns' => [], 'rows' => [], 'datalists' => [], 'colspan' => count($columns) + 1];
+        foreach ($columns as $column) {
+            $context['columns'][] = ['label' => $column['label'], 'required' => $column['required']];
+        }
+        foreach ($datalists as $id => $values) {
+            $context['datalists'][] = ['id' => $id, 'values' => array_map(static function ($value): array {
+                return ['value' => (string) $value];
+            }, array_values($values))];
+        }
+        $rows = array_values($rows);
+        for ($offset = 0; $offset < $count + $blank; $offset++) {
+            $index = $start + $offset;
+            $row = $offset < $count ? $rows[$index] : ['sheet' => '', 'data' => []];
+            $number = $index + 1;
+            $cells = [];
+            foreach ($columns as $column) {
+                $value = (string) ($row['data'][$column['field']] ?? '');
+                $cell = ['name' => 'f_' . $column['field'] . '[' . $index . ']', 'value' => $value,
+                    'label' => get_string('gridcelllabel', 'mod_ose', (object) ['field' => $column['label'], 'row' => $number]),
+                    'list' => $column['list'], 'placeholder' => $column['placeholder'], 'inputmode' => $column['inputmode'],
+                    'isselect' => $column['options'] !== null, 'options' => []];
+                if ($column['options'] !== null) {
+                    $known = analyser::find_in_list($value, $column['options']);
+                    $cell['options'][] = ['value' => '', 'label' => '', 'selected' => $value === ''];
+                    if ($value !== '' && $known === null) {
+                        // Valeur déposée hors liste : gardée telle quelle, l'analyse la signale.
+                        $cell['options'][] = ['value' => $value, 'label' => $value, 'selected' => true];
+                    }
+                    foreach ($column['options'] as $option) {
+                        $cell['options'][] = ['value' => (string) $option, 'label' => (string) $option,
+                            'selected' => $known !== null && (string) $option === $known];
+                    }
+                }
+                $cells[] = $cell;
+            }
+            $rowmessages = $offset < $count ? ($messages[$number] ?? []) : [];
+            $context['rows'][] = ['index' => $index, 'number' => $number, 'sheet' => (string) ($row['sheet'] ?? ''),
+                'isnew' => $offset >= $count, 'cells' => $cells, 'messages' => $rowmessages, 'hasmessages' => (bool) $rowmessages,
+                'deletelabel' => get_string('griddeleterow', 'mod_ose', $number)];
+        }
+        return $context;
+    }
+
+    /**
+     * Noms des agents inclus de la campagne, « Nom Prénom », pour l'aide à la saisie.
+     *
+     * @param int $campaignid Campagne.
+     * @return string[]
+     */
+    public static function agent_names(int $campaignid): array {
+        global $DB;
+
+        $names = [];
+        foreach (
+            $DB->get_records(
+                'ose_agent',
+                ['campaignid' => $campaignid, 'included' => 1],
+                'lastname, firstname',
+                'id, lastname, firstname'
+            ) as $agent
+        ) {
+            $names[] = trim($agent->lastname . ' ' . $agent->firstname);
+        }
+        return array_values(array_unique($names));
+    }
+}

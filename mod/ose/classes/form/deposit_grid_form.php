@@ -21,33 +21,69 @@ defined('MOODLE_INTERNAL') || die();
 require_once($CFG->libdir . '/formslib.php');
 
 /**
- * Grille de saisie en ligne d'une source : une ligne répétée par élément, sans JavaScript. Le
- * bouton « Ajouter des lignes » recharge la page avec des lignes vides de plus.
+ * Grille de saisie en ligne d'une source : un tableau, une ligne par élément. Le tableau
+ * lui-même est rendu par le gabarit mod_ose/deposit_grid et lu par la page ; ce formulaire
+ * porte la clé de session, les pièces jointes et les boutons. Sans JavaScript.
+ *
+ * Le premier bouton est « Enregistrer et vérifier » : la touche Entrée dans une cellule ne
+ * dépose donc jamais rien.
  *
  * @package   mod_ose
  * @copyright 2026 Sébastien Lefebvre
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class deposit_grid_form extends \moodleform {
-    /** Lignes ajoutées à chaque demande. */
-    const STEP = 5;
-
     /**
      * Champs du formulaire.
      */
     protected function definition() {
         $mform = $this->_form;
-        $type = $this->_customdata['type'];
+        $custom = $this->_customdata;
 
-        $repeated = [$mform->createElement('header', 'rowheader', get_string('gridrow', 'mod_ose', '{no}'))];
-        $options = [];
-        foreach (array_keys($type->fields()) as $field) {
-            $repeated[] = $mform->createElement('text', 'f_' . $field, $type->label($field), ['size' => 40]);
-            $options['f_' . $field]['type'] = PARAM_TEXT;
+        $mform->addElement('html', $custom['table']);
+        foreach (['gridstart', 'gridexisting', 'gridshown', 'extra'] as $name) {
+            $mform->addElement('hidden', $name, $custom[$name] ?? 0);
+            $mform->setType($name, PARAM_INT);
         }
-        $rows = max(self::STEP, (int) ($this->_customdata['rows'] ?? 0));
-        $addlabel = get_string('gridadd', 'mod_ose');
-        $this->repeat_elements($repeated, $rows, $options, 'gridrows', 'gridadd', self::STEP, $addlabel, true);
+        $mform->addElement('hidden', 'gridbase', $custom['gridbase'] ?? '');
+        $mform->setType('gridbase', PARAM_ALPHANUM);
+
+        $secondary = ['customclassoverride' => 'btn-secondary'];
+        $buttons = [
+            $mform->createElement('submit', 'savecheck', get_string('gridsavecheck', 'mod_ose')),
+            $mform->createElement('submit', 'addrows', get_string('gridadd', 'mod_ose'), null, null, $secondary),
+        ];
+        $pages = (int) ($custom['pages'] ?? 1);
+        if ($pages > 1) {
+            // Changer de page enregistre d'abord ce qui a été saisi sur celle-ci.
+            $page = (int) $custom['page'];
+            $buttons[] = $mform->createElement('static', 'gridpage', '', get_string(
+                'gridpageof',
+                'mod_ose',
+                (object) ['page' => $page + 1, 'pages' => $pages]
+            ));
+            if ($page > 0) {
+                $buttons[] = $mform->createElement(
+                    'submit',
+                    'gotoprev',
+                    get_string('gridprevious', 'mod_ose'),
+                    null,
+                    null,
+                    $secondary
+                );
+            }
+            if ($page < $pages - 1) {
+                $buttons[] = $mform->createElement(
+                    'submit',
+                    'gotonext',
+                    get_string('gridnext', 'mod_ose'),
+                    null,
+                    null,
+                    $secondary
+                );
+            }
+        }
+        $mform->addGroup($buttons, 'gridactions', '', [' '], false);
 
         $label = get_string('depositattachments', 'mod_ose');
         $mform->addElement('filemanager', 'attachments', $label, null, deposit_form::attachment_options());
@@ -55,47 +91,18 @@ class deposit_grid_form extends \moodleform {
 
         $buttons = [
             $mform->createElement('submit', 'submitbutton', get_string('gridsubmit', 'mod_ose')),
-            $mform->createElement('submit', 'savedraft', get_string('gridsavedraft', 'mod_ose')),
-            $mform->createElement('cancel'),
         ];
+        if (!empty($custom['hasdraft'])) {
+            $buttons[] = $mform->createElement(
+                'submit',
+                'discard',
+                get_string('griddiscard', 'mod_ose'),
+                null,
+                null,
+                $secondary
+            );
+        }
+        $buttons[] = $mform->createElement('cancel');
         $mform->addGroup($buttons, 'buttonar', '', [' '], false);
-        $mform->closeHeaderBefore('buttonar');
-    }
-
-    /**
-     * Lignes saisies, lignes vides écartées.
-     *
-     * @param \stdClass $data Données du formulaire.
-     * @return array Lignes : ['line' => int, 'sheet' => '', 'data' => [champ => texte]].
-     */
-    public function rows(\stdClass $data): array {
-        $rows = [];
-        $fields = array_keys($this->_customdata['type']->fields());
-        for ($index = 0; $index < (int) ($data->gridrows ?? 0); $index++) {
-            $line = [];
-            foreach ($fields as $field) {
-                $line[$field] = trim((string) ($data->{'f_' . $field}[$index] ?? ''));
-            }
-            if (implode('', $line) !== '') {
-                $rows[] = ['line' => $index + 1, 'sheet' => '', 'data' => $line];
-            }
-        }
-        return $rows;
-    }
-
-    /**
-     * Un dépôt porte au moins une ligne ; un brouillon peut être vide.
-     *
-     * @param array $data Données envoyées.
-     * @param array $files Fichiers envoyés.
-     * @return array Erreurs par champ.
-     */
-    public function validation($data, $files) {
-        $errors = parent::validation($data, $files);
-        if (!empty($data['submitbutton']) && !$this->rows((object) $data)) {
-            $first = 'f_' . array_key_first($this->_customdata['type']->fields());
-            $errors[$first . '[0]'] = get_string('error:gridempty', 'mod_ose');
-        }
-        return $errors;
     }
 }

@@ -105,9 +105,15 @@ if ($manages && $batch->state === batch_manager::STATE_CHECKED) {
 }
 $fromconnector = in_array($sourcedef->sourcetype, \mod_ose\local\source\source_type::connector_codes(), true);
 if ($live && !$fromconnector && batch_manager::can_deposit($context, $campaign, $sourcedef, $USER->id)) {
+    // Corriger ou compléter en ligne reprend les lignes de ce dépôt ; un nouveau fichier les remplace toutes.
+    $actions[get_string('depositeditgrid', 'mod_ose')] = new moodle_url('/mod/ose/deposit_grid.php', $params + [
+        'sourcedefid' => $sourcedef->id]);
     $key = $batch->state === batch_manager::STATE_REJECTED ? 'depositfixfile' : 'depositagain';
-    $script = $batch->origin === batch_manager::ORIGIN_GRID ? 'deposit_grid.php' : 'deposit.php';
-    $actions[get_string($key, 'mod_ose')] = new moodle_url('/mod/ose/' . $script, $params + ['sourcedefid' => $sourcedef->id]);
+    $actions[get_string($key, 'mod_ose')] = new moodle_url('/mod/ose/deposit.php', $params + ['sourcedefid' => $sourcedef->id]);
+}
+if ($live && \mod_ose\local\source\line_reassigner::can_use($context, $campaign, (int) $USER->id)) {
+    $actions[get_string('reassigntitle', 'mod_ose')] = new moodle_url('/mod/ose/reassign.php', $params + [
+        'sourcedefid' => $sourcedef->id]);
 }
 if ($fromconnector && $manages) {
     $actions[get_string('adminconnectors', 'mod_ose')] = new moodle_url('/mod/ose/connectors.php', $params);
@@ -165,6 +171,11 @@ if (!$lines) {
     $classes = [analyser::STATUS_OK => 'badge-success', analyser::STATUS_ANOMALY => 'badge-danger',
         analyser::STATUS_UNMATCHED => 'badge-warning', analyser::STATUS_EXTERNAL => 'badge-secondary',
         analyser::STATUS_IGNORED => 'badge-secondary', analyser::STATUS_TOCHECK => 'badge-info'];
+    $type = \mod_ose\local\source\source_type::create(
+        $sourcedef->sourcetype,
+        \mod_ose\local\config\config_manager::content($campaign->id),
+        (int) $campaign->id
+    );
     $table = new html_table();
     $table->attributes['class'] = 'generaltable';
     $table->head = [get_string('importline', 'mod_ose'), get_string('batchsheet', 'mod_ose'), get_string('batchperson', 'mod_ose'),
@@ -177,6 +188,9 @@ if (!$lines) {
         if ($line->status === analyser::STATUS_UNMATCHED) {
             $reasons[] = get_string('sourceunmatched', 'mod_ose');
         }
+        if ($line->reassignid) {
+            $reasons[] = get_string('linereassigned', 'mod_ose');
+        }
         $badges = ose_render_status_badge(get_string('linestatus_' . $line->status, 'mod_ose'), $classes[$line->status]);
         if ($line->outofperiod) {
             $badges .= ' ' . ose_render_status_badge(get_string('lineoutofperiod', 'mod_ose'), 'badge-warning');
@@ -187,7 +201,7 @@ if (!$lines) {
             s($line->rawname),
             $badges,
             s(implode(' ', $reasons)),
-            s(implode(' | ', array_filter((array) json_decode((string) $line->data, true), 'strlen'))),
+            s($type->describe((array) json_decode((string) $line->data, true))),
         ];
     }
     echo html_writer::table($table);

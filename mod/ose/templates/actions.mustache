@@ -20,7 +20,7 @@
     Boutons d'action d'une ligne de liste ou de la barre de navigation, ou un tiret s'il n'y en a aucun.
 
     Context variables required for this template:
-    * actions - Liste de {label, url, class}.
+    * actions - Liste de {label, url, class, current} ; current marque la page où l'on est.
     * empty - Texte affiché sans action.
 
     Example context (json):
@@ -32,6 +32,6 @@
     }
 }}
 {{#actions}}
-<a href="{{url}}" class="{{class}}">{{label}}</a>
+<a href="{{url}}" class="{{class}}"{{#current}} aria-current="page"{{/current}}>{{label}}</a>
 {{/actions}}
 {{^actions}}{{empty}}{{/actions}}

@@ -78,6 +78,20 @@ final class navigation_test extends \advanced_testcase {
     }
 
     /**
+     * La destination de la page courante est mise en évidence, y compris depuis une page qui en dépend.
+     */
+    public function test_navlinks_current_page(): void {
+        global $PAGE;
+
+        $this->generator->create_campaign($this->ose);
+        $PAGE->set_url('/mod/ose/batch.php', ['id' => $this->ose->cmid]);
+        $html = $this->navlinks_for('editingteacher');
+        $pattern = '~href="[^"]*sources\.php[^"]*" class="[^"]*btn-primary"\s+aria-current="page"~';
+        $this->assertMatchesRegularExpression($pattern, $html);
+        $this->assertSame(1, substr_count($html, 'aria-current'));
+    }
+
+    /**
      * Chaque rôle standard a sa barre.
      */
     public function test_navlinks_by_role(): void {

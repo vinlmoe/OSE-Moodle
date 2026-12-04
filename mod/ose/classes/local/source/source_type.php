@@ -279,6 +279,44 @@ abstract class source_type {
     }
 
     /**
+     * Champs techniques ajoutés à une ligne par l'analyse, qu'un résumé lisible ne reprend pas.
+     *
+     * @return string[]
+     */
+    public function technical_fields(): array {
+        return [];
+    }
+
+    /**
+     * Résumé lisible d'une ligne : « Intitulé : valeur » pour chaque champ rempli, dates au
+     * format JJ/MM/AAAA. Les champs que le type ne connaît pas suivent, sous leur nom.
+     *
+     * @param array $data Champs de la ligne.
+     * @param string[] $skip Champs à ne pas reprendre (déjà affichés ailleurs).
+     * @return string Texte brut.
+     */
+    public function describe(array $data, array $skip = []): string {
+        $fields = $this->fields();
+        $parts = [];
+        // Dans l'ordre des colonnes du type, puis ce que l'analyse a ajouté.
+        $ordered = array_merge(array_intersect_key(array_flip(array_keys($fields)), $data), $data);
+        foreach (array_keys($ordered) as $field) {
+            $value = trim((string) $data[$field]);
+            if ($value === '' || in_array($field, $skip, true) || in_array($field, $this->technical_fields(), true)) {
+                continue;
+            }
+            $type = $fields[$field]['type'] ?? self::TEXT;
+            if ($type === self::DATE && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $match)) {
+                $value = $match[3] . '/' . $match[2] . '/' . $match[1];
+            }
+            $known = isset($fields[$field]) || get_string_manager()->string_exists('sourcefield:' . $field, 'mod_ose');
+            $label = $known ? $this->label($field) : $field;
+            $parts[] = $label . ' : ' . $value;
+        }
+        return implode(' · ', $parts);
+    }
+
+    /**
      * Valeurs d'une liste du paramétrage.
      *
      * @param string $id Identifiant de la liste.

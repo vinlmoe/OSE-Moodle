@@ -60,6 +60,12 @@ if (!$open) {
     echo $OUTPUT->notification(get_string('depositsclosed', 'mod_ose', ose_state_label($campaign->state)), 'info');
 }
 
+if (\mod_ose\local\source\line_reassigner::can_use($context, $campaign, (int) $USER->id)) {
+    echo html_writer::div(ose_render_actions([
+        get_string('reassigntitle', 'mod_ose') => new moodle_url('/mod/ose/reassign.php', $params),
+    ], 'btn btn-secondary mr-1 mb-1'), 'mb-3');
+}
+
 // La plus proche échéance en tête ; les sources sans échéance ferment la liste.
 uasort($sourcedefs, static function (stdClass $a, stdClass $b): int {
     return [$a->duedate ? 0 : 1, $a->duedate, $a->sortorder, $a->id] <=> [$b->duedate ? 0 : 1, $b->duedate, $b->sortorder, $b->id];
@@ -77,12 +83,17 @@ foreach ($sourcedefs as $sourcedef) {
     $reporturl = $batch ? new moodle_url('/mod/ose/batch.php', $params + ['batchid' => $batch->id]) : null;
     // Une seule action principale par ligne, selon l'état.
     $actions = [];
+    $more = [];
     if (!$batch && $open) {
         $actions[get_string('depositaction', 'mod_ose')] = $depositurl;
     } else if ($batch && $batch->state === batch_manager::STATE_REJECTED && $open) {
         $actions[get_string('depositfix', 'mod_ose')] = $reporturl;
     } else if ($batch) {
         $actions[get_string('depositreport', 'mod_ose')] = $reporturl;
+        if ($open && !in_array($sourcedef->sourcetype, \mod_ose\local\source\source_type::connector_codes(), true)) {
+            $more[get_string('depositeditgrid', 'mod_ose')] = new moodle_url('/mod/ose/deposit_grid.php', $params + [
+                'sourcedefid' => $sourcedef->id]);
+        }
     }
     $table->data[] = [
         format_string($sourcedef->title) . html_writer::empty_tag('br')
@@ -92,7 +103,8 @@ foreach ($sourcedefs as $sourcedef) {
             ),
         $sourcedef->duedate ? ose_format_date($sourcedef->duedate) : '–',
         ose_source_status_badge($status),
-        ose_render_actions($actions, 'btn btn-sm btn-primary mr-1 mb-1'),
+        ose_render_actions($actions, 'btn btn-sm btn-primary mr-1 mb-1')
+            . ($more ? ose_render_actions($more, 'btn btn-sm btn-secondary mr-1 mb-1') : ''),
     ];
 }
 echo html_writer::table($table);

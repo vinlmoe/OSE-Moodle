@@ -51,16 +51,34 @@ class analyser {
     /** @var name_matcher Rapprochement des noms. */
     private $matcher;
 
+    /** @var \stdClass[] Réattributions de la source, par empreinte de ligne. */
+    private $reassigns;
+
     /**
      * Constructeur.
      *
      * @param \stdClass $campaign Campagne.
      * @param source_type $type Type de source.
+     * @param \stdClass[] $reassigns Réattributions à appliquer (ose_line_reassign), par empreinte de ligne.
      */
-    public function __construct(\stdClass $campaign, source_type $type) {
+    public function __construct(\stdClass $campaign, source_type $type, array $reassigns = []) {
         $this->campaign = $campaign;
         $this->type = $type;
         $this->matcher = new name_matcher((int) $campaign->id);
+        $this->reassigns = $reassigns;
+    }
+
+    /**
+     * Empreinte d'une ligne analysée : ses champs et le nom lu, l'ordre des mots du nom n'y
+     * comptant pas. Deux lignes de même empreinte sont des doublons ; une réattribution vise
+     * une empreinte, et vaut tant que la ligne ne change pas.
+     *
+     * @param array $data Champs de la ligne.
+     * @param string $rawname Nom lu.
+     * @return string
+     */
+    public static function line_key(array $data, string $rawname): string {
+        return sha1(json_encode([$data, name_matcher::sorted_key($rawname)]));
     }
 
     /**
@@ -70,7 +88,7 @@ class analyser {
      * @param string $lineprefix Préfixe des références de ligne ; s'il est donné, les noms non
      *                           reconnus sont inscrits dans la file des noms à rapprocher.
      * @return array Lignes de la campagne : line, sheet, status, agentid, rawname, outofperiod, nodate,
-     *               cointervention, linedate, data, messages (string[]).
+     *               cointervention, linedate, data, messages (string[]), reassignid.
      */
     public function analyse(array $rows, string $lineprefix = ''): array {
         $lines = [];
@@ -83,16 +101,22 @@ class analyser {
                 $base['messages'] = array_merge($messages, $item['messages'], $base['messages']);
                 foreach ($this->people($item, $base, $lineprefix) as $line) {
                     // Deux lignes identiques pour la même personne : la seconde est un doublon.
-                    $key = sha1(json_encode([$line['data'], name_matcher::sorted_key($line['rawname'])]));
+                    $key = self::line_key($line['data'], $line['rawname']);
                     if (isset($seen[$key])) {
                         $line['messages'][] = get_string('sourceanomaly:duplicate', 'mod_ose', $seen[$key]);
                     } else {
                         $seen[$key] = $line['line'];
                     }
+                    if ($line['messages'] && $line['status'] === self::STATUS_UNMATCHED) {
+                        // Le nom inconnu reste dit, même quand une autre anomalie l'emporte sur l'état.
+                        $line['messages'][] = get_string('sourceunmatched', 'mod_ose');
+                    }
                     if ($line['messages']) {
                         $line['status'] = self::STATUS_ANOMALY;
                     }
-                    $lines[] = $line;
+                    foreach ($this->reassigned($line, $key) as $result) {
+                        $lines[] = $result;
+                    }
                 }
             }
         }
@@ -210,6 +234,33 @@ class analyser {
                 'cointervention' => (int) (count($names) > 1)] + $base;
         }
         return $lines;
+    }
+
+    /**
+     * Applique la réattribution décidée pour une ligne, s'il y en a une : la ligne passe à
+     * l'agent désigné, ou lui est ajoutée en co-intervention si elle reste aussi à la personne
+     * d'origine. Une ligne fautive le reste.
+     *
+     * @param array $line Ligne analysée.
+     * @param string $key Son empreinte.
+     * @return array Une ou deux lignes.
+     */
+    private function reassigned(array $line, string $key): array {
+        $line['reassignid'] = null;
+        $reassign = $this->reassigns[$key] ?? null;
+        if (!$reassign) {
+            return [$line];
+        }
+        $moved = ['agentid' => (int) $reassign->toagentid, 'reassignid' => (int) $reassign->id] + $line;
+        if ($moved['status'] !== self::STATUS_ANOMALY) {
+            $moved['status'] = self::STATUS_OK;
+        }
+        if (!$reassign->keepboth) {
+            return [$moved];
+        }
+        $line['cointervention'] = 1;
+        $moved['cointervention'] = 1;
+        return [$line, $moved];
     }
 
     /**

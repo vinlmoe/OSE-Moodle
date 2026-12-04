@@ -65,5 +65,18 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026120403, 'ose');
     }
 
+    if ($oldversion < 2026120404) {
+        // Lignes réattribuées : la décision est gardée et réappliquée à chaque nouvelle analyse.
+        if (!$dbman->table_exists('ose_line_reassign')) {
+            $dbman->install_one_table_from_xmldb_file($CFG->dirroot . '/mod/ose/db/install.xml', 'ose_line_reassign');
+        }
+        $table = new xmldb_table('ose_source_line');
+        $field = new xmldb_field('reassignid', XMLDB_TYPE_INTEGER, '10', null, null, null, null, 'messages');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026120404, 'ose');
+    }
+
     return true;
 }

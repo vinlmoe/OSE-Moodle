@@ -246,7 +246,17 @@ final class privacy_provider_test extends \advanced_testcase {
         $this->assertSame(['opening', 'rejected'], array_column($notices->notifications, 'type'));
         writer::reset();
 
+        // Deux réattributions : l'une désigne l'agent, l'autre a été décidée par le gestionnaire.
+        $vasseur = $DB->get_field('ose_agent', 'id', ['campaignid' => $campaign->id, 'lastname' => 'Vasseur']);
+        $reassign = ['campaignid' => $campaign->id, 'sourcedefid' => $sourcedef->id, 'summary' => 'Réunion A', 'rawname' => 'x',
+            'keepboth' => 0, 'reason' => 'Erreur', 'usermodified' => $this->manager->id, 'timecreated' => time()];
+        $DB->insert_record('ose_line_reassign', (object) (['linekey' => sha1('a'), 'fromagentid' => $vasseur,
+            'toagentid' => $sheet->id] + $reassign));
+        $otherid = $DB->insert_record('ose_line_reassign', (object) (['linekey' => sha1('b'), 'fromagentid' => null,
+            'toagentid' => $vasseur] + $reassign));
+
         provider::delete_data_for_user(new approved_contextlist($this->agent, 'mod_ose', [$this->context->id]));
+        $this->assertSame([(int) $otherid], array_map('intval', array_keys($DB->get_records('ose_line_reassign'))));
         $kept = $DB->get_record('ose_source_batch', ['id' => $batch->id], '*', MUST_EXIST);
         $this->assertEquals(0, $kept->userid);
         $this->assertEquals($this->manager->id, $kept->decidedby);
@@ -267,6 +277,7 @@ final class privacy_provider_test extends \advanced_testcase {
         provider::delete_data_for_users(new approved_userlist($this->context, 'mod_ose', [$this->manager->id]));
         $this->assertEquals(0, $DB->get_field('ose_source_batch', 'decidedby', ['id' => $batch->id]));
         $this->assertEquals(0, $DB->get_field('ose_hp_rule', 'usermodified', ['id' => $ruleid]));
+        $this->assertEquals(0, $DB->get_field('ose_line_reassign', 'usermodified', ['id' => $otherid]));
         $this->assertSame('Règle', $DB->get_field('ose_hp_rule', 'name', ['id' => $ruleid]));
     }
 }

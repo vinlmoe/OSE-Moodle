@@ -1,0 +1,89 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_ose/deposit_grid
+
+    Grille de saisie d'une source : une ligne du tableau par élément, une colonne par champ.
+    Les remarques de la vérification s'affichent sous la ligne concernée. Sans JavaScript.
+
+    Context variables required for this template:
+    * columns - Liste de {label, required}.
+    * rows - Liste de {index, number, sheet, isnew, deletelabel, hasmessages, messages,
+      cells: [{name, value, label, list, placeholder, inputmode, isselect, options: [{value, label, selected}]}]}.
+    * datalists - Liste de {id, values: [{value}]} : valeurs suggérées.
+    * colspan - Nombre de colonnes du tableau.
+
+    Example context (json):
+    {
+        "columns": [{"label": "Agent", "required": true}, {"label": "Hours", "required": true}],
+        "rows": [{"index": 0, "number": 1, "sheet": "", "isnew": false, "deletelabel": "Delete row 1",
+            "hasmessages": true, "messages": ["Hours: \"two\" is not a number."],
+            "cells": [{"name": "f_agent[0]", "value": "Bernard Luc", "label": "Agent, row 1", "list": "ose-grid-names",
+                "placeholder": "", "inputmode": "text", "isselect": false, "options": []},
+                {"name": "f_hours[0]", "value": "two", "label": "Hours, row 1", "list": "", "placeholder": "",
+                "inputmode": "decimal", "isselect": false, "options": []}]}],
+        "datalists": [{"id": "ose-grid-names", "values": [{"value": "Bernard Luc"}]}],
+        "colspan": 4
+    }
+}}
+<div class="table-responsive mb-3">
+    <table class="table table-sm table-bordered ose-grid">
+        <thead>
+            <tr>
+                <th scope="col" class="text-nowrap">{{#str}} gridrowshort, mod_ose {{/str}}</th>
+                {{#columns}}
+                <th scope="col" class="text-nowrap">{{label}}{{#required}} <abbr class="text-danger" title="{{#str}} required {{/str}}">*</abbr>{{/required}}</th>
+                {{/columns}}
+                <th scope="col" class="text-nowrap">{{#str}} griddelete, mod_ose {{/str}}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{#rows}}
+            <tr class="{{#hasmessages}}table-danger{{/hasmessages}}{{#isnew}} ose-grid-new{{/isnew}}">
+                <th scope="row" class="align-middle text-right">{{number}}<input type="hidden" name="sheet[{{index}}]" value="{{sheet}}"></th>
+                {{#cells}}
+                <td class="p-1">
+                    {{#isselect}}
+                    <select name="{{name}}" class="custom-select custom-select-sm" aria-label="{{label}}">
+                        {{#options}}<option value="{{value}}"{{#selected}} selected{{/selected}}>{{label}}</option>{{/options}}
+                    </select>
+                    {{/isselect}}
+                    {{^isselect}}
+                    <input type="text" name="{{name}}" value="{{value}}" class="form-control form-control-sm" style="min-width: 7rem"
+                        aria-label="{{label}}" inputmode="{{inputmode}}"{{#list}} list="{{list}}"{{/list}}{{#placeholder}} placeholder="{{placeholder}}"{{/placeholder}}>
+                    {{/isselect}}
+                </td>
+                {{/cells}}
+                <td class="align-middle text-center">
+                    {{^isnew}}<input type="checkbox" name="del[{{index}}]" value="1" aria-label="{{deletelabel}}">{{/isnew}}
+                </td>
+            </tr>
+            {{#hasmessages}}
+            <tr class="table-danger">
+                <td></td>
+                <td colspan="{{colspan}}" class="small text-danger pt-0">
+                    {{#messages}}<span class="d-block">{{.}}</span>{{/messages}}
+                </td>
+            </tr>
+            {{/hasmessages}}
+            {{/rows}}
+        </tbody>
+    </table>
+    {{#datalists}}
+    <datalist id="{{id}}">{{#values}}<option value="{{value}}">{{/values}}</datalist>
+    {{/datalists}}
+</div>

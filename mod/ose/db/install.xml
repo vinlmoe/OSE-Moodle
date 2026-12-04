@@ -351,6 +351,7 @@
         <FIELD NAME="linedate" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="data" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Champs de la ligne, en JSON."/>
         <FIELD NAME="messages" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="reassignid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="Reattribution appliquee a la ligne, nulle sinon."/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>
       <KEYS>
@@ -452,6 +453,32 @@
         <KEY NAME="campaignid" TYPE="foreign" FIELDS="campaignid" REFTABLE="ose_campaign" REFFIELDS="id"/>
         <KEY NAME="campaign_connector" TYPE="unique" FIELDS="campaignid, connector"/>
       </KEYS>
+    </TABLE>
+    <TABLE NAME="ose_line_reassign" COMMENT="Reattributions de lignes de source attribuees a tort : reappliquees a chaque nouvelle analyse tant que la ligne est inchangee.">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="campaignid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="sourcedefid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="linekey" TYPE="char" LENGTH="40" NOTNULL="true" SEQUENCE="false" COMMENT="Empreinte des champs de la ligne et du nom lu."/>
+        <FIELD NAME="summary" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Resume lisible de la ligne au moment de la decision."/>
+        <FIELD NAME="fromagentid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="rawname" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="toagentid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="keepboth" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="1 : la ligne reste aussi a la personne d origine, en co-intervention."/>
+        <FIELD NAME="reason" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="usermodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="campaignid" TYPE="foreign" FIELDS="campaignid" REFTABLE="ose_campaign" REFFIELDS="id"/>
+        <KEY NAME="sourcedefid" TYPE="foreign" FIELDS="sourcedefid" REFTABLE="ose_source_def" REFFIELDS="id"/>
+        <KEY NAME="toagentid" TYPE="foreign" FIELDS="toagentid" REFTABLE="ose_agent" REFFIELDS="id"/>
+        <KEY NAME="usermodified" TYPE="foreign" FIELDS="usermodified" REFTABLE="user" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="sourcedefid-linekey" UNIQUE="true" FIELDS="sourcedefid, linekey"/>
+      </INDEXES>
     </TABLE>
   </TABLES>
 </XMLDB>

@@ -112,12 +112,12 @@ Feature: Source collection
   Scenario: A depositor enters a few rows in the online grid, keeps a draft, then deposits
     Given I am on the "Service statements" "mod_ose > My deposits" page logged in as head1
     When I click on "Deposit" "link" in the "Mission letters" "table_row"
-    And I follow "Enter in an online grid"
+    And I follow "Enter or correct online"
     And I set the field with xpath "//input[@name='f_agent[0]']" to "Bernard Luc"
     And I set the field with xpath "//input[@name='f_mission[0]']" to "Apprenticeship"
     And I set the field with xpath "//input[@name='f_eqtd[0]']" to "12"
-    And I press "Save the draft"
-    Then I should see "Draft saved. Nothing has been deposited yet."
+    And I press "Save and check"
+    Then I should see "Draft saved and checked. Nothing has been deposited yet."
     And the field with xpath "//input[@name='f_mission[0]']" matches value "Apprenticeship"
     When I set the field with xpath "//input[@name='f_agent[1]']" to "Petit Nina"
     And I set the field with xpath "//input[@name='f_mission[1]']" to "Tutoring"

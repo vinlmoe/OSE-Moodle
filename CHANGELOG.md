@@ -6,6 +6,36 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+## mod_ose 0.4.1 — 2026-12-05
+
+Version 2026120404, alpha. La mise à niveau depuis 0.4.0 crée la table `ose_line_reassign` et
+ajoute la colonne `reassignid` à `ose_source_line` ; aucune donnée existante n'est modifiée.
+
+### Ajouté
+
+- Réattribution des lignes attribuées à tort (`reassign.php`, `line_reassigner`) : recherche par
+  mots, personne, source et dates, sélection multiple, agent cible, motif, confirmation,
+  co-intervention possible. La décision est réappliquée à chaque nouvelle analyse tant que la
+  ligne ne change pas, et s'annule. Périmètre limité à ce que chacun lit déjà.
+- Rapport d'un dépôt : lien « Corriger ou compléter en ligne » quelle que soit l'origine du dépôt.
+
+### Modifié
+
+- Grille de saisie : un tableau, une ligne par élément, qui reprend les lignes du dépôt en
+  vigueur. Correction, suppression et ajout de lignes ; le dépôt porte ce que la grille montre.
+  Colonnes obligatoires marquées, listes déroulantes, suggestions de noms et de types d'heure,
+  format de date indiqué. « Enregistrer et vérifier » affiche les remarques sous chaque ligne
+  avant tout dépôt. Pagination sous la limite `max_input_vars`. La touche Entrée ne dépose plus.
+- Rapport d'analyse : le contenu d'une ligne nomme ses champs, dates au format JJ/MM/AAAA.
+- Un nom non reconnu reste signalé quand une autre anomalie de la ligne l'emporte sur son état.
+- Barre de navigation : la destination de la page courante est mise en évidence.
+
+### Corrigé
+
+- « Ajouter des lignes » et les pièces jointes n'étaient accessibles qu'en dépliant la dernière
+  ligne de la grille.
+- Un dépôt par la grille remplaçait sans avertissement un dépôt fait par fichier.
+
 ## mod_ose 0.4.0 — 2026-12-04
 
 Version 2026120403, alpha. La mise à niveau depuis 0.3.0 crée deux tables (`ose_hp_rule`,

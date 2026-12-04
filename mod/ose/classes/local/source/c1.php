@@ -162,4 +162,13 @@ class c1 extends source_type {
         }
         return $sessions;
     }
+
+    /**
+     * Champs techniques ajoutés par l'analyse.
+     *
+     * @return string[]
+     */
+    public function technical_fields(): array {
+        return ['expanded', 'retained', 'counted', 'rules'];
+    }
 }

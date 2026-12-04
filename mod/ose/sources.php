@@ -97,6 +97,9 @@ $actions = [
     get_string('adminsourcedefs', 'mod_ose') => new moodle_url('/mod/ose/source_definitions.php', $params),
     get_string('adminnames', 'mod_ose') => new moodle_url('/mod/ose/names.php', $params),
 ];
+if (\mod_ose\local\source\line_reassigner::can_use($context, $campaign, (int) $USER->id)) {
+    $actions[get_string('reassigntitle', 'mod_ose')] = new moodle_url('/mod/ose/reassign.php', $params);
+}
 if ($waiting && $campaign->state === campaign_manager::STATE_COLLECTE) {
     $actions[get_string('sourceremindall', 'mod_ose', count($waiting))] = new moodle_url($listurl, ['remind' => -1]);
 }

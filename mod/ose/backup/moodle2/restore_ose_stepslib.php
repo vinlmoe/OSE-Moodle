@@ -53,6 +53,7 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
             $paths[] = new restore_path_element('ose_agent', '/activity/ose/campaigns/campaign/agents/agent');
             $paths[] = new restore_path_element('ose_alias', '/activity/ose/campaigns/campaign/aliases/alias');
             $paths[] = new restore_path_element('ose_unmatched', '/activity/ose/campaigns/campaign/unmatcheds/unmatched');
+            $paths[] = new restore_path_element('ose_line_reassign', '/activity/ose/campaigns/campaign/reassigns/reassign');
             $paths[] = new restore_path_element('ose_dept_head', '/activity/ose/campaigns/campaign/depts/dept/heads/head');
             $paths[] = new restore_path_element('ose_reopening', '/activity/ose/campaigns/campaign/reopenings/reopening');
             $paths[] = new restore_path_element('ose_source_batch', '/activity/ose/campaigns/campaign/batches/batch');
@@ -256,6 +257,28 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
     }
 
     /**
+     * Réattribution d'une ligne. Les sources attendues et les agents sont restaurés avant elle ;
+     * sans son agent, elle n'a plus d'objet et n'est pas restaurée.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_line_reassign($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->sourcedefid = (int) $this->get_mappingid('ose_source_def', $data->sourcedefid, 0);
+        $data->toagentid = (int) $this->get_mappingid('ose_agent', $data->toagentid, 0);
+        $data->fromagentid = $data->fromagentid ? ($this->get_mappingid('ose_agent', $data->fromagentid, null) ?: null) : null;
+        $data->usermodified = $this->mapped_user($data->usermodified);
+        if (!$data->sourcedefid || !$data->toagentid) {
+            return;
+        }
+        $this->set_mapping('ose_line_reassign', $oldid, $DB->insert_record('ose_line_reassign', $data));
+    }
+
+    /**
      * Ligne du journal.
      *
      * @param array $data Données sauvegardées.
@@ -335,6 +358,8 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $data->batchid = $this->get_new_parentid('ose_source_batch');
         $data->campaignid = $this->get_new_parentid('ose_campaign');
         $data->agentid = $data->agentid ? ($this->get_mappingid('ose_agent', $data->agentid, null) ?: null) : null;
+        $data->reassignid = !empty($data->reassignid)
+            ? ($this->get_mappingid('ose_line_reassign', $data->reassignid, null) ?: null) : null;
         $DB->insert_record('ose_source_line', $data);
     }
 

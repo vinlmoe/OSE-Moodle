@@ -65,6 +65,7 @@ class provider implements
             'ose_notification' => ['userid', 'type', 'timesent'],
             'ose_mail_template' => ['usermodified', 'timemodified'],
             'ose_hp_rule' => ['usermodified', 'timemodified'],
+            'ose_line_reassign' => ['fromagentid', 'toagentid', 'rawname', 'summary', 'reason', 'usermodified'],
         ];
         foreach ($tables as $table => $fields) {
             $privacyfields = [];
@@ -109,6 +110,7 @@ class provider implements
             "SELECT n.oseid, n.userid FROM {ose_notification} n",
             "SELECT t.oseid, t.usermodified AS userid FROM {ose_mail_template} t",
             "SELECT c.oseid, r.usermodified AS userid FROM {ose_hp_rule} r JOIN {ose_campaign} c ON c.id = r.campaignid",
+            "SELECT c.oseid, r.usermodified AS userid FROM {ose_line_reassign} r JOIN {ose_campaign} c ON c.id = r.campaignid",
         ];
     }
 
@@ -404,6 +406,7 @@ class provider implements
         [$sql, $params] = $who('usermodified');
         $DB->set_field_select('ose_mail_template', 'usermodified', 0, "oseid = :oseid AND $sql", ['oseid' => $oseid] + $params);
         $DB->set_field_select('ose_hp_rule', 'usermodified', 0, "campaignid $campsql AND $sql", $campparams + $params);
+        $DB->set_field_select('ose_line_reassign', 'usermodified', 0, "campaignid $campsql AND $sql", $campparams + $params);
 
         // Sa fiche d'agent, avec les alias et les lignes de source qui la désignent, ses brouillons et ses imports.
         $agentsql = "campaignid $campsql AND $usersql";
@@ -417,6 +420,14 @@ class provider implements
             "agentid IN (SELECT a.id FROM {ose_agent} a WHERE a.$agentsql)",
             $campparams + $userparams
         );
+        // Les réattributions qui le désignent, d'un côté ou de l'autre, disparaissent avec sa fiche.
+        foreach (['fromagentid', 'toagentid'] as $field) {
+            $DB->delete_records_select(
+                'ose_line_reassign',
+                "$field IN (SELECT a.id FROM {ose_agent} a WHERE a.$agentsql)",
+                $campparams + $userparams
+            );
+        }
         $DB->delete_records_select('ose_agent', $agentsql, $campparams + $userparams);
         $DB->delete_records_select('ose_config_draft', $agentsql, $campparams + $userparams);
         $DB->delete_records_select('ose_import', "oseid = :oseid AND $usersql", ['oseid' => $oseid] + $userparams);

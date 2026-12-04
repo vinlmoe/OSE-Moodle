@@ -1,0 +1,152 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_ose/reassign_search
+
+    Recherche de lignes de source et réattribution des lignes cochées : filtres envoyés en GET,
+    choix envoyé en POST vers la page de confirmation.
+
+    Context variables required for this template:
+    * formurl - URL de la page.
+    * hidden - Champs cachés des filtres : liste de {name, value}.
+    * q, from, to - Filtres courants.
+    * agents - Options du filtre « Personne » : liste de {value, label, selected}.
+    * sources - Options du filtre « Source » : liste de {value, label, selected}.
+    * reseturl - URL sans filtre.
+    * hasresults - Vrai s'il y a des lignes.
+    * total - Nombre de lignes trouvées.
+    * lines - Liste de {id, selectlabel, date, person, unmatched, source, summary, statuslabel, statusclass, reassigned}.
+    * targets - Agents à qui attribuer : liste de {value, label}.
+    * sesskey, returnurl - Pour l'envoi du choix.
+
+    Example context (json):
+    {
+        "formurl": "https://example.com/mod/ose/reassign.php",
+        "hidden": [{"name": "id", "value": "3"}, {"name": "campaignid", "value": "1"}],
+        "q": "biostat", "from": "", "to": "",
+        "agents": [{"value": "0", "label": "Everyone", "selected": true}],
+        "sources": [{"value": "0", "label": "All sources", "selected": true}],
+        "reseturl": "https://example.com/mod/ose/reassign.php?id=3",
+        "hasresults": true, "total": 1,
+        "lines": [{"id": 12, "selectlabel": "Select line 12", "date": "03/02/2026", "person": "Petit Nina", "unmatched": false, "source": "Courses",
+            "summary": "Title : Biostatistics · Hours : 2", "statuslabel": "OK", "statusclass": "badge-success",
+            "reassigned": false}],
+        "targets": [{"value": "5", "label": "Bernard Luc"}],
+        "sesskey": "abc", "returnurl": "/mod/ose/reassign.php?id=3"
+    }
+}}
+<form method="get" action="{{formurl}}" class="mb-3">
+    {{#hidden}}<input type="hidden" name="{{name}}" value="{{value}}">{{/hidden}}
+    <div class="form-row align-items-end">
+        <div class="col-md-3 mb-2">
+            <label for="ose-reassign-q" class="d-block">{{#str}} reassignwords, mod_ose {{/str}}</label>
+            <input type="text" name="q" id="ose-reassign-q" value="{{q}}" class="form-control"
+                placeholder="{{#str}} reassignsearch_placeholder, mod_ose {{/str}}">
+        </div>
+        <div class="col-md-3 mb-2">
+            <label for="ose-reassign-agent" class="d-block">{{#str}} reassignperson, mod_ose {{/str}}</label>
+            <select name="agentid" id="ose-reassign-agent" class="custom-select w-100">
+                {{#agents}}<option value="{{value}}"{{#selected}} selected{{/selected}}>{{label}}</option>{{/agents}}
+            </select>
+        </div>
+        <div class="col-md-2 mb-2">
+            <label for="ose-reassign-source" class="d-block">{{#str}} source, mod_ose {{/str}}</label>
+            <select name="sourcedefid" id="ose-reassign-source" class="custom-select w-100">
+                {{#sources}}<option value="{{value}}"{{#selected}} selected{{/selected}}>{{label}}</option>{{/sources}}
+            </select>
+        </div>
+        <div class="col-md-2 mb-2">
+            <label for="ose-reassign-from" class="d-block">{{#str}} reassignfrom, mod_ose {{/str}}</label>
+            <input type="date" name="from" id="ose-reassign-from" value="{{from}}" class="form-control">
+        </div>
+        <div class="col-md-2 mb-2">
+            <label for="ose-reassign-to" class="d-block">{{#str}} reassignto, mod_ose {{/str}}</label>
+            <input type="date" name="to" id="ose-reassign-to" value="{{to}}" class="form-control">
+        </div>
+    </div>
+    <input type="submit" value="{{#str}} reassignsearch, mod_ose {{/str}}" class="btn btn-secondary mr-2">
+    <a href="{{reseturl}}" class="btn btn-link">{{#str}} resetfilters, mod_ose {{/str}}</a>
+</form>
+
+{{#hasresults}}
+<form method="post" action="{{formurl}}">
+    <input type="hidden" name="sesskey" value="{{sesskey}}">
+    <input type="hidden" name="action" value="confirm">
+    <input type="hidden" name="returnurl" value="{{returnurl}}">
+    {{#hidden}}<input type="hidden" name="{{name}}" value="{{value}}">{{/hidden}}
+    <p>{{#str}} reassignfound, mod_ose, {{total}} {{/str}}</p>
+    <div class="table-responsive">
+        <table class="generaltable table-sm">
+            <thead>
+                <tr>
+                    <th scope="col">
+                        <input type="checkbox" id="ose-reassign-all" data-action="toggle" data-toggle="master"
+                            data-togglegroup="ose-reassign" data-toggle-selectall="{{#str}} selectall {{/str}}"
+                            data-toggle-deselectall="{{#str}} deselectall {{/str}}">
+                        <label for="ose-reassign-all" class="sr-only">{{#str}} selectall {{/str}}</label>
+                    </th>
+                    <th scope="col">{{#str}} date {{/str}}</th>
+                    <th scope="col">{{#str}} reassignperson, mod_ose {{/str}}</th>
+                    <th scope="col">{{#str}} source, mod_ose {{/str}}</th>
+                    <th scope="col">{{#str}} reassignline, mod_ose {{/str}}</th>
+                    <th scope="col">{{#str}} status {{/str}}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {{#lines}}
+                <tr>
+                    <td>
+                        <input type="checkbox" name="lineids[]" value="{{id}}" id="ose-reassign-line-{{id}}"
+                            data-action="toggle" data-toggle="slave" data-togglegroup="ose-reassign">
+                        <label for="ose-reassign-line-{{id}}" class="sr-only">{{selectlabel}}</label>
+                    </td>
+                    <td class="text-nowrap">{{date}}</td>
+                    <td>{{person}}{{#unmatched}} <span class="badge badge-warning">{{#str}} reassignunmatched, mod_ose {{/str}}</span>{{/unmatched}}</td>
+                    <td>{{source}}</td>
+                    <td>{{summary}}</td>
+                    <td>
+                        <span class="badge {{statusclass}}">{{statuslabel}}</span>
+                        {{#reassigned}}<span class="badge badge-info">{{#str}} reassignedbadge, mod_ose {{/str}}</span>{{/reassigned}}
+                    </td>
+                </tr>
+                {{/lines}}
+            </tbody>
+        </table>
+    </div>
+    <fieldset class="border rounded p-3 mb-3">
+        <legend class="w-auto px-2 h5">{{#str}} reassignchoice, mod_ose {{/str}}</legend>
+        <div class="form-row">
+            <div class="col-md-4 mb-2">
+                <label for="ose-reassign-target">{{#str}} reassigntarget, mod_ose {{/str}} <abbr class="text-danger" title="{{#str}} required {{/str}}">*</abbr></label>
+                <select name="toagentid" id="ose-reassign-target" class="custom-select" required>
+                    <option value="">{{#str}} choosedots {{/str}}</option>
+                    {{#targets}}<option value="{{value}}">{{label}}</option>{{/targets}}
+                </select>
+            </div>
+            <div class="col-md-8 mb-2">
+                <label for="ose-reassign-reason">{{#str}} reassignreason, mod_ose {{/str}} <abbr class="text-danger" title="{{#str}} required {{/str}}">*</abbr></label>
+                <input type="text" name="reason" id="ose-reassign-reason" class="form-control" maxlength="255" required>
+            </div>
+        </div>
+        <div class="form-check mb-2">
+            <input type="checkbox" name="keepboth" value="1" id="ose-reassign-keepboth" class="form-check-input">
+            <label for="ose-reassign-keepboth" class="form-check-label">{{#str}} reassignkeepboth, mod_ose {{/str}}</label>
+        </div>
+        <input type="submit" value="{{#str}} reassignsubmit, mod_ose {{/str}}" class="btn btn-primary">
+    </fieldset>
+</form>
+{{/hasresults}}

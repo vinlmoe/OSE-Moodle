@@ -192,36 +192,10 @@ class batch_manager {
                 return false;
             }
             $campaign = $DB->get_record('ose_campaign', ['id' => $batch->campaignid], '*', MUST_EXIST);
-            $sourcedef = $DB->get_record('ose_source_def', ['id' => $batch->sourcedefid], '*', MUST_EXIST);
-            $type = source_type::create($sourcedef->sourcetype, config_manager::content($campaign->id), (int) $campaign->id);
-            $rows = (array) json_decode((string) $batch->content, true);
             $now = time();
 
             $transaction = $DB->start_delegated_transaction();
-            $lines = (new analyser($campaign, $type))->analyse($rows, 'batch:' . $batch->id . ':');
-            $DB->delete_records('ose_source_line', ['batchid' => $batch->id]);
-            $records = [];
-            foreach ($lines as $line) {
-                $records[] = (object) [
-                    'batchid' => $batch->id,
-                    'campaignid' => $campaign->id,
-                    'sourcetype' => $sourcedef->sourcetype,
-                    'sheet' => \core_text::substr($line['sheet'], 0, 100),
-                    'linenum' => $line['line'],
-                    'agentid' => $line['agentid'],
-                    'rawname' => \core_text::substr($line['rawname'], 0, 255),
-                    'status' => $line['status'],
-                    'outofperiod' => $line['outofperiod'],
-                    'nodate' => $line['nodate'],
-                    'cointervention' => $line['cointervention'],
-                    'linedate' => $line['linedate'],
-                    'data' => json_encode($line['data'], JSON_UNESCAPED_UNICODE),
-                    'messages' => implode("\n", $line['messages']),
-                    'timecreated' => $now,
-                ];
-            }
-            $DB->insert_records('ose_source_line', $records);
-            $summary = analyser::summary($rows, $lines);
+            $summary = self::write_lines($batch, $campaign);
             $DB->update_record('ose_source_batch', (object) ['id' => $batch->id, 'state' => self::STATE_CHECKED,
                 'report' => json_encode($summary), 'timeanalysed' => $now, 'timemodified' => $now]);
             journal::add($campaign->oseid, $campaign->id, 'batch_checked', 'source_batch', $batch->id, ['summary' => $summary]);
@@ -231,6 +205,74 @@ class batch_manager {
         }
         self::trigger('batch_checked', $batch, $campaign);
         return true;
+    }
+
+    /**
+     * Analyse le contenu d'un lot et réécrit ses lignes, réattributions comprises.
+     *
+     * @param \stdClass $batch Lot.
+     * @param \stdClass $campaign Campagne.
+     * @return int[] Compteurs du rapport.
+     */
+    private static function write_lines(\stdClass $batch, \stdClass $campaign): array {
+        global $DB;
+
+        $sourcedef = $DB->get_record('ose_source_def', ['id' => $batch->sourcedefid], '*', MUST_EXIST);
+        $type = source_type::create($sourcedef->sourcetype, config_manager::content($campaign->id), (int) $campaign->id);
+        $rows = (array) json_decode((string) $batch->content, true);
+        $reassigns = line_reassigner::for_source((int) $sourcedef->id);
+        $lines = (new analyser($campaign, $type, $reassigns))->analyse($rows, 'batch:' . $batch->id . ':');
+        $DB->delete_records('ose_source_line', ['batchid' => $batch->id]);
+        $now = time();
+        $records = [];
+        foreach ($lines as $line) {
+            $records[] = (object) [
+                'batchid' => $batch->id,
+                'campaignid' => $campaign->id,
+                'sourcetype' => $sourcedef->sourcetype,
+                'sheet' => \core_text::substr($line['sheet'], 0, 100),
+                'linenum' => $line['line'],
+                'agentid' => $line['agentid'],
+                'rawname' => \core_text::substr($line['rawname'], 0, 255),
+                'status' => $line['status'],
+                'outofperiod' => $line['outofperiod'],
+                'nodate' => $line['nodate'],
+                'cointervention' => $line['cointervention'],
+                'linedate' => $line['linedate'],
+                'data' => json_encode($line['data'], JSON_UNESCAPED_UNICODE),
+                'messages' => implode("\n", $line['messages']),
+                'reassignid' => $line['reassignid'],
+                'timecreated' => $now,
+            ];
+        }
+        $DB->insert_records('ose_source_line', $records);
+        return analyser::summary($rows, $lines);
+    }
+
+    /**
+     * Réécrit les lignes d'un lot en vigueur sans changer son état : après une réattribution ou
+     * son annulation. Un lot accepté reste accepté.
+     *
+     * @param int $batchid Lot.
+     */
+    public static function relines(int $batchid): void {
+        global $DB;
+
+        $lock = self::lock($batchid);
+        try {
+            $batch = $DB->get_record('ose_source_batch', ['id' => $batchid], '*', MUST_EXIST);
+            if (in_array($batch->state, [self::STATE_DRAFT, self::STATE_SUBMITTED, self::STATE_REPLACED], true)) {
+                return;
+            }
+            $campaign = $DB->get_record('ose_campaign', ['id' => $batch->campaignid], '*', MUST_EXIST);
+            $transaction = $DB->start_delegated_transaction();
+            $summary = self::write_lines($batch, $campaign);
+            $DB->update_record('ose_source_batch', (object) ['id' => $batch->id, 'report' => json_encode($summary),
+                'timemodified' => time()]);
+            $transaction->allow_commit();
+        } finally {
+            $lock->release();
+        }
     }
 
     /**

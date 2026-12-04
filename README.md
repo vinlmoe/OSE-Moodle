@@ -24,7 +24,9 @@ enseignants et du SLE, départements, rapprochement des noms, et le paramétrage
 version 0.3.0 ajoute la collecte des sources : douze types de source, dépôt par gabarit, fichier
 ou grille en ligne, analyse, lots acceptés ou rejetés, courriels aux déposants. La version 0.4.0
 ajoute les connecteurs : emploi du temps (fichier d'extraction et règles de classement),
-publications, point d'extension pour l'annuaire. Le préremplissage, la déclaration, le moteur de
+publications, point d'extension pour l'annuaire. La version 0.4.1 refait la grille en ligne
+(correction et ajout de lignes sur le dépôt en vigueur, vérification avant dépôt) et ajoute la
+réattribution des lignes attribuées à tort. Le préremplissage, la déclaration, le moteur de
 calcul complet, la vérification et les sorties viennent avec les prompts 5 à 10.
 
 ## Le circuit

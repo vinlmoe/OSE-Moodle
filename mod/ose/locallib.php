@@ -139,7 +139,7 @@ function ose_render_status_badge(string $label, string $class = 'badge-secondary
  * @return string HTML
  */
 function ose_render_navlinks(stdClass $cm, context $context): string {
-    global $USER;
+    global $USER, $PAGE, $OUTPUT;
 
     $campaign = campaign_manager::get_current($cm->instance);
     $manages = has_capability('mod/ose:managecampaign', $context);
@@ -161,16 +161,33 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
         'navadministration' => ['administration.php', $manages || has_capability('mod/ose:managehr', $context)],
     ];
 
-    $links = [];
+    // Pages rattachées à une destination : elle reste mise en évidence quand on y travaille.
+    $children = [
+        'deposits.php' => ['deposit.php', 'deposit_grid.php'],
+        'sources.php' => ['batch.php', 'batch_decide.php', 'source_definitions.php', 'sourcedef_edit.php', 'names.php',
+            'name_resolve.php', 'reassign.php'],
+    ];
+    $current = $PAGE->has_set_url() ? basename((string) $PAGE->url->get_path()) : '';
+    if (!$destinations['navsources'][1]) {
+        // Sans la page des sources, le rapport d'un dépôt et la réattribution relèvent de « Mes dépôts ».
+        $children['deposits.php'] = array_merge($children['deposits.php'], ['batch.php', 'reassign.php']);
+    }
+    $actions = [];
     foreach ($destinations as $key => [$script, $visible]) {
         if ($visible && file_exists(__DIR__ . '/' . $script)) {
-            $links[get_string($key, 'mod_ose')] = new moodle_url('/mod/ose/' . $script, ['id' => $cm->id]);
+            $active = $current === $script || in_array($current, $children[$script] ?? [], true);
+            $actions[] = ['label' => get_string($key, 'mod_ose'), 'class' => 'btn mr-1 mb-1 '
+                . ($active ? 'btn-primary' : 'btn-secondary'), 'current' => $active,
+                'url' => (new moodle_url('/mod/ose/' . $script, ['id' => $cm->id]))->out(false)];
         }
     }
-    if (!$links) {
+    if (!$actions) {
         return '';
     }
-    return html_writer::div(ose_render_actions($links, 'btn btn-secondary mr-1 mb-1'), 'ose-navlinks mb-3');
+    return html_writer::div(
+        $OUTPUT->render_from_template('mod_ose/actions', ['actions' => $actions, 'empty' => '']),
+        'ose-navlinks mb-3'
+    );
 }
 
 /**
