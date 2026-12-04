@@ -1,0 +1,387 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_ose;
+
+use mod_ose\local\calc\agent_calculator;
+use mod_ose\local\calc\formula_evaluator;
+use mod_ose\local\campaign_manager;
+use mod_ose\local\config\config_manager;
+use mod_ose\local\config\config_validator;
+use mod_ose\local\config\item_codec;
+
+/**
+ * Tests du paramétrage des calculs : validation, versions, concurrence, export et import.
+ *
+ * @package   mod_ose
+ * @category  test
+ * @copyright 2026 Sébastien Lefebvre
+ * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ * @covers    \mod_ose\local\config\config_manager
+ * @covers    \mod_ose\local\config\config_validator
+ * @covers    \mod_ose\local\config\item_codec
+ * @covers    \mod_ose\local\calc\agent_calculator
+ */
+final class config_test extends \advanced_testcase {
+    /** @var \stdClass Instance du module. */
+    private $ose;
+
+    /** @var \stdClass Campagne. */
+    private $campaign;
+
+    /** @var \mod_ose_generator Générateur du module. */
+    private $generator;
+
+    /**
+     * Prépare une campagne.
+     */
+    protected function setUp(): void {
+        parent::setUp();
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $this->ose = $this->getDataGenerator()->create_module('ose', ['course' => $course]);
+        $this->generator = $this->getDataGenerator()->get_plugin_generator('mod_ose');
+        $this->campaign = $this->generator->create_campaign($this->ose);
+    }
+
+    /**
+     * Erreurs de validation d'un paramétrage.
+     *
+     * @param array $content Paramétrage.
+     * @return string Messages mis bout à bout.
+     */
+    private function errors(array $content): string {
+        return implode(' ', (new config_validator(new formula_evaluator()))->validate(config_manager::normalise($content)));
+    }
+
+    /**
+     * Remplace la formule d'un indicateur de synthèse.
+     *
+     * @param array $content Paramétrage.
+     * @param string $id Indicateur.
+     * @param string $formula Formule.
+     * @return array
+     */
+    private function with_formula(array $content, string $id, string $formula): array {
+        $item = config_manager::get_item($content, 'synthesis', $id);
+        $item['formula'] = $formula;
+        return config_manager::set_item($content, 'synthesis', $item, $id);
+    }
+
+    /**
+     * La fixture et le jeu livré sont valides.
+     */
+    public function test_delivered_sets_are_valid(): void {
+        $this->assertSame('', $this->errors($this->generator->config_fixture()));
+        $presets = config_manager::presets();
+        $this->assertNotEmpty($presets);
+        foreach ($presets as $name => $path) {
+            $content = config_manager::import_json(file_get_contents($path));
+            $this->assertSame('', $this->errors($content), $name);
+            foreach (['lists', 'variables', 'tables', 'rubrics', 'synthesis'] as $section) {
+                $this->assertNotEmpty($content[$section], $name . ' / ' . $section);
+            }
+        }
+    }
+
+    /**
+     * Une formule invalide est refusée avec un message qui dit où et pourquoi.
+     */
+    public function test_invalid_formula_is_refused(): void {
+        $content = $this->generator->config_fixture();
+
+        $syntax = $this->errors($this->with_formula($content, 'double_demo', 'obligation_demo * (coef_demo'));
+        $this->assertStringContainsString('double_demo', $syntax);
+        $this->assertStringContainsString(get_string('formula:expected', 'mod_ose', ')'), $syntax);
+
+        $unknown = $this->errors($this->with_formula($content, 'double_demo', 'obligation_demo * coef_absent'));
+        $this->assertStringContainsString(get_string('formula:unknownidentifier', 'mod_ose', 'coef_absent'), $unknown);
+
+        $table = $this->errors($this->with_formula($content, 'obligation_demo', 'TABLE(base_absente; statut)'));
+        $this->assertStringContainsString(get_string('formula:unknowntable', 'mod_ose', 'base_absente'), $table);
+
+        $this->expectException(\moodle_exception::class);
+        $this->expectExceptionMessage('coef_absent');
+        config_manager::save_version($this->campaign, $this->with_formula($content, 'double_demo', 'coef_absent + 1'), 0);
+    }
+
+    /**
+     * Une référence circulaire est refusée, et le message nomme le cycle.
+     */
+    public function test_circular_reference_is_refused(): void {
+        $content = $this->with_formula($this->generator->config_fixture(), 'obligation_demo', 'double_demo / 2');
+
+        $errors = $this->errors($content);
+        $this->assertStringContainsString('obligation_demo', $errors);
+        $this->assertStringContainsString('double_demo', $errors);
+        $this->assertStringContainsString('→', $errors);
+
+        // Un indicateur qui se cite lui-même est le plus court des cycles.
+        $self = $this->errors($this->with_formula($this->generator->config_fixture(), 'double_demo', 'double_demo + 1'));
+        $this->assertStringContainsString('double_demo → double_demo', $self);
+
+        $this->expectException(\moodle_exception::class);
+        config_manager::save_version($this->campaign, $content, 0);
+    }
+
+    /**
+     * Identifiants mal formés, en double ou ambigus ; tables et rubriques incohérentes.
+     */
+    public function test_structure_errors(): void {
+        $content = $this->generator->config_fixture();
+
+        $bad = $content;
+        $bad['variables'][0]['id'] = 'Coef Demo';
+        $this->assertStringContainsString(get_string('config:badid', 'mod_ose', 'Coef Demo'), $this->errors($bad));
+
+        $duplicate = $content;
+        $duplicate['variables'][1]['id'] = 'coef_demo';
+        $this->assertStringContainsString(get_string('config:duplicateid', 'mod_ose', 'coef_demo'), $this->errors($duplicate));
+
+        $ambiguous = $content;
+        $ambiguous['variables'][1]['id'] = 'statut';
+        $this->assertStringContainsString(get_string('config:ambiguousid', 'mod_ose', 'statut'), $this->errors($ambiguous));
+
+        $table = $content;
+        $table['tables'][0]['rows'][] = ['keys' => ['EC', 'en trop'], 'value' => 1];
+        $this->assertStringContainsString('base_demo', $this->errors($table));
+
+        $rubric = $content;
+        $rubric['rubrics'][0]['fields'][0]['list'] = 'liste_absente';
+        $this->assertStringContainsString('type_seance', $this->errors($rubric));
+    }
+
+    /**
+     * L'export JSON suivi d'un import redonne un paramétrage identique.
+     */
+    public function test_export_then_import_is_identical(): void {
+        $contents = [$this->generator->config_fixture()];
+        foreach (config_manager::presets() as $path) {
+            $contents[] = config_manager::import_json(file_get_contents($path));
+        }
+        foreach ($contents as $content) {
+            $json = config_manager::export_json($content);
+            $again = config_manager::import_json($json);
+            $this->assertSame($content, $again);
+            $this->assertSame($json, config_manager::export_json($again));
+            $this->assertSame([], config_manager::diff($content, $again));
+        }
+
+        $this->expectException(\moodle_exception::class);
+        $this->expectExceptionMessage(get_string('error:configjson', 'mod_ose'));
+        config_manager::import_json('{"lists": ');
+    }
+
+    /**
+     * La saisie par formulaire d'un élément se relit telle quelle.
+     */
+    public function test_item_codec_roundtrip(): void {
+        $content = $this->generator->config_fixture();
+        foreach (config_manager::SECTIONS as $section) {
+            foreach ($content[$section] as $item) {
+                $this->assertSame($item, item_codec::from_form($section, item_codec::to_form($section, $item)), $item['id']);
+            }
+        }
+    }
+
+    /**
+     * Chaque enregistrement crée une version ; les précédentes restent consultables.
+     */
+    public function test_versions(): void {
+        global $DB, $USER;
+
+        $first = $this->generator->create_config($this->campaign, null, 'Mise en place');
+        $this->assertEquals(1, $first->version);
+        $content = config_manager::content($this->campaign->id);
+
+        $variable = config_manager::get_item($content, 'variables', 'coef_demo');
+        $variable['value'] = 3;
+        $changed = config_manager::set_item($content, 'variables', $variable, 'coef_demo');
+        $second = config_manager::save_version($this->campaign, $changed, 1, 'Coefficient revu');
+
+        $this->assertEquals(2, $second->version);
+        $this->assertSame(2, config_manager::current_version($this->campaign->id));
+        $this->assertEquals(3, config_manager::get_item(
+            config_manager::content($this->campaign->id),
+            'variables',
+            'coef_demo'
+        )['value']);
+        $this->assertEquals(2, config_manager::get_item(
+            config_manager::content($this->campaign->id, 1),
+            'variables',
+            'coef_demo'
+        )['value']);
+        $this->assertEquals($USER->id, $second->usermodified);
+        $this->assertSame('Coefficient revu', $second->reason);
+        $changes = json_decode($second->changes, true);
+        $this->assertCount(1, $changes);
+        $this->assertSame(
+            ['section' => 'variables', 'id' => 'coef_demo', 'change' => 'modified'],
+            array_intersect_key($changes[0], ['section' => 1, 'id' => 1, 'change' => 1])
+        );
+        $this->assertCount(2, config_manager::versions($this->campaign->id));
+        $this->assertTrue($DB->record_exists('ose_log', ['campaignid' => $this->campaign->id, 'action' => 'config_saved',
+            'objectid' => $second->id]));
+    }
+
+    /**
+     * Enregistrer sans rien changer est refusé.
+     */
+    public function test_no_change_is_refused(): void {
+        $this->generator->create_config($this->campaign);
+        $this->expectException(\moodle_exception::class);
+        $this->expectExceptionMessage(get_string('error:confignochange', 'mod_ose'));
+        config_manager::save_version($this->campaign, config_manager::content($this->campaign->id), 1);
+    }
+
+    /**
+     * Deux gestionnaires partis de la même version : le second est refusé et ne recouvre pas le premier.
+     */
+    public function test_concurrent_save_is_refused(): void {
+        $this->generator->create_config($this->campaign);
+        $manager1 = $this->getDataGenerator()->create_user();
+        $manager2 = $this->getDataGenerator()->create_user();
+        $edit = function (int $userid, float $value): void {
+            [$content] = config_manager::working($this->campaign->id, $userid);
+            $variable = config_manager::get_item($content, 'variables', 'coef_demo');
+            $variable['value'] = $value;
+            config_manager::save_draft($this->campaign, $userid, config_manager::set_item(
+                $content,
+                'variables',
+                $variable,
+                'coef_demo'
+            ));
+        };
+        $edit($manager1->id, 3);
+        $edit($manager2->id, 4);
+
+        $this->setUser($manager1);
+        [$content, $base] = config_manager::working($this->campaign->id, $manager1->id);
+        config_manager::save_version($this->campaign, $content, $base);
+
+        $this->setUser($manager2);
+        [$content, $base, $isdraft] = config_manager::working($this->campaign->id, $manager2->id);
+        $this->assertTrue($isdraft);
+        $this->assertSame(1, $base);
+        try {
+            config_manager::save_version($this->campaign, $content, $base);
+            $this->fail('Le second enregistrement aurait dû être refusé.');
+        } catch (\moodle_exception $exception) {
+            $this->assertSame('error:configstale', $exception->errorcode);
+            $this->assertStringContainsString(get_string('error:configstale', 'mod_ose'), $exception->getMessage());
+        }
+        $this->assertSame(2, config_manager::current_version($this->campaign->id));
+        $this->assertEquals(3, config_manager::get_item(
+            config_manager::content($this->campaign->id),
+            'variables',
+            'coef_demo'
+        )['value']);
+    }
+
+    /**
+     * À partir de l'état « declaration », un motif est exigé et le recalcul est journalisé.
+     */
+    public function test_reason_required_from_declaration(): void {
+        global $DB;
+
+        $this->generator->create_config($this->campaign);
+        $campaign = $this->generator->create_campaign($this->ose, ['state' => campaign_manager::STATE_DECLARATION]);
+        $content = $this->generator->config_fixture();
+        try {
+            config_manager::save_version($campaign, $content, 0, '  ');
+            $this->fail('Un motif aurait dû être exigé.');
+        } catch (\moodle_exception $exception) {
+            $this->assertSame('error:configreasonrequired', $exception->errorcode);
+        }
+        $version = config_manager::save_version($campaign, $content, 0, 'Correction du barème');
+        $log = $DB->get_record('ose_log', ['campaignid' => $campaign->id, 'action' => 'config_saved',
+            'objectid' => $version->id], '*', MUST_EXIST);
+        $this->assertTrue(json_decode($log->detail, true)['recalculation']);
+    }
+
+    /**
+     * Une campagne clôturée garde sa version : plus aucune modification.
+     */
+    public function test_closed_campaign_keeps_its_version(): void {
+        $campaign = $this->generator->create_campaign($this->ose, ['state' => campaign_manager::STATE_CLOTUREE]);
+        $this->expectException(\moodle_exception::class);
+        config_manager::save_version($campaign, $this->generator->config_fixture(), 0, 'Trop tard');
+    }
+
+    /**
+     * Le brouillon est propre à chacun et s'abandonne.
+     */
+    public function test_draft(): void {
+        global $USER;
+
+        $this->generator->create_config($this->campaign);
+        [$content, $base, $isdraft] = config_manager::working($this->campaign->id, $USER->id);
+        $this->assertFalse($isdraft);
+        config_manager::save_draft($this->campaign, $USER->id, config_manager::delete_item($content, 'lists', 'presence_demo'));
+
+        [$draft, , $isdraft] = config_manager::working($this->campaign->id, $USER->id);
+        $this->assertTrue($isdraft);
+        $this->assertNull(config_manager::get_item($draft, 'lists', 'presence_demo'));
+        $other = $this->getDataGenerator()->create_user();
+        $this->assertFalse(config_manager::working($this->campaign->id, $other->id)[2]);
+
+        config_manager::discard_draft($this->campaign->id, $USER->id);
+        $this->assertFalse(config_manager::working($this->campaign->id, $USER->id)[2]);
+        $this->assertSame(1, $base);
+    }
+
+    /**
+     * Le jeu livré se charge dans une campagne et la campagne suivante le reprend.
+     */
+    public function test_preset_and_copy(): void {
+        $presets = config_manager::presets();
+        $version = config_manager::apply_preset($this->campaign, array_key_first($presets));
+        $this->assertEquals(1, $version->version);
+
+        $next = $this->generator->create_campaign($this->ose, ['previousid' => $this->campaign->id], ['settings']);
+        $this->assertSame(1, config_manager::current_version($next->id));
+        $this->assertSame(config_manager::content($this->campaign->id), config_manager::content($next->id));
+    }
+
+    /**
+     * Synthèse d'un agent et simulation d'un changement sur la campagne.
+     */
+    public function test_synthesis_and_simulation(): void {
+        $content = $this->generator->config_fixture();
+        $this->generator->create_agent($this->campaign, ['status' => 'EC', 'quota' => 50]);
+        $other = $this->generator->create_agent($this->campaign, ['status' => 'PRAG']);
+        $this->generator->create_agent($this->campaign, ['status' => 'EC', 'included' => 0, 'exclusionreason' => 'Retraite']);
+        $evaluator = new formula_evaluator();
+
+        $this->assertEquals(
+            ['obligation_demo' => 50, 'double_demo' => 100],
+            agent_calculator::synthesis($evaluator, $content, $other)
+        );
+
+        // La base des « EC » passe de 100 à 120 : un seul agent inclus est touché, sur deux indicateurs.
+        $new = $content;
+        $new['tables'][0]['rows'][0]['value'] = 120;
+        $report = agent_calculator::simulate($evaluator, $this->campaign->id, $content, $new);
+        $this->assertSame(2, $report->agents);
+        $this->assertSame(1, $report->agentschanged);
+        $this->assertSame(2, $report->valueschanged);
+        $this->assertEqualsWithDelta(30, $report->totaldiff, 0.000001);
+
+        $same = agent_calculator::simulate($evaluator, $this->campaign->id, $content, $content);
+        $this->assertSame(0, $same->agentschanged);
+    }
+}

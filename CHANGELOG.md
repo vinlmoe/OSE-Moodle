@@ -6,6 +6,55 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+## mod_ose 0.2.0 — 2026-12-04
+
+Version 2026120401, alpha. La mise à niveau depuis 0.1.0 crée sept tables ; aucune donnée
+existante n'est modifiée.
+
+### Ajouté
+
+- Référentiel des agents (`ose_agent`), une fiche par agent et par campagne : liste filtrable,
+  triable et paginée, formulaire, exclusion toujours décidée à la main et motivée, liste « à
+  compléter » des agents sans département.
+- Données d'absence (dates de congé ou d'arrêt, eqTD de congé) lues seulement avec
+  `mod/ose:managehr` ou `mod/ose:verify`, et par l'agent pour les siennes ; le journal n'en
+  consigne jamais la valeur.
+- Parcours d'import commun (`\mod_ose\local\import\preview`) : gabarit, dépôt d'un fichier xlsx
+  ou csv ou d'un contenu collé, correspondance des colonnes mémorisée, aperçu, erreurs ligne par
+  ligne, confirmation unique, compte rendu. Deux imports l'utilisent : liste des enseignants et SLE.
+- Écran de rapprochement liste des enseignants ↔ SLE : présents d'un seul côté, propositions par
+  distance d'édition, doublons de courriel.
+- Départements : gestion des noms, campus et responsables (un ou deux).
+- Rapprochement des noms (`\mod_ose\local\matching\name_matcher`) : normalisation, clé « mots
+  triés », alias, nom d'usage court, nom de famille unique, file « noms à rapprocher » avec
+  propositions, éclatement des lignes à plusieurs enseignants. Alias repris d'une campagne à
+  l'autre.
+- Paramétrage des calculs en neuf pages à onglets : listes de valeurs, variables, tables,
+  rubriques, synthèse de l'agent, circuits et paiement, règles et seuils, tableau CNECA, repères
+  d'arbitrage. Brouillon par gestionnaire, banc d'essai d'une formule, simulation sur la
+  campagne, versions (auteur, date, motif, différences), export et import JSON.
+- Jeu de paramètres « 2025-2026 » livré dans `db/presets/2025-2026.json` et proposé à toute
+  campagne sans paramétrage.
+- Interface `\mod_ose\local\calc\evaluator` (validate, evaluate, trace) et son implémentation
+  `formula_evaluator` : analyse et calcul d'une formule sans jamais exécuter de code.
+- Reprises « Barèmes et listes », « Agents » et « Alias » de l'assistant de création désormais
+  disponibles.
+- Encadré « Ma situation » sur la page de l'agent.
+- Événements `agent_saved`, `config_saved`, `import_completed`, `name_resolved`.
+- Sauvegarde, restauration et confidentialité étendues aux nouvelles tables.
+
+### Modifié
+
+- L'enregistrement d'une version du paramétrage est refusé si la version en vigueur a changé
+  depuis le début de la modification : le second gestionnaire ne recouvre pas le premier.
+- À partir de l'état « Déclaration », une nouvelle version du paramétrage exige un motif et est
+  journalisée comme appelant le recalcul de la campagne.
+
+### Base de données
+
+- Nouvelles tables : `ose_agent`, `ose_alias`, `ose_unmatched`, `ose_config`,
+  `ose_config_draft`, `ose_import`, `ose_import_map`.
+
 ## mod_ose 0.1.0 — 2026-12-04
 
 Version 2026120400, alpha. Moodle 4.5 ou plus récent, PHP 8.1 ou plus récent.

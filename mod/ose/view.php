@@ -105,6 +105,23 @@ if (has_capability('mod/ose:declare', $context)) {
         echo html_writer::tag('p', get_string('declarationsdueon', 'mod_ose', ose_format_date($campaign->declarationsdue)));
     }
 
+    // Sa situation telle que l'établissement la connaît, absences comprises : ce sont ses données.
+    $sheet = \mod_ose\local\agent_manager::get_for_user($campaign->id, $USER->id);
+    if ($sheet) {
+        $depts = \mod_ose\local\department_manager::menu($campaign->id);
+        $lines = [
+            get_string('mysituationstatus', 'mod_ose', s(trim($sheet->status . ' ' . $sheet->corps))),
+            get_string('mysituationdept', 'mod_ose', $depts[$sheet->deptid] ?? get_string('nodepartment', 'mod_ose')),
+            get_string('mysituationquota', 'mod_ose', format_float($sheet->quota, 2, true, true)),
+        ];
+        if ($sheet->onleave) {
+            $lines[] = get_string('mysituationleave', 'mod_ose', ['from' => ose_format_date($sheet->leavestart),
+                'to' => ose_format_date($sheet->leaveend)]);
+        }
+        echo $OUTPUT->heading(get_string('mysituation', 'mod_ose'), 3);
+        echo html_writer::alist($lines);
+    }
+
     echo $OUTPUT->heading(get_string('mycampaigns', 'mod_ose'), 3);
     $table = new html_table();
     $table->attributes['class'] = 'generaltable';

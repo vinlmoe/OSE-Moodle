@@ -47,6 +47,11 @@ class behat_mod_ose extends behat_base {
             'administration' => 'administration.php',
             'dashboards' => 'dashboard.php',
             'log' => 'journal.php',
+            'agents' => 'agents.php',
+            'departments' => 'departments.php',
+            'parameters' => 'parameters.php',
+            'parameter versions' => 'parameters_versions.php',
+            'names' => 'names.php',
         ];
         $key = strtolower($type);
         if (!isset($pages[$key])) {

@@ -61,6 +61,27 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $reopenings = new backup_nested_element('reopenings');
         $reopening = new backup_nested_element('reopening', ['id'], ['userid', 'deadline', 'reason', 'createdby', 'timecreated']);
 
+        $configs = new backup_nested_element('configs');
+        $config = new backup_nested_element('config', ['id'], ['version', 'content', 'reason', 'changes', 'usermodified',
+            'timecreated']);
+
+        $agents = new backup_nested_element('agents');
+        $agent = new backup_nested_element('agent', ['id'], [
+            'userid', 'hrid', 'lastname', 'firstname', 'shortname', 'email', 'campus', 'status', 'corps', 'discipline', 'deptid',
+            'parttime', 'quota', 'januaryentry', 'onleave', 'leavestart', 'leaveend', 'leaveeqtd', 'included', 'exclusionreason',
+            'timecreated', 'timemodified', 'usermodified',
+        ]);
+
+        $aliases = new backup_nested_element('aliases');
+        $alias = new backup_nested_element('alias', ['id'], ['normkey', 'outcome', 'agentid', 'timecreated', 'usermodified']);
+
+        $unmatcheds = new backup_nested_element('unmatcheds');
+        $unmatched = new backup_nested_element('unmatched', ['id'], ['rawname', 'normkey', 'source', 'linerefs', 'status',
+            'timecreated', 'timemodified']);
+
+        $importmaps = new backup_nested_element('importmaps');
+        $importmap = new backup_nested_element('importmap', ['id'], ['importtype', 'mapping', 'timemodified']);
+
         $logs = new backup_nested_element('logs');
         $log = new backup_nested_element('log', ['id'], [
             'campaignid', 'userid', 'action', 'objecttype', 'objectid', 'detail', 'timecreated',
@@ -76,6 +97,16 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $sourcedefs->add_child($sourcedef);
         $campaign->add_child($reopenings);
         $reopenings->add_child($reopening);
+        $campaign->add_child($configs);
+        $configs->add_child($config);
+        $campaign->add_child($agents);
+        $agents->add_child($agent);
+        $campaign->add_child($aliases);
+        $aliases->add_child($alias);
+        $campaign->add_child($unmatcheds);
+        $unmatcheds->add_child($unmatched);
+        $ose->add_child($importmaps);
+        $importmaps->add_child($importmap);
         $ose->add_child($logs);
         $logs->add_child($log);
 
@@ -84,7 +115,15 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $campaign->set_source_table('ose_campaign', ['oseid' => backup::VAR_PARENTID], 'id ASC');
         $dept->set_source_table('ose_dept', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
         $sourcedef->set_source_table('ose_source_def', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+        // Le paramétrage et la correspondance des colonnes sont de la structure : ils suivent toujours.
+        $config->set_source_table('ose_config', ['campaignid' => backup::VAR_PARENTID], 'version ASC');
+        $importmap->set_source_table('ose_import_map', ['oseid' => backup::VAR_PARENTID], 'id ASC');
         if ($userinfo) {
+            // Les agents sont des personnes : eux, leurs alias et les noms lus dans les sources ne
+            // suivent qu'avec les données utilisateur.
+            $agent->set_source_table('ose_agent', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $alias->set_source_table('ose_alias', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $unmatched->set_source_table('ose_unmatched', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $head->set_source_table('ose_dept_head', ['deptid' => backup::VAR_PARENTID], 'id ASC');
             $reopening->set_source_table('ose_reopening', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $log->set_source_table('ose_log', ['oseid' => backup::VAR_PARENTID], 'id ASC');
@@ -98,6 +137,10 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $reopening->annotate_ids('user', 'userid');
         $reopening->annotate_ids('user', 'createdby');
         $log->annotate_ids('user', 'userid');
+        $config->annotate_ids('user', 'usermodified');
+        $agent->annotate_ids('user', 'userid');
+        $agent->annotate_ids('user', 'usermodified');
+        $alias->annotate_ids('user', 'usermodified');
 
         $ose->annotate_files('mod_ose', 'intro', null);
 

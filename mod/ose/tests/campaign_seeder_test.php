@@ -114,10 +114,10 @@ final class campaign_seeder_test extends \advanced_testcase {
         $first = $this->generator->create_campaign($this->ose);
         $this->generator->create_dept($first);
 
-        $this->assertFalse(campaign_seeder::options()['agents']['available']);
-        $second = $this->generator->create_campaign($this->ose, ['previousid' => $first->id], ['agents']);
+        $this->assertFalse(campaign_seeder::options()['importtemplates']['available']);
+        $second = $this->generator->create_campaign($this->ose, ['previousid' => $first->id], ['importtemplates']);
         $this->assertSame(0, $DB->count_records('ose_dept', ['campaignid' => $second->id]));
-        $this->assertSame(['agents'], json_decode($second->seedoptions));
+        $this->assertSame(['importtemplates'], json_decode($second->seedoptions));
     }
 
     /**

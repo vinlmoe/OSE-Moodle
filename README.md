@@ -18,8 +18,11 @@ vérification se règlent dans l'administration du module.
 Le module se construit prompt après prompt (voir [`docs/prompts`](docs/prompts/README.md)).
 La version 0.1.0 pose le socle : instance, rôles et capacités, campagnes et leurs deux machines
 à états, assistant de création, journal, pages d'arrivée par rôle, sauvegarde et restauration,
-confidentialité. Les référentiels, la collecte, le préremplissage, la déclaration, le moteur de
-calcul, la vérification et les sorties viennent avec les prompts 2 à 10.
+confidentialité. La version 0.2.0 ajoute les référentiels : agents, imports de la liste des
+enseignants et du SLE, départements, rapprochement des noms, et le paramétrage des calculs
+(listes, variables, tables, rubriques, formules) avec banc d'essai, simulation et versions. La
+collecte, le préremplissage, la déclaration, le moteur de calcul complet, la vérification et les
+sorties viennent avec les prompts 3 à 10.
 
 ## Le circuit
 

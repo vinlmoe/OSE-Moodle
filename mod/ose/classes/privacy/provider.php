@@ -54,6 +54,12 @@ class provider implements
             'ose_reopening' => ['userid', 'deadline', 'reason', 'createdby'],
             'ose_dept_head' => ['userid', 'deptid'],
             'ose_source_def' => ['depositorid', 'title'],
+            'ose_agent' => ['userid', 'lastname', 'firstname', 'email', 'hrid', 'status', 'quota', 'leavestart', 'leaveend',
+                'exclusionreason', 'usermodified'],
+            'ose_alias' => ['agentid', 'usermodified'],
+            'ose_config' => ['usermodified', 'reason'],
+            'ose_config_draft' => ['userid', 'content'],
+            'ose_import' => ['userid', 'filename', 'report'],
         ];
         foreach ($tables as $table => $fields) {
             $privacyfields = [];
@@ -83,6 +89,12 @@ class provider implements
                JOIN {ose_dept} d ON d.id = h.deptid
                JOIN {ose_campaign} c ON c.id = d.campaignid",
             "SELECT c.oseid, s.depositorid AS userid FROM {ose_source_def} s JOIN {ose_campaign} c ON c.id = s.campaignid",
+            "SELECT c.oseid, a.userid FROM {ose_agent} a JOIN {ose_campaign} c ON c.id = a.campaignid",
+            "SELECT c.oseid, a.usermodified AS userid FROM {ose_agent} a JOIN {ose_campaign} c ON c.id = a.campaignid",
+            "SELECT c.oseid, a.usermodified AS userid FROM {ose_alias} a JOIN {ose_campaign} c ON c.id = a.campaignid",
+            "SELECT c.oseid, g.usermodified AS userid FROM {ose_config} g JOIN {ose_campaign} c ON c.id = g.campaignid",
+            "SELECT c.oseid, g.userid FROM {ose_config_draft} g JOIN {ose_campaign} c ON c.id = g.campaignid",
+            "SELECT i.oseid, i.userid FROM {ose_import} i",
         ];
     }
 
@@ -199,6 +211,38 @@ class provider implements
                 );
             }
 
+            // La fiche de l'agent, campagne par campagne, avec ses données d'absence : ce sont les siennes.
+            $sql = "SELECT a.*, c.label
+                      FROM {ose_agent} a
+                      JOIN {ose_campaign} c ON c.id = a.campaignid
+                     WHERE c.oseid = :oseid AND a.userid = :userid";
+            $sheets = [];
+            foreach ($DB->get_records_sql($sql, ['oseid' => $oseid, 'userid' => $user->id]) as $row) {
+                $sheets[] = [
+                    'campaign' => $row->label,
+                    'lastname' => $row->lastname,
+                    'firstname' => $row->firstname,
+                    'email' => $row->email,
+                    'hrid' => $row->hrid,
+                    'campus' => $row->campus,
+                    'status' => $row->status,
+                    'corps' => $row->corps,
+                    'discipline' => $row->discipline,
+                    'parttime' => transform::yesno($row->parttime),
+                    'quota' => $row->quota,
+                    'januaryentry' => transform::yesno($row->januaryentry),
+                    'onleave' => transform::yesno($row->onleave),
+                    'leavestart' => $row->leavestart ? transform::date($row->leavestart) : '',
+                    'leaveend' => $row->leaveend ? transform::date($row->leaveend) : '',
+                    'leaveeqtd' => $row->leaveeqtd,
+                    'included' => transform::yesno($row->included),
+                    'exclusionreason' => $row->exclusionreason,
+                ];
+            }
+            if ($sheets) {
+                $writer->export_data([get_string('privacy:path:agent', 'mod_ose')], (object) ['sheets' => $sheets]);
+            }
+
             $entries = [];
             foreach ($DB->get_records('ose_log', ['oseid' => $oseid, 'userid' => $user->id], 'timecreated, id') as $row) {
                 $entries[] = [
@@ -289,7 +333,22 @@ class provider implements
             ['oseid' => $oseid] + $objparams
         );
 
+        // Sa fiche d'agent, avec les alias qui la désignent, ses brouillons et ses imports.
+        $agentsql = "campaignid $campsql AND $usersql";
+        $DB->delete_records_select(
+            'ose_alias',
+            "agentid IN (SELECT a.id FROM {ose_agent} a WHERE a.$agentsql)",
+            $campparams + $userparams
+        );
+        $DB->delete_records_select('ose_agent', $agentsql, $campparams + $userparams);
+        $DB->delete_records_select('ose_config_draft', $agentsql, $campparams + $userparams);
+        $DB->delete_records_select('ose_import', "oseid = :oseid AND $usersql", ['oseid' => $oseid] + $userparams);
+
         // Ce qu'il a fait comme gestionnaire : dissocié.
+        [$modsql, $modparams] = $who('usermodified');
+        foreach (['ose_agent', 'ose_alias', 'ose_config'] as $table) {
+            $DB->set_field_select($table, 'usermodified', 0, "campaignid $campsql AND $modsql", $campparams + $modparams);
+        }
         [$sql, $params] = $who('createdby');
         $DB->set_field_select('ose_reopening', 'createdby', 0, "campaignid $campsql AND $sql", $campparams + $params);
         $DB->set_field_select('ose_log', 'userid', 0, "oseid = :oseid AND $usersql", ['oseid' => $oseid] + $userparams);

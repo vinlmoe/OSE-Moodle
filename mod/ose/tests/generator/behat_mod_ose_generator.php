@@ -59,6 +59,24 @@ class behat_mod_ose_generator extends behat_generator_base {
                 'required' => ['ose', 'campaign', 'department', 'user'],
                 'switchids' => ['ose' => 'oseid', 'user' => 'userid'],
             ],
+            'agents' => [
+                'singular' => 'agent',
+                'datagenerator' => 'agent',
+                'required' => ['ose', 'campaign', 'lastname'],
+                'switchids' => ['ose' => 'oseid'],
+            ],
+            'unmatched names' => [
+                'singular' => 'unmatched name',
+                'datagenerator' => 'unmatched_name',
+                'required' => ['ose', 'campaign', 'name'],
+                'switchids' => ['ose' => 'oseid'],
+            ],
+            'settings' => [
+                'singular' => 'setting',
+                'datagenerator' => 'config',
+                'required' => ['ose', 'campaign'],
+                'switchids' => ['ose' => 'oseid'],
+            ],
             'source definitions' => [
                 'singular' => 'source definition',
                 'datagenerator' => 'source_def',
@@ -167,5 +185,63 @@ class behat_mod_ose_generator extends behat_generator_base {
      */
     private function get_data_generator(): mod_ose_generator {
         return behat_util::get_data_generator()->get_plugin_generator('mod_ose');
+    }
+
+    /**
+     * Crée un agent. Le compte Moodle est désigné par « user », le département par « department ».
+     *
+     * @param array $data Ligne du tableau.
+     */
+    protected function process_agent(array $data): void {
+        global $DB;
+
+        $campaignid = $this->campaign_id($data['oseid'], $data['campaign']);
+        if (!empty($data['user'])) {
+            $data['userid'] = $DB->get_field('user', 'id', ['username' => $data['user']], MUST_EXIST);
+        }
+        if (!empty($data['department'])) {
+            $data['deptid'] = $DB->get_field(
+                'ose_dept',
+                'id',
+                ['campaignid' => $campaignid, 'name' => $data['department']],
+                MUST_EXIST
+            );
+        }
+        unset($data['oseid'], $data['campaign'], $data['user'], $data['department']);
+        $this->set_user_if_needed();
+        $this->get_data_generator()->create_agent($campaignid, $data);
+    }
+
+    /**
+     * Enregistre le paramétrage de test d'une campagne (colonne facultative « fixture »).
+     *
+     * @param array $data Ligne du tableau.
+     */
+    protected function process_config(array $data): void {
+        global $DB;
+
+        $campaign = $DB->get_record(
+            'ose_campaign',
+            ['id' => $this->campaign_id($data['oseid'], $data['campaign'])],
+            '*',
+            MUST_EXIST
+        );
+        $this->set_user_if_needed();
+        $generator = $this->get_data_generator();
+        $generator->create_config($campaign, $generator->config_fixture($data['fixture'] ?? 'config_demo'));
+    }
+
+    /**
+     * Met un nom non reconnu dans la file « noms à rapprocher » (colonnes facultatives : source, line).
+     *
+     * @param array $data Ligne du tableau.
+     */
+    protected function process_unmatched_name(array $data): void {
+        $campaignid = $this->campaign_id($data['oseid'], $data['campaign']);
+        (new \mod_ose\local\matching\name_matcher($campaignid))->match_line(
+            $data['name'],
+            $data['source'] ?? '',
+            $data['line'] ?? ''
+        );
     }
 }

@@ -24,6 +24,7 @@
  */
 
 use mod_ose\local\campaign_manager;
+use mod_ose\local\config\config_manager;
 use mod_ose\local\responsibility;
 
 /**
@@ -141,5 +142,76 @@ class mod_ose_generator extends testing_module_generator {
         ], $record);
         $id = $DB->insert_record('ose_source_def', (object) $record);
         return $DB->get_record('ose_source_def', ['id' => $id], '*', MUST_EXIST);
+    }
+
+    /**
+     * Crée un agent dans une campagne.
+     *
+     * @param stdClass|int $campaign Campagne (ou son identifiant).
+     * @param array $record Champs à surcharger (ceux de la table ose_agent).
+     * @return stdClass L'agent.
+     */
+    public function create_agent($campaign, array $record = []): stdClass {
+        global $DB, $USER;
+
+        $campaignid = is_object($campaign) ? $campaign->id : $campaign;
+        $rank = $DB->count_records('ose_agent', ['campaignid' => $campaignid]) + 1;
+        $record = array_merge([
+            'campaignid' => $campaignid,
+            'userid' => null,
+            'hrid' => '',
+            'lastname' => 'Agent' . $rank,
+            'firstname' => 'Test',
+            'shortname' => '',
+            'email' => '',
+            'campus' => '',
+            'status' => 'EC',
+            'corps' => '',
+            'discipline' => '',
+            'deptid' => null,
+            'parttime' => 0,
+            'quota' => 100,
+            'januaryentry' => 0,
+            'onleave' => 0,
+            'leavestart' => 0,
+            'leaveend' => 0,
+            'leaveeqtd' => null,
+            'included' => 1,
+            'exclusionreason' => '',
+            'timecreated' => time(),
+            'timemodified' => time(),
+            'usermodified' => $USER->id,
+        ], $record);
+        $id = $DB->insert_record('ose_agent', (object) $record);
+        return $DB->get_record('ose_agent', ['id' => $id], '*', MUST_EXIST);
+    }
+
+    /**
+     * Paramétrage de test livré avec les fixtures.
+     *
+     * @param string $fixture Nom du fichier, sans extension.
+     * @return array
+     */
+    public function config_fixture(string $fixture = 'config_demo'): array {
+        global $CFG;
+
+        return config_manager::import_json(file_get_contents($CFG->dirroot . '/mod/ose/tests/fixtures/' . $fixture . '.json'));
+    }
+
+    /**
+     * Enregistre une version du paramétrage d'une campagne.
+     *
+     * @param stdClass $campaign Campagne.
+     * @param array|null $content Paramétrage ; par défaut, la fixture de démonstration.
+     * @param string $reason Motif.
+     * @return stdClass La version.
+     */
+    public function create_config(stdClass $campaign, ?array $content = null, string $reason = 'Test'): stdClass {
+        return config_manager::save_version(
+            $campaign,
+            $content ?? $this->config_fixture(),
+            config_manager::current_version($campaign->id),
+            $reason
+        );
     }
 }

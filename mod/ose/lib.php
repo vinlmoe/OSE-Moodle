@@ -105,9 +105,14 @@ function ose_delete_instance($id) {
         $DB->delete_records_select('ose_dept', "campaignid $insql", $params);
         $DB->delete_records_select('ose_source_def', "campaignid $insql", $params);
         $DB->delete_records_select('ose_reopening', "campaignid $insql", $params);
+        foreach (['ose_alias', 'ose_agent', 'ose_unmatched', 'ose_config', 'ose_config_draft', 'ose_import'] as $table) {
+            $DB->delete_records_select($table, "campaignid $insql", $params);
+        }
     }
     $DB->delete_records('ose_campaign', ['oseid' => $id]);
     $DB->delete_records('ose_log', ['oseid' => $id]);
+    $DB->delete_records('ose_import', ['oseid' => $id]);
+    $DB->delete_records('ose_import_map', ['oseid' => $id]);
     $DB->delete_records('ose', ['id' => $id]);
     $transaction->allow_commit();
 

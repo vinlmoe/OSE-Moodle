@@ -1,0 +1,1481 @@
+{
+    "label": "2025-2026",
+    "departments": [
+        {
+            "name": "D1",
+            "campus": ""
+        },
+        {
+            "name": "D2",
+            "campus": ""
+        },
+        {
+            "name": "D3",
+            "campus": ""
+        },
+        {
+            "name": "Basic Science",
+            "campus": ""
+        },
+        {
+            "name": "ESPV",
+            "campus": ""
+        },
+        {
+            "name": "Clinique",
+            "campus": ""
+        },
+        {
+            "name": "DEVE",
+            "campus": ""
+        }
+    ],
+    "lists": [
+        {
+            "id": "types_heure",
+            "label": "Types d'heure",
+            "values": [
+                "CM",
+                "TD",
+                "TP",
+                "TC",
+                "TC été",
+                "CM Asynchrone",
+                "TD Asynchrone",
+                "NP"
+            ],
+            "realised": []
+        },
+        {
+            "id": "contextes",
+            "label": "Contextes de décompte",
+            "values": [
+                "Heures de l'établissement ou d'une formation co-accréditée",
+                "Heures pour une formation hors établissement rémunérées (pour informations)",
+                "Heures pour une formation hors établissement non rémunérées (pour informations)",
+                "Heures Réalisées en surcharge RH",
+                "Heure d'une formation co-accréditée rémunérée",
+                "FC ENSV",
+                "FC",
+                "CHELS"
+            ],
+            "realised": []
+        },
+        {
+            "id": "realise",
+            "label": "Réalisé",
+            "values": [
+                "Oui",
+                "Non",
+                "Par un autre enseignant",
+                "A confirmer",
+                "Pas cette année (pour le prévisionnel)"
+            ],
+            "realised": [
+                "Oui"
+            ]
+        },
+        {
+            "id": "presence",
+            "label": "Présence à une réunion",
+            "values": [
+                "A confirmer",
+                "Oui",
+                "Non",
+                "Oui, mais inclus dans une mission",
+                "Pas cette année (pour le prévisionnel)"
+            ],
+            "realised": [
+                "Oui"
+            ]
+        },
+        {
+            "id": "previsionnel",
+            "label": "Prévisionnel de l'année suivante",
+            "values": [
+                "Oui",
+                "Non",
+                "Par un autre enseignant",
+                "Pas cette année"
+            ],
+            "realised": [
+                "Oui"
+            ]
+        },
+        {
+            "id": "statuts_reunion",
+            "label": "Statuts en réunion",
+            "values": [
+                "Elu (titulaire ou suppléant)",
+                "Membre du GT",
+                "Expert invité",
+                "Auditeur",
+                "Enseignant",
+                "Membre du département"
+            ],
+            "realised": []
+        },
+        {
+            "id": "statuts_agent",
+            "label": "Statuts d'agent",
+            "values": [
+                "EC",
+                "PRAG",
+                "PCEA",
+                "AERC"
+            ],
+            "realised": []
+        },
+        {
+            "id": "campus",
+            "label": "Campus",
+            "values": [
+                "Agro",
+                "Veto"
+            ],
+            "realised": []
+        },
+        {
+            "id": "cursus",
+            "label": "Cursus",
+            "values": [
+                "Master RAPC",
+                "IUT",
+                "Licence Pro"
+            ],
+            "realised": []
+        },
+        {
+            "id": "formation_realisee",
+            "label": "Formation réalisée",
+            "values": [
+                "Oui",
+                "Non",
+                "L'an prochain",
+                "Demande"
+            ],
+            "realised": [
+                "Oui"
+            ]
+        },
+        {
+            "id": "types_innovation",
+            "label": "Types d'innovation",
+            "values": [
+                "Conception, création ou refontes de maquettes pédagogiques",
+                "Conception de ressources numériques"
+            ],
+            "realised": []
+        },
+        {
+            "id": "types_encadrement",
+            "label": "Types d'encadrement",
+            "values": [
+                "Enseignant référent",
+                "Enseignant référent redoublant",
+                "Stage en exploitation agricole A2 et stage A1 du cursus vétérinaire",
+                "Stage en exploitation agricole A1 cursus ingénieur",
+                "Stage entreprise agroalimentaire A2 cursus ingénieur",
+                "Stage pré-optionnel A2 cursus ingénieur",
+                "Stage de fin d'étude A3 cursus ingénieur",
+                "Directeur de thèse ou 1er assesseur de thèse d'exercice vétérinaire",
+                "Stage de licence pro, M1, M2 d'étudiants extérieurs (par mois)",
+                "Coordination des stages en exploitation agricole",
+                "Projet collectif avec grande autonomie des étudiants",
+                "Travaux de synthèse bibliographique",
+                "VAE accompagnement individualisé",
+                "VAE travail individuel de rattrapage",
+                "Encadrement individuel d'un résident ou d'un étudiant en DESV",
+                "Jury thèse, M2, Ing3 (hors encadrant et observateur)",
+                "Président thèse, M2, Ing3 (hors encadrant et observateur)",
+                "Jury licence",
+                "Autres jurys",
+                "Activités d'orientation active et professionnelle",
+                "Tutorat d'apprenti ou de contrat de professionnalisation"
+            ],
+            "realised": []
+        },
+        {
+            "id": "oui_non",
+            "label": "Oui / Non",
+            "values": [
+                "Oui",
+                "Non"
+            ],
+            "realised": [
+                "Oui"
+            ]
+        }
+    ],
+    "variables": [
+        {
+            "id": "div_deplacement",
+            "label": "Diviseur des heures de déplacement d'un cours",
+            "value": 4.2,
+            "unit": "",
+            "description": "B1"
+        },
+        {
+            "id": "deplacement_reunion",
+            "label": "Déplacement prérempli d'une réunion sur l'autre campus",
+            "value": 3,
+            "unit": "h",
+            "description": "B2"
+        },
+        {
+            "id": "coord_base",
+            "label": "Coordination : taux de base",
+            "value": 0.05,
+            "unit": "eqTD par heure étudiante",
+            "description": "B4"
+        },
+        {
+            "id": "coord_majoration",
+            "label": "Coordination : majoration par critère",
+            "value": 0.02,
+            "unit": "eqTD par heure étudiante",
+            "description": "B4 [À CONFIRMER] : 0,02 (formulaire) ou 0,2 (script)"
+        },
+        {
+            "id": "coord_seuil_enseignants",
+            "label": "Coordination : nombre d'enseignants au-delà duquel la majoration s'applique",
+            "value": 5,
+            "unit": "",
+            "description": "B4"
+        },
+        {
+            "id": "innov_maquette_coef",
+            "label": "Innovation, maquettes : coefficient",
+            "value": 0.25,
+            "unit": "",
+            "description": "B5"
+        },
+        {
+            "id": "innov_maquette_seuil",
+            "label": "Innovation, maquettes : heures au-delà desquelles le forfait s'applique",
+            "value": 24,
+            "unit": "h",
+            "description": "B5"
+        },
+        {
+            "id": "innov_maquette_forfait",
+            "label": "Innovation, maquettes : forfait",
+            "value": 6,
+            "unit": "eqTD",
+            "description": "B5"
+        },
+        {
+            "id": "innov_maquette_plafond",
+            "label": "Innovation, maquettes : plafond par agent",
+            "value": 6,
+            "unit": "eqTD",
+            "description": "B5"
+        },
+        {
+            "id": "innov_ressource_coef",
+            "label": "Innovation, ressources numériques : coefficient",
+            "value": 3,
+            "unit": "",
+            "description": "B5"
+        },
+        {
+            "id": "innov_ressource_plafond",
+            "label": "Innovation, ressources numériques : plafond par agent",
+            "value": 12,
+            "unit": "eqTD",
+            "description": "B5"
+        },
+        {
+            "id": "visite_demi_journee",
+            "label": "Organisation de visite : eqTD par demi-journée",
+            "value": 0.5,
+            "unit": "eqTD",
+            "description": "B6"
+        },
+        {
+            "id": "coef_janvier",
+            "label": "Coefficient d'une entrée dans l'emploi au 1er janvier",
+            "value": 0.67,
+            "unit": "",
+            "description": "B8"
+        },
+        {
+            "id": "plafond_tc_ete",
+            "label": "TC été en heures complémentaires : plafond",
+            "value": 20,
+            "unit": "eqTD",
+            "description": "B8"
+        },
+        {
+            "id": "coef_tc_ete",
+            "label": "TC été en heures complémentaires : coefficient",
+            "value": 0.75,
+            "unit": "",
+            "description": "B8"
+        },
+        {
+            "id": "seuil_activite_faible",
+            "label": "Volume de cours en dessous duquel un agent est signalé",
+            "value": 20,
+            "unit": "eqTD",
+            "description": "P5 : signalement seulement, jamais d'exclusion automatique"
+        },
+        {
+            "id": "conge_repere_semaine",
+            "label": "Repère de congé : eqTD par tranche de 7 jours",
+            "value": 6,
+            "unit": "eqTD",
+            "description": "P1 : repère affiché, jamais appliqué"
+        },
+        {
+            "id": "surcharge_coef",
+            "label": "Repère de surcharge RH : coefficient de l'écart à la moyenne du service",
+            "value": 0.75,
+            "unit": "",
+            "description": "P2 : repère affiché, jamais appliqué"
+        },
+        {
+            "id": "tc_ete_debut",
+            "label": "Période de TC été : début (jour-mois)",
+            "value": "01-07",
+            "unit": "",
+            "description": "P3 [À CONFIRMER]"
+        },
+        {
+            "id": "tc_ete_fin",
+            "label": "Période de TC été : fin (jour-mois)",
+            "value": "31-08",
+            "unit": "",
+            "description": "P3 [À CONFIRMER]"
+        }
+    ],
+    "tables": [
+        {
+            "id": "coef_type_heure",
+            "label": "Coefficient par type d'heure",
+            "keys": [
+                "type_heure"
+            ],
+            "rows": [
+                {
+                    "keys": [
+                        "CM"
+                    ],
+                    "value": 1.5
+                },
+                {
+                    "keys": [
+                        "TD"
+                    ],
+                    "value": 1
+                },
+                {
+                    "keys": [
+                        "TP"
+                    ],
+                    "value": 1
+                },
+                {
+                    "keys": [
+                        "TC"
+                    ],
+                    "value": 0.75
+                },
+                {
+                    "keys": [
+                        "TC été"
+                    ],
+                    "value": 0.75
+                },
+                {
+                    "keys": [
+                        "CM Asynchrone"
+                    ],
+                    "value": 0.15
+                },
+                {
+                    "keys": [
+                        "TD Asynchrone"
+                    ],
+                    "value": 0.1
+                },
+                {
+                    "keys": [
+                        "NP"
+                    ],
+                    "value": ""
+                }
+            ]
+        },
+        {
+            "id": "base_service",
+            "label": "Base de service par statut",
+            "keys": [
+                "statut"
+            ],
+            "rows": [
+                {
+                    "keys": [
+                        "EC"
+                    ],
+                    "value": 192
+                },
+                {
+                    "keys": [
+                        "PRAG"
+                    ],
+                    "value": 384
+                },
+                {
+                    "keys": [
+                        "PCEA"
+                    ],
+                    "value": 384
+                },
+                {
+                    "keys": [
+                        "AERC"
+                    ],
+                    "value": 96
+                }
+            ]
+        },
+        {
+            "id": "plafonds_hc",
+            "label": "Plafond d'heures complémentaires par statut",
+            "keys": [
+                "statut"
+            ],
+            "rows": [
+                {
+                    "keys": [
+                        "AERC"
+                    ],
+                    "value": 0
+                },
+                {
+                    "keys": [
+                        "EC"
+                    ],
+                    "value": 50
+                },
+                {
+                    "keys": [
+                        "PRAG"
+                    ],
+                    "value": 100
+                },
+                {
+                    "keys": [
+                        "PCEA"
+                    ],
+                    "value": 100
+                }
+            ]
+        },
+        {
+            "id": "diviseur_reunion",
+            "label": "Diviseur de réunion par statut en réunion et par instance",
+            "keys": [
+                "statut_reunion",
+                "instance"
+            ],
+            "rows": [
+                {
+                    "keys": [
+                        "Elu (titulaire ou suppléant)",
+                        "*"
+                    ],
+                    "value": 2.1
+                },
+                {
+                    "keys": [
+                        "Membre du GT",
+                        "*"
+                    ],
+                    "value": 2.1
+                },
+                {
+                    "keys": [
+                        "Enseignant",
+                        "AE Agro"
+                    ],
+                    "value": 2.1
+                },
+                {
+                    "keys": [
+                        "Enseignant",
+                        "AE Veto"
+                    ],
+                    "value": 2.1
+                },
+                {
+                    "keys": [
+                        "*",
+                        "*"
+                    ],
+                    "value": 4.1
+                }
+            ]
+        },
+        {
+            "id": "forfait_encadrement",
+            "label": "Forfait par type d'encadrement",
+            "keys": [
+                "type_encadrement"
+            ],
+            "rows": [
+                {
+                    "keys": [
+                        "Enseignant référent"
+                    ],
+                    "value": 0.5
+                },
+                {
+                    "keys": [
+                        "Enseignant référent redoublant"
+                    ],
+                    "value": 2
+                },
+                {
+                    "keys": [
+                        "Stage en exploitation agricole A2 et stage A1 du cursus vétérinaire"
+                    ],
+                    "value": 1
+                },
+                {
+                    "keys": [
+                        "Stage en exploitation agricole A1 cursus ingénieur"
+                    ],
+                    "value": 2.8
+                },
+                {
+                    "keys": [
+                        "Stage entreprise agroalimentaire A2 cursus ingénieur"
+                    ],
+                    "value": 1
+                },
+                {
+                    "keys": [
+                        "Stage pré-optionnel A2 cursus ingénieur"
+                    ],
+                    "value": 0.5
+                },
+                {
+                    "keys": [
+                        "Stage de fin d'étude A3 cursus ingénieur"
+                    ],
+                    "value": 6
+                },
+                {
+                    "keys": [
+                        "Directeur de thèse ou 1er assesseur de thèse d'exercice vétérinaire"
+                    ],
+                    "value": 6
+                },
+                {
+                    "keys": [
+                        "Stage de licence pro, M1, M2 d'étudiants extérieurs (par mois)"
+                    ],
+                    "value": 1
+                },
+                {
+                    "keys": [
+                        "Coordination des stages en exploitation agricole"
+                    ],
+                    "value": 20
+                },
+                {
+                    "keys": [
+                        "Projet collectif avec grande autonomie des étudiants"
+                    ],
+                    "value": 5
+                },
+                {
+                    "keys": [
+                        "Travaux de synthèse bibliographique"
+                    ],
+                    "value": 2
+                },
+                {
+                    "keys": [
+                        "VAE accompagnement individualisé"
+                    ],
+                    "value": 4
+                },
+                {
+                    "keys": [
+                        "VAE travail individuel de rattrapage"
+                    ],
+                    "value": 4
+                },
+                {
+                    "keys": [
+                        "Encadrement individuel d'un résident ou d'un étudiant en DESV"
+                    ],
+                    "value": 20
+                },
+                {
+                    "keys": [
+                        "Jury thèse, M2, Ing3 (hors encadrant et observateur)"
+                    ],
+                    "value": 1.5
+                },
+                {
+                    "keys": [
+                        "Président thèse, M2, Ing3 (hors encadrant et observateur)"
+                    ],
+                    "value": 1.5
+                },
+                {
+                    "keys": [
+                        "Jury licence"
+                    ],
+                    "value": 0.24
+                },
+                {
+                    "keys": [
+                        "Autres jurys"
+                    ],
+                    "value": 0.24
+                },
+                {
+                    "keys": [
+                        "Activités d'orientation active et professionnelle"
+                    ],
+                    "value": 0.24
+                },
+                {
+                    "keys": [
+                        "Tutorat d'apprenti ou de contrat de professionnalisation"
+                    ],
+                    "value": 7
+                }
+            ]
+        },
+        {
+            "id": "cursus_contexte",
+            "label": "Cursus rattachés d'office à un contexte",
+            "keys": [
+                "cursus"
+            ],
+            "rows": [
+                {
+                    "keys": [
+                        "Master RAPC"
+                    ],
+                    "value": "FC"
+                },
+                {
+                    "keys": [
+                        "IUT"
+                    ],
+                    "value": "FC"
+                },
+                {
+                    "keys": [
+                        "Licence Pro"
+                    ],
+                    "value": "FC"
+                }
+            ]
+        }
+    ],
+    "rubrics": [
+        {
+            "id": "enseignement",
+            "label": "Heures d'enseignement",
+            "enabled": true,
+            "fields": [
+                {
+                    "id": "cursus",
+                    "label": "Cursus",
+                    "type": "list",
+                    "list": "cursus",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "module",
+                    "label": "Module",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "intitule",
+                    "label": "Intitulé",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "date",
+                    "label": "Date",
+                    "type": "date",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "heures",
+                    "label": "Heures",
+                    "type": "number",
+                    "list": "",
+                    "required": true,
+                    "editable": true
+                },
+                {
+                    "id": "type_heure",
+                    "label": "Type d'heure",
+                    "type": "list",
+                    "list": "types_heure",
+                    "required": true,
+                    "editable": true
+                },
+                {
+                    "id": "contexte",
+                    "label": "Contexte de décompte",
+                    "type": "list",
+                    "list": "contextes",
+                    "required": true,
+                    "editable": true
+                },
+                {
+                    "id": "heures_deplacement",
+                    "label": "Heures de déplacement",
+                    "type": "number",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "realise",
+                    "label": "Réalisé",
+                    "type": "list",
+                    "list": "realise",
+                    "required": true,
+                    "editable": true
+                },
+                {
+                    "id": "previsionnel",
+                    "label": "Prévisionnel",
+                    "type": "list",
+                    "list": "previsionnel",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "commentaire",
+                    "label": "Commentaire",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                }
+            ],
+            "base": "heures",
+            "unit": "h",
+            "direct": false,
+            "formula": "heures * TABLE(coef_type_heure; type_heure) + SI(VIDE(heures_deplacement); 0; heures_deplacement) / div_deplacement",
+            "caps": []
+        },
+        {
+            "id": "fc_chels",
+            "label": "Heures FC / CHELS",
+            "enabled": true,
+            "fields": [
+                {
+                    "id": "formation",
+                    "label": "Formation",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "intitule",
+                    "label": "Intitulé",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "date",
+                    "label": "Date",
+                    "type": "date",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "heures",
+                    "label": "Heures",
+                    "type": "number",
+                    "list": "",
+                    "required": true,
+                    "editable": true
+                },
+                {
+                    "id": "type_heure",
+                    "label": "Type d'heure",
+                    "type": "list",
+                    "list": "types_heure",
+                    "required": true,
+                    "editable": true
+                },
+                {
+                    "id": "contexte",
+                    "label": "Contexte de décompte",
+                    "type": "list",
+                    "list": "contextes",
+                    "required": true,
+                    "editable": true
+                },
+                {
+                    "id": "financeur",
+                    "label": "Financeur",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "remuneree",
+                    "label": "Rémunérée par ailleurs",
+                    "type": "list",
+                    "list": "oui_non",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "heures_deplacement",
+                    "label": "Heures de déplacement",
+                    "type": "number",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "realise",
+                    "label": "Réalisé",
+                    "type": "list",
+                    "list": "realise",
+                    "required": true,
+                    "editable": true
+                },
+                {
+                    "id": "previsionnel",
+                    "label": "Prévisionnel",
+                    "type": "list",
+                    "list": "previsionnel",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "commentaire",
+                    "label": "Commentaire",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                }
+            ],
+            "base": "heures",
+            "unit": "h",
+            "direct": false,
+            "formula": "heures * TABLE(coef_type_heure; type_heure) + SI(VIDE(heures_deplacement); 0; heures_deplacement) / div_deplacement",
+            "caps": []
+        },
+        {
+            "id": "reunions",
+            "label": "Réunions",
+            "enabled": true,
+            "fields": [
+                {
+                    "id": "instance",
+                    "label": "Instance",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "date",
+                    "label": "Date",
+                    "type": "date",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "lieu",
+                    "label": "Lieu",
+                    "type": "list",
+                    "list": "campus",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "heures",
+                    "label": "Durée",
+                    "type": "number",
+                    "list": "",
+                    "required": true,
+                    "editable": true
+                },
+                {
+                    "id": "statut_reunion",
+                    "label": "Statut en réunion",
+                    "type": "list",
+                    "list": "statuts_reunion",
+                    "required": true,
+                    "editable": true
+                },
+                {
+                    "id": "heures_deplacement",
+                    "label": "Heures de déplacement",
+                    "type": "number",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "presence",
+                    "label": "Présence",
+                    "type": "list",
+                    "list": "presence",
+                    "required": true,
+                    "editable": true
+                },
+                {
+                    "id": "previsionnel",
+                    "label": "Prévisionnel",
+                    "type": "list",
+                    "list": "previsionnel",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "commentaire",
+                    "label": "Commentaire",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                }
+            ],
+            "base": "heures",
+            "unit": "h",
+            "direct": false,
+            "formula": "heures / TABLE(diviseur_reunion; statut_reunion; instance) + SI(VIDE(heures_deplacement); 0; heures_deplacement)",
+            "caps": []
+        },
+        {
+            "id": "encadrement",
+            "label": "Encadrement d'étudiants",
+            "enabled": true,
+            "fields": [
+                {
+                    "id": "type_encadrement",
+                    "label": "Type d'encadrement",
+                    "type": "list",
+                    "list": "types_encadrement",
+                    "required": true,
+                    "editable": true
+                },
+                {
+                    "id": "etudiant",
+                    "label": "Étudiant",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "titre",
+                    "label": "Titre",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "date",
+                    "label": "Date",
+                    "type": "date",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "nombre",
+                    "label": "Nombre",
+                    "type": "number",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "realise",
+                    "label": "Réalisé",
+                    "type": "list",
+                    "list": "realise",
+                    "required": true,
+                    "editable": true
+                },
+                {
+                    "id": "previsionnel",
+                    "label": "Prévisionnel",
+                    "type": "list",
+                    "list": "previsionnel",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "commentaire",
+                    "label": "Commentaire",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                }
+            ],
+            "base": "nombre",
+            "unit": "",
+            "direct": false,
+            "formula": "TABLE(forfait_encadrement; type_encadrement) * SI(VIDE(nombre); 1; nombre)",
+            "caps": []
+        },
+        {
+            "id": "coordination",
+            "label": "Coordination de module",
+            "enabled": true,
+            "fields": [
+                {
+                    "id": "module",
+                    "label": "Module",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "annee",
+                    "label": "Année",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "semestre",
+                    "label": "Semestre",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "heures_etudiantes",
+                    "label": "Heures étudiantes",
+                    "type": "number",
+                    "list": "",
+                    "required": true,
+                    "editable": true
+                },
+                {
+                    "id": "nb_enseignants",
+                    "label": "Nombre d'enseignants de l'établissement",
+                    "type": "number",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "enseignant_exterieur",
+                    "label": "Au moins un enseignant extérieur",
+                    "type": "list",
+                    "list": "oui_non",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "charge_edt",
+                    "label": "Charge d'emploi du temps",
+                    "type": "list",
+                    "list": "oui_non",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "realise",
+                    "label": "Réalisé",
+                    "type": "list",
+                    "list": "realise",
+                    "required": true,
+                    "editable": true
+                },
+                {
+                    "id": "previsionnel",
+                    "label": "Prévisionnel",
+                    "type": "list",
+                    "list": "previsionnel",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "commentaire",
+                    "label": "Commentaire",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                }
+            ],
+            "base": "heures_etudiantes",
+            "unit": "h",
+            "direct": false,
+            "formula": "heures_etudiantes * (coord_base + SI(nb_enseignants > coord_seuil_enseignants; coord_majoration; 0) + SI(enseignant_exterieur = \"Oui\"; coord_majoration; 0) + SI(charge_edt = \"Oui\"; coord_majoration; 0))",
+            "caps": []
+        },
+        {
+            "id": "innovation",
+            "label": "Innovation pédagogique",
+            "enabled": true,
+            "fields": [
+                {
+                    "id": "type_innovation",
+                    "label": "Type d'innovation",
+                    "type": "list",
+                    "list": "types_innovation",
+                    "required": true,
+                    "editable": true
+                },
+                {
+                    "id": "intitule",
+                    "label": "Intitulé",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "heures",
+                    "label": "Heures",
+                    "type": "number",
+                    "list": "",
+                    "required": true,
+                    "editable": true
+                },
+                {
+                    "id": "realise",
+                    "label": "Réalisé",
+                    "type": "list",
+                    "list": "realise",
+                    "required": true,
+                    "editable": true
+                },
+                {
+                    "id": "previsionnel",
+                    "label": "Prévisionnel",
+                    "type": "list",
+                    "list": "previsionnel",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "commentaire",
+                    "label": "Commentaire",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                }
+            ],
+            "base": "heures",
+            "unit": "h",
+            "direct": false,
+            "formula": "SI(type_innovation = \"Conception de ressources numériques\"; heures * innov_ressource_coef; SI(heures > innov_maquette_seuil; innov_maquette_forfait; heures * innov_maquette_coef))",
+            "caps": [
+                {
+                    "id": "maquettes",
+                    "label": "Plafond des maquettes par agent",
+                    "condition": "type_innovation <> \"Conception de ressources numériques\"",
+                    "formula": "PLAFOND(total; innov_maquette_plafond)"
+                },
+                {
+                    "id": "ressources",
+                    "label": "Plafond des ressources numériques par agent",
+                    "condition": "type_innovation = \"Conception de ressources numériques\"",
+                    "formula": "PLAFOND(total; innov_ressource_plafond)"
+                }
+            ]
+        },
+        {
+            "id": "visites",
+            "label": "Organisation de visite",
+            "enabled": true,
+            "fields": [
+                {
+                    "id": "cursus",
+                    "label": "Cursus",
+                    "type": "list",
+                    "list": "cursus",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "module",
+                    "label": "Module",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "intitule",
+                    "label": "Intitulé",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "date",
+                    "label": "Date",
+                    "type": "date",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "demi_journees",
+                    "label": "Nombre de demi-journées",
+                    "type": "number",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "realise",
+                    "label": "Réalisé",
+                    "type": "list",
+                    "list": "realise",
+                    "required": true,
+                    "editable": true
+                },
+                {
+                    "id": "previsionnel",
+                    "label": "Prévisionnel",
+                    "type": "list",
+                    "list": "previsionnel",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "commentaire",
+                    "label": "Commentaire",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                }
+            ],
+            "base": "demi_journees",
+            "unit": "demi-journée",
+            "direct": false,
+            "formula": "SI(VIDE(demi_journees); 1; demi_journees) * visite_demi_journee",
+            "caps": []
+        },
+        {
+            "id": "missions",
+            "label": "Missions",
+            "enabled": true,
+            "fields": [
+                {
+                    "id": "mission",
+                    "label": "Mission",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "eqtd",
+                    "label": "eqTD accordés",
+                    "type": "number",
+                    "list": "",
+                    "required": true,
+                    "editable": false
+                },
+                {
+                    "id": "renouveler",
+                    "label": "À renouveler",
+                    "type": "list",
+                    "list": "oui_non",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "commentaire",
+                    "label": "Commentaire",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                }
+            ],
+            "base": "eqtd",
+            "unit": "eqTD",
+            "direct": true,
+            "formula": "",
+            "caps": []
+        },
+        {
+            "id": "formations",
+            "label": "Formations suivies",
+            "enabled": true,
+            "fields": [
+                {
+                    "id": "formation",
+                    "label": "Formation",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "date",
+                    "label": "Date",
+                    "type": "date",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "heures",
+                    "label": "Heures",
+                    "type": "number",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "realisee",
+                    "label": "Réalisée",
+                    "type": "list",
+                    "list": "formation_realisee",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "commentaire",
+                    "label": "Commentaire",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                }
+            ],
+            "base": "",
+            "unit": "",
+            "direct": false,
+            "formula": "",
+            "caps": []
+        },
+        {
+            "id": "expertises",
+            "label": "Expertises",
+            "enabled": true,
+            "fields": [
+                {
+                    "id": "organisme",
+                    "label": "Organisme",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "heures",
+                    "label": "Heures annuelles",
+                    "type": "number",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "commentaire",
+                    "label": "Commentaire",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                }
+            ],
+            "base": "",
+            "unit": "",
+            "direct": false,
+            "formula": "",
+            "caps": []
+        },
+        {
+            "id": "publications",
+            "label": "Publications",
+            "enabled": true,
+            "fields": [
+                {
+                    "id": "reference",
+                    "label": "Référence",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "annee",
+                    "label": "Année",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                },
+                {
+                    "id": "commentaire",
+                    "label": "Commentaire",
+                    "type": "text",
+                    "list": "",
+                    "required": false,
+                    "editable": true
+                }
+            ],
+            "base": "",
+            "unit": "",
+            "direct": false,
+            "formula": "",
+            "caps": []
+        }
+    ],
+    "synthesis": [
+        {
+            "id": "obligation_service",
+            "label": "Obligation de service",
+            "formula": "TABLE(base_service; statut) * quotite / 100 * SI(entree_janvier; coef_janvier; 1)",
+            "description": "B8"
+        },
+        {
+            "id": "plafond_hc",
+            "label": "Plafond d'heures complémentaires",
+            "formula": "TABLE(plafonds_hc; statut) * quotite / 100 * SI(entree_janvier; coef_janvier; 1)",
+            "description": "B8"
+        }
+    ],
+    "circuits": [],
+    "rules": [],
+    "cneca": [],
+    "hints": []
+}

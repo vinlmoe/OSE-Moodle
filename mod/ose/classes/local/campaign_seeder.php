@@ -16,6 +16,8 @@
 
 namespace mod_ose\local;
 
+use mod_ose\local\config\config_manager;
+
 /**
  * Reprises d'une campagne sur la suivante, choisies dans l'assistant de création.
  *
@@ -42,12 +44,12 @@ class campaign_seeder {
      */
     public static function options(): array {
         return [
-            'settings' => ['step' => self::STEP_SETTINGS, 'available' => false, 'default' => true],
-            'agents' => ['step' => self::STEP_REFERENTIALS, 'available' => false, 'default' => true],
+            'settings' => ['step' => self::STEP_SETTINGS, 'available' => true, 'default' => true],
+            'agents' => ['step' => self::STEP_REFERENTIALS, 'available' => true, 'default' => true],
             'departments' => ['step' => self::STEP_REFERENTIALS, 'available' => true, 'default' => true],
             'sourcedefs' => ['step' => self::STEP_REFERENTIALS, 'available' => true, 'default' => true],
             'instances' => ['step' => self::STEP_REFERENTIALS, 'available' => false, 'default' => true],
-            'aliases' => ['step' => self::STEP_REFERENTIALS, 'available' => false, 'default' => true],
+            'aliases' => ['step' => self::STEP_REFERENTIALS, 'available' => true, 'default' => true],
             'importtemplates' => ['step' => self::STEP_REFERENTIALS, 'available' => false, 'default' => true],
             'hprules' => ['step' => self::STEP_REFERENTIALS, 'available' => false, 'default' => true],
             'coordinations' => ['step' => self::STEP_SEEDDATA, 'available' => false, 'default' => false],
@@ -79,20 +81,29 @@ class campaign_seeder {
      * @return array clé => nombre d'éléments repris, pour les seules options appliquées.
      */
     public static function apply(\stdClass $campaign, \stdClass $previous, array $selected): array {
-        $done = [];
-        $deptmap = [];
         $options = self::options();
-        foreach ($selected as $key) {
-            if (empty($options[$key]['available'])) {
-                continue;
-            }
-            if ($key === 'departments') {
-                $deptmap = self::copy_departments($campaign, $previous);
-                $done[$key] = count($deptmap);
-            }
+        $selected = array_values(array_filter($selected, static function (string $key) use ($options): bool {
+            return !empty($options[$key]['available']);
+        }));
+        $done = [];
+        if (in_array('settings', $selected, true)) {
+            $done['settings'] = config_manager::copy($campaign, $previous);
         }
-        // Les sources attendues se copient après les départements : celles confiées à un
-        // département doivent désigner sa copie, pas le département de l'an passé.
+        // L'ordre compte : les agents et les sources attendues désignent la copie des
+        // départements, les alias la copie des agents — jamais un objet de l'an passé.
+        $deptmap = [];
+        if (in_array('departments', $selected, true)) {
+            $deptmap = self::copy_departments($campaign, $previous);
+            $done['departments'] = count($deptmap);
+        }
+        $agentmap = [];
+        if (in_array('agents', $selected, true)) {
+            $agentmap = agent_manager::copy($campaign, $previous, $deptmap);
+            $done['agents'] = count($agentmap);
+        }
+        if (in_array('aliases', $selected, true)) {
+            $done['aliases'] = agent_manager::copy_aliases($campaign, $previous, $agentmap);
+        }
         if (in_array('sourcedefs', $selected, true)) {
             $done['sourcedefs'] = self::copy_source_definitions($campaign, $previous, $deptmap);
         }

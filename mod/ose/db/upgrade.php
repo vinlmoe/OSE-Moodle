@@ -29,7 +29,21 @@
  * @return bool
  */
 function xmldb_ose_upgrade($oldversion) {
-    // Première version publiée : aucune étape. Chaque évolution du schéma ajoutera ici son étape,
-    // terminée par upgrade_mod_savepoint(true, <version>, 'ose').
+    global $CFG, $DB;
+
+    $dbman = $DB->get_manager();
+
+    if ($oldversion < 2026120401) {
+        // Référentiels (prompt 2) : agents, alias de noms, noms à rapprocher, paramétrage
+        // versionné et son brouillon, imports et correspondance des colonnes mémorisée.
+        $tables = ['ose_agent', 'ose_alias', 'ose_unmatched', 'ose_config', 'ose_config_draft', 'ose_import', 'ose_import_map'];
+        foreach ($tables as $table) {
+            if (!$dbman->table_exists($table)) {
+                $dbman->install_one_table_from_xmldb_file($CFG->dirroot . '/mod/ose/db/install.xml', $table);
+            }
+        }
+        upgrade_mod_savepoint(true, 2026120401, 'ose');
+    }
+
     return true;
 }

@@ -241,3 +241,155 @@ function ose_wizard_keep(int $cmid, array $answers, ?stdClass $data): array {
     $SESSION->mod_ose_newcampaign[$cmid] = $answers;
     return $answers;
 }
+
+/**
+ * Campagne sur laquelle une page de l'administration travaille. Sans campagne, la page renvoie
+ * au suivi des campagnes, où l'on peut en créer une.
+ *
+ * @param stdClass $ose Instance du module.
+ * @param stdClass $cm Module de cours.
+ * @param int $campaignid Identifiant demandé, 0 pour la campagne par défaut.
+ * @return stdClass
+ */
+function ose_require_campaign(stdClass $ose, stdClass $cm, int $campaignid = 0): stdClass {
+    $campaign = ose_get_campaign($ose, $campaignid);
+    if (!$campaign) {
+        redirect(
+            new moodle_url('/mod/ose/view.php', ['id' => $cm->id]),
+            get_string('error:nocampaign', 'mod_ose'),
+            null,
+            \core\output\notification::NOTIFY_WARNING
+        );
+    }
+    return $campaign;
+}
+
+/**
+ * Personnes inscrites à l'activité, pour une liste déroulante.
+ *
+ * @param context $context Contexte de l'activité.
+ * @return string[] Identifiant d'utilisateur => nom complet.
+ */
+function ose_user_menu(context $context): array {
+    $fields = \core_user\fields::for_name()->get_sql('u', false, '', '', false)->selects;
+    $menu = [];
+    foreach (get_enrolled_users($context, 'mod/ose:view', 0, 'u.id, ' . $fields, 'u.lastname, u.firstname') as $user) {
+        $menu[$user->id] = fullname($user);
+    }
+    return $menu;
+}
+
+/**
+ * En-tête de colonne triable : un lien qui trie sur la colonne, ou inverse le tri en cours.
+ *
+ * @param moodle_url $listurl URL de la liste, filtres compris.
+ * @param string $column Colonne.
+ * @param string $label Libellé.
+ * @param string $sort Colonne du tri en cours.
+ * @param string $dir Sens du tri en cours.
+ * @return string HTML
+ */
+function ose_sort_header(moodle_url $listurl, string $column, string $label, string $sort, string $dir): string {
+    $next = ($sort === $column && $dir === 'ASC') ? 'DESC' : 'ASC';
+    $suffix = '';
+    if ($sort === $column) {
+        $suffix = ' ' . html_writer::span(get_string($dir === 'ASC' ? 'sortasc' : 'sortdesc', 'mod_ose'), 'sr-only')
+            . html_writer::span($dir === 'ASC' ? '▲' : '▼', '', ['aria-hidden' => 'true']);
+    }
+    return html_writer::link(new moodle_url($listurl, ['tsort' => $column, 'tdir' => $next]), $label) . $suffix;
+}
+
+/**
+ * Exige au moins une capacité parmi plusieurs ; à défaut, l'accès est refusé au nom de la première.
+ *
+ * @param string[] $capabilities Capacités dont une suffit.
+ * @param context $context Contexte.
+ */
+function ose_require_any_capability(array $capabilities, context $context): void {
+    if (!has_any_capability($capabilities, $context)) {
+        throw new required_capability_exception($context, reset($capabilities), 'nopermissions', '');
+    }
+}
+
+/**
+ * Onglets du paramétrage : une page par section, puis les versions.
+ *
+ * @param stdClass $cm Module de cours.
+ * @param stdClass $campaign Campagne.
+ * @param string $current Onglet affiché.
+ * @param int $version Version consultée en lecture seule, 0 pour le paramétrage en cours.
+ * @return string HTML
+ */
+function ose_parameter_tabs(stdClass $cm, stdClass $campaign, string $current, int $version = 0): string {
+    global $OUTPUT;
+
+    $tabs = [];
+    $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
+    $versionparam = $version ? ['version' => $version] : [];
+    foreach (\mod_ose\local\config\config_manager::SECTIONS as $section) {
+        // Une version ancienne se parcourt page par page : les onglets la gardent.
+        $url = new moodle_url('/mod/ose/parameters.php', $params + ['section' => $section] + $versionparam);
+        $tabs[] = new tabobject($section, $url, get_string('configsection_' . $section, 'mod_ose'));
+    }
+    $tabs[] = new tabobject(
+        'versions',
+        new moodle_url('/mod/ose/parameters_versions.php', $params),
+        get_string('configversions', 'mod_ose')
+    );
+    return $OUTPUT->tabtree($tabs, $current);
+}
+
+/**
+ * Aide à la saisie d'une formule : ce qu'elle peut lire (gabarit mod_ose/formula_help).
+ *
+ * @param array $available Groupes rendus par item_codec::available().
+ * @return string HTML
+ */
+function ose_render_formula_help(array $available): string {
+    global $OUTPUT;
+
+    $groups = [];
+    foreach ($available as $key => $names) {
+        if ($names) {
+            $groups[] = ['title' => get_string('formulahelp_' . $key, 'mod_ose'), 'names' => implode(', ', $names)];
+        }
+    }
+    return $OUTPUT->render_from_template('mod_ose/formula_help', ['groups' => $groups]);
+}
+
+/**
+ * Détail d'un calcul (gabarit mod_ose/calc_trace).
+ *
+ * @param \mod_ose\local\calc\trace $trace Trace rendue par l'interpréteur.
+ * @return string HTML
+ */
+function ose_render_calc_trace(\mod_ose\local\calc\trace $trace): string {
+    global $OUTPUT;
+
+    $format = static function ($value): string {
+        if ($value === null) {
+            return get_string('calcempty', 'mod_ose');
+        }
+        if (is_bool($value)) {
+            return get_string($value ? 'yes' : 'no');
+        }
+        return is_float($value) || is_int($value) ? format_float($value, 4, true, true) : (string) $value;
+    };
+    $substitutions = [];
+    foreach ($trace->substitutions as $name => $value) {
+        $substitutions[] = ['name' => $name, 'value' => $format($value)];
+    }
+    $lookups = [];
+    foreach ($trace->lookups as $lookup) {
+        $lookups[] = ['table' => $lookup['table'], 'keys' => implode(' ; ', $lookup['keys']), 'found' => $lookup['found'],
+            'value' => $format($lookup['value'])];
+    }
+    return $OUTPUT->render_from_template('mod_ose/calc_trace', [
+        'formula' => $trace->formula,
+        'hasresult' => !$trace->error,
+        'result' => $format($trace->value),
+        'error' => $trace->error ? $trace->error->get_message() : '',
+        'substitutions' => $substitutions,
+        'lookups' => $lookups,
+    ]);
+}

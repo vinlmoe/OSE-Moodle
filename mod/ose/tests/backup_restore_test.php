@@ -186,15 +186,114 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * Ajoute les référentiels à la campagne en cours : agent, alias, nom en attente, paramétrage,
+     * brouillon, import et correspondance de colonnes mémorisée.
+     *
+     * @param \stdClass $ose Instance du module.
+     * @param \stdClass $agent Personne reliée à la fiche d'agent.
+     * @return \stdClass La campagne.
+     */
+    private function add_referentials(\stdClass $ose, \stdClass $agent): \stdClass {
+        global $DB, $USER;
+
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_ose');
+        $campaign = $DB->get_record('ose_campaign', ['oseid' => $ose->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        $dept = $DB->get_record('ose_dept', ['campaignid' => $campaign->id], '*', MUST_EXIST);
+        $sheet = $generator->create_agent($campaign, ['userid' => $agent->id, 'lastname' => 'Hébrard', 'firstname' => 'Élodie',
+            'deptid' => $dept->id, 'onleave' => 1, 'leavestart' => 1000, 'leaveend' => 2000]);
+        $matcher = new \mod_ose\local\matching\name_matcher($campaign->id);
+        $matcher->set_alias('E. Hébrard', \mod_ose\local\matching\name_matcher::OUTCOME_AGENT, $sheet->id);
+        $matcher->set_alias('Cabinet Extérieur', \mod_ose\local\matching\name_matcher::OUTCOME_EXTERNAL);
+        $matcher->queue('Inconnu Total', 'Planning', 'L4');
+        $generator->create_config($campaign);
+        \mod_ose\local\config\config_manager::save_draft($campaign, $USER->id, $generator->config_fixture());
+        $importer = \mod_ose\local\import\importer::create('sle');
+        $text = "Code;Patronyme;Petit nom\nA001;HEBRARD;Elodie\n";
+        $import = \mod_ose\local\import\preview::start(
+            $campaign,
+            $importer,
+            'sle.csv',
+            \mod_ose\local\import\table_reader::read_text($text)
+        );
+        $import = \mod_ose\local\import\preview::set_mapping($import, $importer, ['hrid' => 0, 'lastname' => 1, 'firstname' => 2]);
+        \mod_ose\local\import\preview::confirm($import, $importer, $campaign);
+        return $campaign;
+    }
+
+    /**
+     * Référentiels avec les données utilisateur : agents, alias et noms en attente suivent, reliés
+     * aux objets de la copie ; le paramétrage et la correspondance de colonnes aussi.
+     */
+    public function test_referentials_with_user_data(): void {
+        global $DB;
+
+        [$course, $ose, $agent] = $this->prepare();
+        $original = $this->add_referentials($ose, $agent);
+        $newcourseid = $this->backup_and_restore($course, true);
+
+        $copy = $DB->get_record('ose', ['course' => $newcourseid], '*', MUST_EXIST);
+        $campaign = $DB->get_record('ose_campaign', ['oseid' => $copy->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        $sheet = $DB->get_record('ose_agent', ['campaignid' => $campaign->id], '*', MUST_EXIST);
+        $this->assertEquals($agent->id, $sheet->userid);
+        $this->assertSame('Hébrard', $sheet->lastname);
+        $this->assertEquals(1000, $sheet->leavestart);
+        $this->assertEquals($DB->get_field('ose_dept', 'id', ['campaignid' => $campaign->id]), $sheet->deptid);
+
+        $matcher = new \mod_ose\local\matching\name_matcher($campaign->id);
+        $this->assertEquals($sheet->id, $matcher->match('E. Hébrard')->agentid);
+        $this->assertSame(\mod_ose\local\matching\name_matcher::OUTCOME_EXTERNAL, $matcher->match('Cabinet Extérieur')->outcome);
+        $this->assertTrue($DB->record_exists('ose_unmatched', ['campaignid' => $campaign->id, 'rawname' => 'Inconnu Total']));
+
+        $this->assertSame(1, \mod_ose\local\config\config_manager::current_version($campaign->id));
+        $this->assertSame(
+            \mod_ose\local\config\config_manager::content($original->id),
+            \mod_ose\local\config\config_manager::content($campaign->id)
+        );
+        $this->assertSame(
+            $DB->get_field('ose_import_map', 'mapping', ['oseid' => $ose->id, 'importtype' => 'sle']),
+            $DB->get_field('ose_import_map', 'mapping', ['oseid' => $copy->id, 'importtype' => 'sle'])
+        );
+        // Les fichiers déposés et les brouillons sont du travail en cours : ils ne sont pas sauvegardés.
+        $this->assertSame(0, $DB->count_records('ose_import', ['oseid' => $copy->id]));
+        $this->assertSame(0, $DB->count_records('ose_config_draft', ['campaignid' => $campaign->id]));
+    }
+
+    /**
+     * Référentiels sans les données utilisateur : le paramétrage suit, aucune personne.
+     */
+    public function test_referentials_without_user_data(): void {
+        global $DB;
+
+        [$course, $ose, $agent] = $this->prepare();
+        $this->add_referentials($ose, $agent);
+        $newcourseid = $this->backup_and_restore($course, false);
+
+        $copy = $DB->get_record('ose', ['course' => $newcourseid], '*', MUST_EXIST);
+        $campaign = $DB->get_record('ose_campaign', ['oseid' => $copy->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        $this->assertSame(1, \mod_ose\local\config\config_manager::current_version($campaign->id));
+        $this->assertSame(1, $DB->count_records('ose_import_map', ['oseid' => $copy->id]));
+        foreach (['ose_agent', 'ose_alias', 'ose_unmatched'] as $table) {
+            $this->assertSame(0, $DB->count_records($table, ['campaignid' => $campaign->id]), $table);
+        }
+    }
+
+    /**
      * Supprimer l'activité emporte tout ce qu'elle porte.
      */
     public function test_delete_instance(): void {
         global $DB;
 
-        [, $ose] = $this->prepare();
+        [, $ose, $agent] = $this->prepare();
+        $this->add_referentials($ose, $agent);
+        $tables = ['ose', 'ose_campaign', 'ose_dept', 'ose_dept_head', 'ose_source_def', 'ose_reopening', 'ose_log', 'ose_agent',
+            'ose_alias', 'ose_unmatched', 'ose_config', 'ose_config_draft', 'ose_import', 'ose_import_map'];
+        foreach ($tables as $table) {
+            $this->assertGreaterThan(0, $DB->count_records($table), $table);
+        }
+
         course_delete_module($ose->cmid);
 
-        foreach (['ose', 'ose_campaign', 'ose_dept', 'ose_dept_head', 'ose_source_def', 'ose_reopening', 'ose_log'] as $table) {
+        foreach ($tables as $table) {
             $this->assertSame(0, $DB->count_records($table), $table);
         }
     }

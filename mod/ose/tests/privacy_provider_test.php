@@ -166,4 +166,43 @@ final class privacy_provider_test extends \advanced_testcase {
         $this->assertSame(1, $DB->count_records('ose_dept_head', ['userid' => $this->agent->id]));
         $this->assertNotEquals(0, $DB->get_field('ose_campaign', 'stateuser', ['id' => $elsewhere->id]));
     }
+
+    /**
+     * Référentiels : la fiche de l'agent, absences comprises, lui est exportée puis effacée ; ce
+     * que le gestionnaire a enregistré est dissocié de lui sans être perdu.
+     */
+    public function test_referentials(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_ose');
+        $campaign = $generator->create_campaign($this->ose, ['previousid' => $this->campaign->id]);
+        $start = make_timestamp(2026, 3, 2);
+        $sheet = $generator->create_agent($campaign, ['userid' => $this->agent->id, 'lastname' => 'Hébrard', 'onleave' => 1,
+            'leavestart' => $start, 'leaveend' => $start + WEEKSECS, 'usermodified' => $this->manager->id]);
+        $other = $generator->create_agent($campaign, ['lastname' => 'Vasseur', 'usermodified' => $this->manager->id]);
+        (new \mod_ose\local\matching\name_matcher($campaign->id))->set_alias('E. Hébrard', 'agent', $sheet->id);
+        $generator->create_config($campaign);
+        \mod_ose\local\config\config_manager::save_draft($campaign, $this->manager->id, $generator->config_fixture());
+
+        $contexts = provider::get_contexts_for_userid($this->agent->id)->get_contextids();
+        $this->assertEquals([$this->context->id], $contexts);
+
+        provider::export_user_data(new approved_contextlist($this->agent, 'mod_ose', [$this->context->id]));
+        $data = writer::with_context($this->context)->get_data([get_string('privacy:path:agent', 'mod_ose')]);
+        $this->assertCount(1, $data->sheets);
+        $this->assertSame('Hébrard', $data->sheets[0]['lastname']);
+        $this->assertNotEmpty($data->sheets[0]['leavestart']);
+        writer::reset();
+
+        provider::delete_data_for_user(new approved_contextlist($this->agent, 'mod_ose', [$this->context->id]));
+        $this->assertFalse($DB->record_exists('ose_agent', ['id' => $sheet->id]));
+        $this->assertFalse($DB->record_exists('ose_alias', ['campaignid' => $campaign->id]));
+        $this->assertTrue($DB->record_exists('ose_agent', ['id' => $other->id]));
+
+        provider::delete_data_for_users(new approved_userlist($this->context, 'mod_ose', [$this->manager->id]));
+        $this->assertEquals(0, $DB->get_field('ose_agent', 'usermodified', ['id' => $other->id]));
+        $this->assertEquals(0, $DB->get_field('ose_config', 'usermodified', ['campaignid' => $campaign->id]));
+        $this->assertSame(0, $DB->count_records('ose_config_draft', ['campaignid' => $campaign->id]));
+        $this->assertSame(1, \mod_ose\local\config\config_manager::current_version($campaign->id));
+    }
 }

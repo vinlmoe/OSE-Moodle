@@ -134,6 +134,168 @@ campagne, la direction sur les tableaux de bord, l'agent sur sa déclaration.
 Le prévisionnel suit sa propre machine : fermé → ouvert → clos → repris, avec retour possible
 d'ouvert à fermé et de clos à ouvert.
 
+## 4. Référentiels
+
+Les référentiels sont propres à chaque campagne. L'assistant de création propose de les reprendre
+de la campagne précédente (étapes « Barèmes et listes » et « Référentiels ») : paramétrage des
+calculs, départements, agents, alias de rapprochement des noms. Tous les écrans ci-dessous
+s'atteignent par la page « Administration ».
+
+### Agents
+
+« Administration » → « Agents » (`agents.php`). Une ligne par agent et par campagne : identité,
+compte Moodle relié, campus, statut, corps, discipline, département, temps partiel et quotité,
+entrée dans l'emploi au 1er janvier, congé ou arrêt (dates et eqTD de congé), inclusion dans la
+campagne.
+
+- La liste se filtre par nom, département, statut et inclusion ; elle se trie et se pagine.
+- **Exclusion.** Un agent n'est jamais exclu d'office : l'exclusion se décide à la main et exige
+  un motif (« Retraité », « Moins de 20 hEqTD — exclusion confirmée », ou autre).
+- **Agents à compléter.** Les agents inclus sans département sont comptés en tête de liste, avec
+  un lien vers la liste « à compléter ». Cette liste bloquera la publication du préremplissage.
+- **Reprise.** La campagne suivante reprend les agents inclus et leur département ; les congés,
+  propres à une année, ne sont pas reconduits.
+- **Données d'absence.** Les dates de congé ou d'arrêt et l'eqTD de congé ne sont lus que par
+  les personnes ayant `mod/ose:managehr` ou `mod/ose:verify`, et par l'agent pour les siennes
+  (page « Ma déclaration », encadré « Ma situation »). Le journal consigne quels champs ont
+  changé, jamais ces valeurs.
+
+### Import de la liste des enseignants et du SLE
+
+Réservés à `mod/ose:managehr`, depuis la liste des agents. Les deux imports suivent le même
+parcours, sans JavaScript :
+
+1. **Gabarit.** « Télécharger le gabarit » donne un fichier aux bons intitulés.
+2. **Dépôt.** Un fichier xlsx ou csv, ou son contenu collé depuis le tableur.
+3. **Correspondance des colonnes.** Demandée seulement si un intitulé obligatoire n'est pas
+   reconnu. Les intitulés sont comparés sans accents, sans casse et sans ponctuation, dans
+   n'importe quel ordre ; les lignes vides sont ignorées. La correspondance choisie est
+   mémorisée pour l'instance et resservie au prochain import.
+4. **Aperçu.** Ce qui sera créé, modifié, laissé tel quel ou à rapprocher, et les erreurs ligne
+   par ligne. Rien n'est écrit à ce stade.
+5. **Confirmation**, puis compte rendu. Un import ne s'applique qu'une fois.
+
+| Import | Colonnes | Reconnaissance d'un agent |
+|---|---|---|
+| Liste des enseignants | nom\*, prénom\*, courriel, identifiant RH, nom d'usage court, campus, statut, corps, discipline, département | identifiant RH, puis courriel, puis nom et prénom s'ils désignent un seul agent |
+| SLE | identifiant\*, nom\*, prénom\*, campus, corps, ETPT, nature du temps de travail, début et fin de temps partiel, début et fin des maladies, équivalent effectif | identifiant, puis nom et prénom |
+
+La liste des enseignants crée les agents absents et met à jour les autres ; le compte Moodle est
+relié par le courriel. Le SLE ne crée personne : il complète les agents présents. La quotité vaut
+ETPT × 100 ; l'agent est à temps partiel si la nature du temps de travail contient « partiel »
+ou si une date de temps partiel est renseignée. Des dates de maladie renseignent le congé de
+l'agent ; un SLE sans dates n'efface pas un congé saisi à la main.
+
+### Rapprochement liste des enseignants ↔ SLE
+
+« Agents » → « Rapprochement liste des enseignants ↔ SLE » (`agents_reconcile.php`), après un
+import du SLE. L'écran liste :
+
+- les personnes **présentes dans le SLE seulement**, avec pour chacune les agents dont le nom est
+  à une distance d'édition de 4 au plus ; un bouton rattache la ligne à l'agent proposé, qui
+  reçoit alors les données du SLE ;
+- les agents inclus **absents du SLE** ;
+- les **doublons** : agents de même courriel.
+
+### Départements
+
+« Administration » → « Départements » (`departments.php`) : nom, campus, un ou deux responsables
+choisis parmi les personnes inscrites au cours. Un responsable n'a accès à son département que
+s'il a aussi `mod/ose:viewdepartment`. Un département auquel des agents sont affectés ne se
+supprime pas. Les départements initiaux (D1, D2, D3, Basic Science, ESPV, Clinique, DEVE) sont
+créés avec le jeu de paramètres « 2025-2026 » si la campagne n'en a aucun.
+
+### Rapprochement des noms
+
+Les sources désignent les personnes en texte libre. Le service
+`\mod_ose\local\matching\name_matcher` les relie aux agents de la campagne :
+
+1. **Normalisation** : translittération ASCII, majuscules, ponctuation remplacée par un espace,
+   espaces réduits, civilités retirées (M, MME, MLLE, DR, PR, PROF).
+2. **Clé « mots triés »** : les mots de la chaîne normalisée, par ordre alphabétique, ce qui rend
+   la comparaison insensible à l'ordre nom/prénom.
+3. **Recherche**, dans l'ordre : alias de la campagne ; clé identique à celle de « nom prénom » ;
+   nom d'usage court ; nom de famille seul, s'il est porté par un seul agent.
+4. **Échec** : le nom entre dans la file « Noms à rapprocher » avec sa source, les lignes
+   concernées et jusqu'à cinq propositions (nom de famille exact et unique, puis distance
+   d'édition de 3 au plus sur la clé).
+5. Une ligne à plusieurs enseignants (séparés par une virgule ou par « et ») est éclatée, une
+   ligne par agent, avec l'indicateur de co-intervention.
+
+« Administration » → « Noms à rapprocher » (`names.php`, `mod/ose:managesources`) : pour chaque
+nom, le gestionnaire choisit un agent, marque « hors périmètre » (intervenant extérieur) ou
+« ignorer ». La décision crée un alias, réappliqué d'office et repris par la campagne suivante.
+L'onglet « Alias » les liste ; supprimer un alias remet le nom à rapprocher.
+
+## 5. Paramétrage des calculs
+
+« Administration » → « Paramétrage des calculs » (`parameters.php`, `mod/ose:managecampaign`).
+Aucune valeur ni aucune formule métier n'est écrite dans le code : tout se règle ici, campagne
+par campagne. Neuf pages, reliées par une barre d'onglets :
+
+| Page | Contenu |
+|---|---|
+| Listes de valeurs | Valeurs des listes déroulantes ; pour chacune, les valeurs « comptées comme réalisées » |
+| Variables | Constantes nommées : identifiant, libellé, valeur, unité, description |
+| Tables | Tables de correspondance à une ou plusieurs clés ; la clé `*` convient à toute valeur |
+| Rubriques | Champs de chaque rubrique de la déclaration, valeur de base, unité, formule de l'eqTD d'une ligne, plafonds par agent, saisie directe de l'eqTD ; une rubrique s'ajoute, se désactive ou se renomme ici |
+| Synthèse de l'agent | Indicateurs calculés dans l'ordre ; chacun peut utiliser les précédents |
+| Circuits et paiement | Formules utilisées par la vérification et les exports (étapes à venir) |
+| Règles et seuils | Validation d'office et seuils d'alerte (étape à venir) |
+| Tableau CNECA | Ventilation du tableau CNECA (étape à venir) |
+| Repères d'arbitrage | Formules indicatives, affichées au validateur, jamais appliquées |
+
+### Première mise en place
+
+Une campagne sans paramétrage propose de charger le jeu livré « 2025-2026 »
+(`db/presets/2025-2026.json`) : il devient la version 1. Sinon, importer un fichier JSON depuis
+l'onglet « Versions ». Les valeurs du jeu livré dont la description porte la mention « [À CONFIRMER] »
+doivent être relues avant l'ouverture de la déclaration, notamment la période de TC d'été.
+
+### Formules
+
+Une formule s'écrit avec les identifiants listés sous le formulaire (variables, tables, champs de
+la rubrique, données de l'agent, indicateurs) et :
+
+- les nombres, avec virgule ou point décimal ; les textes entre guillemets droits ;
+- `+ - * /` et les parenthèses ; les comparaisons `= <> < <= > >=` ; `ET`, `OU`, `NON`, `VRAI`,
+  `FAUX` ;
+- les fonctions `SI(condition; alors; sinon)`, `MIN`, `MAX`, `ABS`, `ARRONDI(valeur; décimales)`,
+  `PLAFOND(valeur; plafond)`, `VIDE(valeur)`, `DANS(valeur; choix…)` et
+  `TABLE(table; clé…; défaut)`, les arguments étant séparés par des points-virgules.
+
+Données de l'agent utilisables : `statut`, `campus`, `corps`, `quotite`, `temps_partiel`,
+`entree_janvier`, `en_conge`, `eqtd_conge`. Une formule n'est jamais exécutée comme du code.
+
+À l'envoi, chaque formule est vérifiée : syntaxe, identifiants et tables inconnus, références
+circulaires entre indicateurs. Le message dit quel élément est en cause et pourquoi.
+
+### Brouillon, banc d'essai, simulation, version
+
+1. Chaque modification va dans le **brouillon** de la personne qui la fait ; elle ne s'applique à
+   personne.
+2. Le **banc d'essai** calcule une formule sur des valeurs d'exemple (`identifiant = valeur`, une
+   par ligne) et affiche le résultat et le détail du calcul : valeurs utilisées, lectures de
+   tables.
+3. « Simuler et enregistrer » affiche les différences du brouillon et la **simulation** sur la
+   campagne : agents et indicateurs dont le résultat changerait, écart total. Tant que les lignes
+   de déclaration n'existent pas, la simulation porte sur les indicateurs de synthèse calculables
+   à partir des données des agents.
+4. « Enregistrer cette version » crée une **version** : auteur, date, motif, différences. Les
+   versions précédentes restent consultables en lecture seule depuis l'onglet « Versions », et
+   exportables en JSON.
+
+À partir de l'état « Déclaration », un motif est obligatoire et l'enregistrement est consigné au
+journal comme appelant le recalcul de la campagne. Une campagne clôturée garde la version qui a
+servi à ses calculs : son paramétrage ne se modifie plus.
+
+Si deux gestionnaires partent de la même version, le premier enregistrement l'emporte : le second
+est refusé avec un message qui le dit, et rien n'est recouvert. Il abandonne son brouillon et
+reprend ses modifications à partir de la version en vigueur.
+
+L'export JSON suivi d'un import redonne un paramétrage identique. Un import remplace le
+brouillon, jamais la version en vigueur : il passe par la simulation comme toute modification.
+
 ## Tests unitaires
 
 Depuis un Moodle où le module est installé et l'environnement de test initialisé :
@@ -149,13 +311,21 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | Fichier | Ce qui est couvert |
 |---|---|
 | `tests/campaign_state_machine_test.php` | Création et validation d'une campagne ; transitions permises et refusées des deux machines ; motif obligatoire ; journal et événements ; transition concurrente refusée ; une seule campagne en cours ; réouverture individuelle ; campagne clôturée en lecture seule |
-| `tests/campaign_seeder_test.php` | Options de reprise par étape de l'assistant ; reprise des départements et des sources attendues |
+| `tests/campaign_seeder_test.php` | Options de reprise par étape de l'assistant ; reprise des départements et des sources attendues ; option annoncée mais pas encore disponible |
 | `tests/responsibility_test.php` | Un agent sans responsabilité ne dépose ni ne lit ; désigné, il le peut dans son seul périmètre ; la responsabilité retirée, il ne le peut plus |
 | `tests/navigation_test.php` | Barre de navigation par rôle et par responsabilité ; frise des états ; filtres de liste ; boutons d'action et badges |
-| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur ; suppression de l'instance |
-| `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous |
+| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels compris ; suppression de l'instance |
+| `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée |
+| `tests/name_matcher_test.php` | Normalisation ; accents, noms composés, particules, ordre inversé, civilités ; nom d'usage court ; nom de famille seul, ambigu ou non ; alias ; co-intervention ; file et propositions ; décision du gestionnaire ; reprise des alias |
+| `tests/formula_evaluator_test.php` | Opérateurs, fonctions et tables ; chaque erreur de formule et son message ; validation ; détail du calcul ; aucun code exécuté |
+| `tests/config_test.php` | Jeu livré et fixture valides ; formule invalide et référence circulaire refusées avec un message précis ; export JSON puis import identiques ; versions ; enregistrement concurrent refusé ; motif exigé à partir de la déclaration ; campagne clôturée ; brouillon ; reprise ; synthèse et simulation |
+| `tests/agent_test.php` | Dates d'absence lues seulement avec `managehr` ou `verify`, ou par l'agent pour les siennes ; journal sans valeur sensible ; règles de saisie ; filtres, agents sans département, doublons ; reprise ; départements |
+| `tests/import_test.php` | Lecture csv et xlsx ; import du SLE et écarts du rapprochement ; SLE aux colonnes dans le désordre, avec accents et lignes vides ; congé saisi à la main conservé ; erreurs ligne par ligne ; correspondance mémorisée ; double confirmation refusée ; liste des enseignants |
+| `tests/no_hardcoded_values_test.php` | Aucun libellé, aucun nombre distinctif ni aucune formule du jeu livré dans le code (hors langues, tests et fichier de paramétrage) |
 | `tests/lang_test.php` | Chaînes françaises et anglaises : mêmes clés, même ordre, mêmes variables ; chaque état a ses libellés |
 | `tests/behat/campaign.feature` | Un gestionnaire crée une campagne, l'ouvre en collecte puis la ramène en préparation ; chaque rôle arrive sur sa page et ne voit que ce qui le concerne |
+| `tests/behat/parameters.feature` | Un gestionnaire modifie un coefficient et une formule (une formule fautive est refusée), utilise le banc d'essai, lance la simulation, enregistre ; la version précédente reste consultable ; chargement du jeu livré et import JSON ; un agent voit sa situation et pas le paramétrage |
+| `tests/behat/referentials.feature` | Département et affectation d'un agent ; import du SLE et rapprochement ; correspondance des colonnes saisie puis mémorisée ; rapprochement d'un nom et alias ; import sans fichier refusé |
 
 Les scénarios Behat n'utilisent pas JavaScript.
 

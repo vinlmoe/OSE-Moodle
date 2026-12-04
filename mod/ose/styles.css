@@ -26,3 +26,15 @@
     text-align: right;
     width: 8rem;
 }
+
+/* Aide à la saisie d'une formule et détail d'un calcul : blocs de largeur lisible. */
+.ose-formula-help,
+.ose-calc-trace {
+    max-width: 60rem;
+}
+
+/* Résultat d'un calcul : mis en avant dans le détail. */
+.ose-calc-result {
+    font-size: 1.25rem;
+    font-weight: bold;
+}

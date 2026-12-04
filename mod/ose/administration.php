@@ -50,6 +50,7 @@ $screens = [
     'adminagents' => ['agents.php', 'mod/ose:managehr'],
     'admindepartments' => ['departments.php', 'mod/ose:managecampaign'],
     'adminsettings' => ['parameters.php', 'mod/ose:managecampaign'],
+    'adminnames' => ['names.php', 'mod/ose:managesources'],
     'adminsourcedefs' => ['source_definitions.php', 'mod/ose:managesources'],
     'adminconnectors' => ['connectors.php', 'mod/ose:managesources'],
     'adminemails' => ['notifications.php', 'mod/ose:managecampaign'],

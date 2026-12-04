@@ -1,0 +1,36 @@
+{
+    "label": "Jeu de test",
+    "departments": [
+        {"name": "Alpha", "campus": ""},
+        {"name": "Beta", "campus": ""}
+    ],
+    "lists": [
+        {"id": "types_demo", "label": "Types de séance", "values": ["Magistral", "Dirigé"], "realised": []},
+        {"id": "presence_demo", "label": "Présence", "values": ["Oui", "Non"], "realised": ["Oui"]}
+    ],
+    "variables": [
+        {"id": "coef_demo", "label": "Coefficient de démonstration", "value": 2, "unit": "", "description": ""},
+        {"id": "seuil_demo", "label": "Seuil de démonstration", "value": 10, "unit": "h", "description": ""}
+    ],
+    "tables": [
+        {"id": "base_demo", "label": "Base par statut", "keys": ["statut"],
+            "rows": [{"keys": ["EC"], "value": 100}, {"keys": ["*"], "value": 50}]}
+    ],
+    "rubrics": [
+        {"id": "seances_demo", "label": "Séances", "enabled": true,
+            "fields": [
+                {"id": "type_seance", "label": "Type", "type": "list", "list": "types_demo", "required": true, "editable": true},
+                {"id": "heures", "label": "Heures", "type": "number", "list": "", "required": true, "editable": true}
+            ],
+            "base": "heures", "unit": "h", "direct": false, "formula": "heures * coef_demo",
+            "caps": [{"id": "plafond_demo", "label": "Plafond", "condition": "", "formula": "MIN(total; seuil_demo)"}]}
+    ],
+    "synthesis": [
+        {"id": "obligation_demo", "label": "Obligation", "formula": "TABLE(base_demo; statut) * quotite / 100", "description": ""},
+        {"id": "double_demo", "label": "Double de l'obligation", "formula": "obligation_demo * coef_demo", "description": ""}
+    ],
+    "circuits": [],
+    "rules": [],
+    "cneca": [],
+    "hints": []
+}
