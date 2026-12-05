@@ -263,5 +263,39 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026121100, 'ose');
     }
 
+    if ($oldversion < 2026121301) {
+        // Saisie par l'enseignant : sources déposées par chaque agent, avec restrictions.
+        $table = new xmldb_table('ose_source_def');
+        $fields = [
+            new xmldb_field('selfdeposit', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'sortorder'),
+            new xmldb_field('restrictions', XMLDB_TYPE_TEXT, null, null, null, null, null, 'selfdeposit'),
+            new xmldb_field('instructions', XMLDB_TYPE_TEXT, null, null, null, null, null, 'restrictions'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        // Prévisionnel amont : troisième machine d'états de la campagne, prévisionnels et lignes.
+        $table = new xmldb_table('ose_campaign');
+        $fields = [
+            new xmldb_field('planstate', XMLDB_TYPE_CHAR, '10', null, XMLDB_NOTNULL, null, 'ferme', 'forecastuser'),
+            new xmldb_field('plantime', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'planstate'),
+            new xmldb_field('planuser', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'plantime'),
+            new xmldb_field('planoptions', XMLDB_TYPE_TEXT, null, null, null, null, null, 'planuser'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        foreach (['ose_plan', 'ose_plan_line'] as $name) {
+            if (!$dbman->table_exists($name)) {
+                $dbman->install_one_table_from_xmldb_file($CFG->dirroot . '/mod/ose/db/install.xml', $name);
+            }
+        }
+        upgrade_mod_savepoint(true, 2026121301, 'ose');
+    }
+
     return true;
 }

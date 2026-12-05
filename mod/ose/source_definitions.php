@@ -99,6 +99,12 @@ if (!$sourcedefs) {
         if ($sourcedef->deptid) {
             $who[] = get_string('sourcedeptheads', 'mod_ose', $depts[$sourcedef->deptid] ?? '?');
         }
+        if (\mod_ose\local\source\sourcedef_manager::is_self($sourcedef)) {
+            $restrictions = \mod_ose\local\source\sourcedef_manager::format_restrictions(
+                \mod_ose\local\source\sourcedef_manager::restrictions($sourcedef)
+            );
+            $who[] = get_string('selfdepositors', 'mod_ose') . ($restrictions !== '' ? ' (' . $restrictions . ')' : '');
+        }
         $fromconnector = in_array($sourcedef->sourcetype, \mod_ose\local\source\source_type::connector_codes(), true);
         $actions = [get_string('edit') => new moodle_url($editurl, ['sourcedefid' => $sourcedef->id])];
         if (!isset($current[$sourcedef->id])) {

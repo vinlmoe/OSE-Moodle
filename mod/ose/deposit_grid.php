@@ -77,8 +77,20 @@ if ($type->from_connector()) {
 }
 
 // Lignes en cours : le brouillon de grille, sinon le dépôt en vigueur, qu'il vienne d'un fichier ou de la grille.
+// Saisie par l'enseignant : son propre lot, l'agent rempli d'office, les seules valeurs permises.
+$self = sourcedef_manager::is_self($sourcedef);
+$fixed = [];
+$allowed = [];
+if ($self) {
+    $selfagent = sourcedef_manager::self_agent((int) $campaign->id, (int) $USER->id);
+    if (!$selfagent) {
+        throw new moodle_exception('selfnoagent', 'mod_ose');
+    }
+    $fixed = ['agent' => $selfagent->lastname . ' ' . $selfagent->firstname];
+    $allowed = sourcedef_manager::restrictions($sourcedef);
+}
 $draft = batch_manager::grid_draft($sourcedef->id, $USER->id);
-$current = batch_manager::current($sourcedef->id);
+$current = $self ? batch_manager::current_own($sourcedef->id, (int) $USER->id) : batch_manager::current($sourcedef->id);
 if ($draft) {
     $rows = (array) json_decode((string) $draft->content, true);
     $base = 'd' . $draft->id;
@@ -86,7 +98,8 @@ if ($draft) {
     $rows = (array) json_decode((string) $DB->get_field('ose_source_batch', 'content', ['id' => $current->id]), true);
     $base = 'c' . $current->id;
 } else {
-    $rows = [];
+    // Continuité : la première saisie reprend les lignes du prévisionnel validé qui entrent dans les restrictions.
+    $rows = $self ? \mod_ose\local\plan\plan_manager::grid_rows($campaign, $sourcedef, $selfagent) : [];
     $base = 'n';
 }
 $rows = array_values($rows);
@@ -114,7 +127,9 @@ $table = $OUTPUT->render_from_template('mod_ose/deposit_grid', grid::context(
     $count,
     $blank,
     $messages,
-    grid::agent_names((int) $campaign->id)
+    $self ? [] : grid::agent_names((int) $campaign->id),
+    $fixed,
+    $allowed
 ));
 $form = new deposit_grid_form(new moodle_url($pageurl, ['gridpage' => $gridpage, 'extra' => $extra]), [
     'table' => $table,
@@ -170,6 +185,12 @@ if ($data = $form->get_data()) {
         (int) $data->gridshown
     );
     $rows = grid::merge($rows, (int) $data->gridstart, (int) $data->gridexisting, $posted);
+    foreach ($fixed as $field => $value) {
+        foreach ($rows as &$row) {
+            $row['data'][$field] = $value;
+        }
+        unset($row);
+    }
     $draft = $draft ?: batch_manager::create_draft($sourcedef, $USER->id, batch_manager::ORIGIN_GRID);
     file_save_draft_area_files(
         $data->attachments,
@@ -215,9 +236,19 @@ if ($data = $form->get_data()) {
 }
 
 echo ose_page_header($cm, $context, $title);
-echo html_writer::tag('p', s($type->code() . ' - ' . $type->title()));
-echo html_writer::tag('p', s($type->help()));
-echo html_writer::tag('p', get_string('depositgrid_help', 'mod_ose'));
+if ($self) {
+    // L'enseignant n'a que faire des codes de source : les consignes, ce qu'il peut saisir, comment.
+    if (trim((string) $sourcedef->instructions) !== '') {
+        $instructions = format_text((string) $sourcedef->instructions, FORMAT_MOODLE, ['context' => $context]);
+        echo $OUTPUT->box($instructions, 'generalbox ose-self-instructions');
+    }
+    echo $OUTPUT->notification(get_string('selfgrid_help', 'mod_ose', s(sourcedef_manager::format_restrictions($allowed)
+        ?: get_string('selfnorestriction', 'mod_ose'))), 'info', false);
+} else {
+    echo html_writer::tag('p', s($type->code() . ' - ' . $type->title()));
+    echo html_writer::tag('p', s($type->help()));
+    echo html_writer::tag('p', get_string('depositgrid_help', 'mod_ose'));
+}
 if ($draft) {
     echo $OUTPUT->notification(get_string('griddraftfrom', 'mod_ose', userdate($draft->timemodified)), 'info');
 } else if ($current) {

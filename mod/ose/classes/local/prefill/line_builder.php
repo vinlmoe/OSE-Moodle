@@ -79,6 +79,10 @@ class line_builder {
     const FLAG_ARBITRATED = 'arbitrated';
     /** Signalement : preuve versée par un déposant (attestation de formation S13). */
     const FLAG_PROOF = 'proof';
+    /** Ligne du prévisionnel amont validé. */
+    const FLAG_PLAN = 'plan';
+    /** Ligne prévue qu'aucune source n'a retrouvée, alors qu'une source alimente la rubrique. */
+    const FLAG_PLANMISSING = 'planmissing';
 
     /** @var settings Paramétrage. */
     private $settings;

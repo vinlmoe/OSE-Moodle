@@ -51,6 +51,9 @@ class generator {
     /** Origine : proposition acceptée par le validateur. */
     const ORIGIN_PROPOSAL = 'proposal';
 
+    /** Origine : prévisionnel amont validé. */
+    const ORIGIN_PLAN = 'plan';
+
     /** États de campagne où la génération peut être lancée. */
     const CAMPAIGN_STATES = [campaign_manager::STATE_CONTROLE, campaign_manager::STATE_DECLARATION];
 
@@ -143,7 +146,9 @@ class generator {
 
         $sourcedefs = $DB->get_records('ose_source_def', ['campaignid' => $campaign->id], 'id', 'id, sourcetype');
         $stages = [];
-        foreach (batch_manager::current_for(array_keys($sourcedefs)) as $sourcedefid => $batch) {
+        // Une source saisie par l'enseignant a un lot en vigueur par enseignant : une étape chacun.
+        foreach (batch_manager::current_batches(array_keys($sourcedefs)) as $batch) {
+            $sourcedefid = (int) $batch->sourcedefid;
             $type = $sourcedefs[$sourcedefid]->sourcetype;
             if ($batch->state !== batch_manager::STATE_ACCEPTED || $type === 'S6') {
                 // Le calendrier des instances n'est lu qu'avec leur composition.
@@ -152,7 +157,9 @@ class generator {
             $stages[] = ['kind' => $type === 'S7' ? 'members' : 'source', 'sourcedefid' => (int) $sourcedefid,
                 'sourcetype' => $type, 'batchid' => (int) $batch->id];
         }
-        foreach (['previous', 'review', 'proposals', 'finish'] as $kind) {
+        // Le prévisionnel amont vient après les sources, qui l'emportent, et avant la reprise.
+        $kinds = \mod_ose\local\plan\plan_manager::in_force($campaign) ? ['plan'] : [];
+        foreach (array_merge($kinds, ['previous', 'review', 'proposals', 'finish']) as $kind) {
             $stages[] = ['kind' => $kind];
         }
         return $stages;
@@ -229,6 +236,10 @@ class generator {
             case 'source':
             case 'members':
                 return self::source_step($context, $stage, $position);
+            case 'plan':
+                return $context->each_agents($position, static function (array $agentids) use ($context): void {
+                    self::plan_step($context, $agentids);
+                });
             case 'previous':
                 return self::previous_step($context, $position);
             case 'review':
@@ -299,6 +310,64 @@ class generator {
     }
 
     /**
+     * Lignes du prévisionnel amont validé : une ligne prévue que retrouve une ligne d'une source
+     * n'en donne pas d'autre ; non retrouvée, elle est préremplie, réalisation à confirmer.
+     *
+     * @param run_context $context Contexte.
+     * @param int[] $agentids Agents.
+     */
+    private static function plan_step(run_context $context, array $agentids): void {
+        global $DB;
+
+        $planlines = \mod_ose\local\plan\plan_manager::retained((int) $context->campaign->id, $agentids);
+        if (!$planlines) {
+            return;
+        }
+        [$insql, $params] = $DB->get_in_or_equal($agentids, SQL_PARAMS_NAMED);
+        $prefilled = $DB->get_records_select(
+            'ose_prefill_line',
+            "campaignid = :campaignid AND runid = :runid AND origin = :origin AND agentid $insql",
+            $params + ['campaignid' => $context->campaign->id, 'runid' => $context->run->id, 'origin' => self::ORIGIN_SOURCE],
+            'id',
+            'id, agentid, rubric, data'
+        );
+        $rules = new \mod_ose\local\declaration\line_rules($context->settings);
+        $matcher = new \mod_ose\local\plan\plan_matcher($rules);
+        $fed = [];
+        foreach ($prefilled as $line) {
+            $fed[$line->agentid . '|' . $line->rubric] = true;
+        }
+        $toconfirm = $context->settings->text('realise_a_confirmer');
+        $flagmissing = \mod_ose\local\plan\plan_options::get($context->campaign)['flagmissing'];
+        foreach ($matcher->compare($planlines, $prefilled)['planned'] as $item) {
+            $planline = $item['line'];
+            $agent = $context->agent((int) $planline->agentid);
+            if ($item['matches'] || !$agent) {
+                continue;
+            }
+            $data = $item['data'];
+            foreach ($rules->realisation_fields((string) $planline->rubric) as $fieldid) {
+                $data[$fieldid] = $toconfirm;
+            }
+            $flags = [line_builder::FLAG_PLAN];
+            if ($flagmissing && isset($fed[$planline->agentid . '|' . $planline->rubric])) {
+                $flags[] = line_builder::FLAG_PLANMISSING;
+            }
+            $context->store(
+                $agent,
+                (string) $planline->rubric,
+                'PLAN:' . $planline->id,
+                'plan',
+                null,
+                self::ORIGIN_PLAN,
+                $data,
+                $flags,
+                []
+            );
+        }
+    }
+
+    /**
      * Un paquet de lignes de la déclaration validée de la campagne précédente.
      *
      * Coordinations absentes de l'offre de formation de l'année (clé : agent et module
@@ -331,7 +400,8 @@ class generator {
         foreach ($lines as $line) {
             $position = (int) $line->id;
             $agent = $context->agent_from_previous((int) $line->agentid);
-            if (!$agent || !$settings->rubric($line->rubric)) {
+            if (!$agent || !$settings->rubric($line->rubric) || $context->planned((int) $agent->id, (string) $line->ref)) {
+                // Une ligne reprise au prévisionnel amont y a déjà été gardée, modifiée ou écartée.
                 continue;
             }
             $old = (array) json_decode((string) $line->data, true);

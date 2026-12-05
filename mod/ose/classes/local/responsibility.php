@@ -59,13 +59,17 @@ class responsibility {
     public static function sources_to_deposit(int $campaignid, int $userid): array {
         global $DB;
 
+        // Les sources saisies par l'enseignant concernent chaque agent retenu de la campagne qui a un compte.
+        $self = \mod_ose\local\source\sourcedef_manager::self_agent($campaignid, $userid) ? 1 : 0;
         $sql = "SELECT s.*
                   FROM {ose_source_def} s
                  WHERE s.campaignid = :campaignid
                        AND (s.depositorid = :userid
-                            OR s.deptid IN (SELECT h.deptid FROM {ose_dept_head} h WHERE h.userid = :headid))
+                            OR s.deptid IN (SELECT h.deptid FROM {ose_dept_head} h WHERE h.userid = :headid)
+                            OR (s.selfdeposit = 1 AND 1 = :self))
               ORDER BY s.duedate, s.sortorder, s.id";
-        return $DB->get_records_sql($sql, ['campaignid' => $campaignid, 'userid' => $userid, 'headid' => $userid]);
+        return $DB->get_records_sql($sql, ['campaignid' => $campaignid, 'userid' => $userid, 'headid' => $userid,
+            'self' => $self]);
     }
 
     /**
@@ -81,6 +85,9 @@ class responsibility {
 
         if (!has_capability('mod/ose:deposit', $context, $userid)) {
             return false;
+        }
+        if (!empty($sourcedef->selfdeposit)) {
+            return \mod_ose\local\source\sourcedef_manager::self_agent((int) $sourcedef->campaignid, $userid) !== null;
         }
         if (!empty($sourcedef->depositorid) && (int) $sourcedef->depositorid === $userid) {
             return true;

@@ -141,7 +141,8 @@
             "values": [
                 "Master RAPC",
                 "IUT",
-                "Licence Pro"
+                "Licence Pro",
+                "Master extérieur"
             ],
             "realised": []
         },
@@ -355,7 +356,8 @@
             "id": "cneca_cursus_master",
             "label": "CNECA · cursus de niveau master",
             "values": [
-                "Master RAPC"
+                "Master RAPC",
+                "Master extérieur"
             ],
             "realised": []
         },

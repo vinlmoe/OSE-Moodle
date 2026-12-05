@@ -277,7 +277,7 @@ class controls {
 
         $sourcedefs = $DB->get_records('ose_source_def', ['campaignid' => $this->campaign->id], '', 'id');
         $ids = [];
-        foreach (batch_manager::current_for(array_keys($sourcedefs)) as $batch) {
+        foreach (batch_manager::current_batches(array_keys($sourcedefs)) as $batch) {
             if ($batch->state === batch_manager::STATE_ACCEPTED) {
                 $ids[] = (int) $batch->id;
             }

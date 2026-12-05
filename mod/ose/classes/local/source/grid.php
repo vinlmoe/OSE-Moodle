@@ -179,6 +179,8 @@ class grid {
      * @param int $blank Lignes vides ajoutées à la fin.
      * @param array $messages Numéro de ligne => remarques.
      * @param string[] $names Noms des agents de la campagne, proposés dans les cellules de nom.
+     * @param array $fixed Champ => valeur remplie d'office, non modifiable.
+     * @param array $allowed Champ => seules valeurs proposées.
      * @return array
      */
     public static function context(
@@ -188,7 +190,9 @@ class grid {
         int $count,
         int $blank,
         array $messages,
-        array $names
+        array $names,
+        array $fixed = [],
+        array $allowed = []
     ): array {
         $fields = $type->fields();
         $datalists = [];
@@ -199,7 +203,18 @@ class grid {
             $column = ['field' => $field, 'label' => $type->label($field), 'required' => $spec['required'],
                 'type' => $spec['type'], 'options' => null, 'list' => '', 'separator' => '', 'placeholder' => '',
                 'inputmode' => 'text'];
-            if ($spec['type'] === source_type::CHOICE && ($values = $type->list_values($spec['list'])) !== null) {
+            if (isset($fixed[$field])) {
+                // Champ rempli d'office (l'enseignant qui saisit pour lui-même) : ni liste ni saisie.
+                $column['fixed'] = (string) $fixed[$field];
+            } else if (isset($allowed[$field])) {
+                // Valeurs permises de la source : elles seules sont proposées.
+                if ($spec['type'] === source_type::CHOICE) {
+                    $column['options'] = array_values($allowed[$field]);
+                } else {
+                    $column['list'] = 'ose-grid-' . $field;
+                    $datalists[$column['list']] = array_values($allowed[$field]);
+                }
+            } else if ($spec['type'] === source_type::CHOICE && ($values = $type->list_values($spec['list'])) !== null) {
                 $column['options'] = $values;
             } else if ($spec['type'] === source_type::BOOL) {
                 $column['options'] = [self::bool_word('yes') => get_string('yes'), self::bool_word('no') => get_string('no')];
@@ -253,12 +268,12 @@ class grid {
             $number = $index + 1;
             $cells = [];
             foreach ($columns as $column) {
-                $value = (string) ($row['data'][$column['field']] ?? '');
+                $value = isset($column['fixed']) ? $column['fixed'] : (string) ($row['data'][$column['field']] ?? '');
                 $cell = ['name' => 'f_' . $column['field'] . '[' . $index . ']', 'value' => $value,
                     'label' => get_string('gridcelllabel', 'mod_ose', (object) ['field' => $column['label'], 'row' => $number]),
                     'list' => $column['list'], 'separator' => $column['separator'], 'placeholder' => $column['placeholder'],
                     'inputmode' => $column['inputmode'], 'inputtype' => 'text', 'isselect' => $column['options'] !== null,
-                    'options' => []];
+                    'readonly' => isset($column['fixed']), 'options' => []];
                 if ($column['type'] === source_type::DATE) {
                     $time = table_reader::parse_date($value);
                     if ($time !== null) {

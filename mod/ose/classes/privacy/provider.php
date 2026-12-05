@@ -49,7 +49,7 @@ class provider implements
      */
     public static function get_metadata(collection $collection): collection {
         $tables = [
-            'ose_campaign' => ['stateuser', 'forecastuser', 'usermodified', 'timemodified'],
+            'ose_campaign' => ['stateuser', 'forecastuser', 'planuser', 'usermodified', 'timemodified'],
             'ose_log' => ['userid', 'action', 'detail', 'timecreated'],
             'ose_reopening' => ['userid', 'deadline', 'reason', 'createdby'],
             'ose_dept_head' => ['userid', 'deptid'],
@@ -92,6 +92,8 @@ class provider implements
             'ose_mission' => ['usermodified', 'timemodified'],
             'ose_mission_agent' => ['agentid', 'eqtd', 'share', 'c2points', 'comment', 'usermodified'],
             'ose_referent' => ['studentid', 'studentname', 'teacherid', 'teachername', 'agentid', 'timesnapshot'],
+            'ose_plan' => ['agentid', 'state', 'timesubmitted', 'submittedby', 'decidedby'],
+            'ose_plan_line' => ['agentid', 'data', 'origdata', 'reason', 'decidedby', 'usermodified'],
             'ose_thesis_role' => ['studentid', 'studentname', 'title', 'defensedate', 'role', 'teacherid', 'teachername',
                 'agentid', 'timesnapshot'],
         ];
@@ -118,6 +120,11 @@ class provider implements
         return [
             "SELECT c.oseid, c.stateuser AS userid FROM {ose_campaign} c",
             "SELECT c.oseid, c.forecastuser AS userid FROM {ose_campaign} c",
+            "SELECT c.oseid, c.planuser AS userid FROM {ose_campaign} c",
+            "SELECT c.oseid, t.submittedby AS userid FROM {ose_plan} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.decidedby AS userid FROM {ose_plan} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.decidedby AS userid FROM {ose_plan_line} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.usermodified AS userid FROM {ose_plan_line} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, c.usermodified AS userid FROM {ose_campaign} c",
             "SELECT l.oseid, l.userid FROM {ose_log} l",
             "SELECT c.oseid, r.userid FROM {ose_reopening} r JOIN {ose_campaign} c ON c.id = r.campaignid",
@@ -619,6 +626,18 @@ class provider implements
             $activities['missions'][] = ['campaign' => $row->label, 'mission' => $row->mission, 'eqtd' => $row->eqtd,
                 'share' => $row->share, 'c2points' => $row->c2points, 'comment' => $row->comment];
         }
+        // Son prévisionnel amont, ligne à ligne, avec les décisions de la direction.
+        $sql = "SELECT t.*, c.label
+                  FROM {ose_plan_line} t
+                  JOIN {ose_agent} a ON a.id = t.agentid
+                  JOIN {ose_campaign} c ON c.id = t.campaignid
+                 WHERE c.oseid = :oseid AND a.userid = :userid
+              ORDER BY t.id";
+        foreach ($DB->get_records_sql($sql, $params) as $row) {
+            $activities['plan'][] = ['campaign' => $row->label, 'rubric' => $row->rubric, 'origin' => $row->origin,
+                'data' => json_decode((string) $row->data, true), 'deleted' => transform::yesno((bool) $row->deleted),
+                'state' => $row->state, 'reason' => $row->reason];
+        }
         $where = "WHERE c.oseid = :oseid AND (t.teacherid = :teacher OR t.studentid = :student) ORDER BY t.id";
         $params = ['oseid' => $oseid, 'teacher' => $userid, 'student' => $userid];
         $sql = "SELECT t.*, c.label FROM {ose_referent} t JOIN {ose_campaign} c ON c.id = t.campaignid $where";
@@ -830,7 +849,7 @@ class provider implements
         foreach (
             ['ose_prefill_line', 'ose_prefill_proposal', 'ose_line', 'ose_line_initial', 'ose_publication', 'ose_line_history',
                 'ose_declaration', 'ose_result', 'ose_recalc_item', 'ose_verif_line', 'ose_verif_decision', 'ose_verif_agent',
-                'ose_confirm_request', 'ose_arbitration', 'ose_individual', 'ose_cneca_fix'] as $table
+                'ose_confirm_request', 'ose_arbitration', 'ose_individual', 'ose_cneca_fix', 'ose_plan_line', 'ose_plan'] as $table
         ) {
             $DB->delete_records_select(
                 $table,
@@ -899,9 +918,17 @@ class provider implements
         [$sql, $params] = $who('createdby');
         $DB->set_field_select('ose_reopening', 'createdby', 0, "campaignid $campsql AND $sql", $campparams + $params);
         $DB->set_field_select('ose_log', 'userid', 0, "oseid = :oseid AND $usersql", ['oseid' => $oseid] + $userparams);
-        foreach (['stateuser', 'forecastuser', 'usermodified'] as $field) {
+        foreach (['stateuser', 'forecastuser', 'planuser', 'usermodified'] as $field) {
             [$sql, $params] = $who($field);
             $DB->set_field_select('ose_campaign', $field, 0, "oseid = :oseid AND $sql", ['oseid' => $oseid] + $params);
+        }
+        // Ce qu'il a décidé ou modifié dans le prévisionnel amont des autres : dissocié.
+        $userfields = ['ose_plan' => ['submittedby', 'decidedby'], 'ose_plan_line' => ['decidedby', 'usermodified']];
+        foreach ($userfields as $table => $fields) {
+            foreach ($fields as $field) {
+                [$sql, $params] = $who($field);
+                $DB->set_field_select($table, $field, 0, "campaignid $campsql AND $sql", $campparams + $params);
+            }
         }
     }
 }

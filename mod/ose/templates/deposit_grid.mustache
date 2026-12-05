@@ -41,7 +41,7 @@
             "cells": [{"name": "f_agent[0]", "value": "Bernard Luc", "label": "Agent, row 1", "list": "ose-grid-names",
                 "separator": ",", "placeholder": "", "inputmode": "text", "inputtype": "text", "isselect": false, "options": []},
                 {"name": "f_hours[0]", "value": "two", "label": "Hours, row 1", "list": "", "separator": "", "placeholder": "",
-                "inputmode": "decimal", "inputtype": "text", "isselect": false, "options": []}]}],
+                "inputmode": "decimal", "inputtype": "text", "isselect": false, "readonly": false, "options": []}]}],
         "datalists": [{"id": "ose-grid-names", "values": [{"value": "Bernard Luc"}]}],
         "colspan": 5
     }
@@ -71,7 +71,7 @@
                     {{/isselect}}
                     {{^isselect}}
                     <input type="{{inputtype}}" name="{{name}}" value="{{value}}" class="form-control form-control-sm" style="min-width: 7rem"
-                        aria-label="{{label}}" inputmode="{{inputmode}}" autocomplete="off"{{#list}} list="{{list}}" data-ose-combo="{{list}}"{{/list}}{{#separator}} data-ose-separator="{{separator}}"{{/separator}}{{#placeholder}} placeholder="{{placeholder}}"{{/placeholder}}>
+                        aria-label="{{label}}" inputmode="{{inputmode}}" autocomplete="off"{{#list}} list="{{list}}" data-ose-combo="{{list}}"{{/list}}{{#separator}} data-ose-separator="{{separator}}"{{/separator}}{{#placeholder}} placeholder="{{placeholder}}"{{/placeholder}}{{#readonly}} readonly{{/readonly}}>
                     {{/isselect}}
                 </td>
                 {{/cells}}
