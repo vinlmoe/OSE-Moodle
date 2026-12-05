@@ -134,7 +134,7 @@ class hp_controls {
      * @param string $text « 01-07 ».
      * @return string « 07-01 », vide si le texte est illisible.
      */
-    private static function month_day(string $text): string {
+    public static function month_day(string $text): string {
         return preg_match('/^(\d{1,2})\D(\d{1,2})$/', $text, $m) ? sprintf('%02d-%02d', $m[2], $m[1]) : '';
     }
 
@@ -146,7 +146,7 @@ class hp_controls {
      * @param string $end Fin « MM-JJ ».
      * @return bool
      */
-    private static function in_period(string $date, string $start, string $end): bool {
+    public static function in_period(string $date, string $start, string $end): bool {
         $day = substr($date, 5);
         if ($start === '' || $end === '' || $day === '') {
             return false;

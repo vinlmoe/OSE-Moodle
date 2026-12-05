@@ -1450,3 +1450,211 @@ $string['privacy:metadata:ose_reassign_ask:answer'] = 'Their answer.';
 $string['privacy:metadata:ose_reassign_ask:comment'] = 'Their comment.';
 $string['privacy:metadata:ose_reassign_ask:timeanswered'] = 'Date of the answer.';
 $string['privacy:path:reassignments'] = 'Reassignments';
+
+// Préremplissage et publication des initiales.
+$string['task:generateprefill'] = 'Pre-filling generation';
+$string['eventprefillgenerated'] = 'Pre-filling generated';
+$string['eventprefillproposaldecided'] = 'Arbitration proposal decided';
+$string['eventinitialpublished'] = 'Initial declarations published';
+$string['eventcomplementadded'] = 'Complement added to a declaration';
+$string['messageprovider:declarationnotice'] = 'Declaration: publication of your pre-filled declaration and lines added by the establishment';
+$string['prefill:previouscomment'] = 'Carried over from the previous year';
+$string['prefill:arbitrated'] = 'Validator\'s decision: {$a}';
+$string['prefill:p1:summary'] = 'Leave from {$a->start} to {$a->end} ({$a->days} days): courses planned over the period {$a->planned} eqTD; weekly allowance {$a->weekly} eqTD.';
+$string['prefill:p2:summary'] = 'Clinical overload, service {$a->service}: {$a->hours} h against an average of {$a->mean} h, a gap of {$a->excess} h (benchmark {$a->benchmark} eqTD).';
+$string['prefill:p3:summary'] = '{$a->count} “{$a->from}” session(s) in the summer period ({$a->hours} h) to change to “{$a->to}”.';
+$string['prefill:p4:summary'] = '{$a->count} uncounted flagged session(s) ({$a->signals}) to add to the courses.';
+$string['prefill:p5:summary'] = 'Activity of {$a->total} eqTD of courses, below the threshold of {$a->threshold}: exclude the agent from the campaign?';
+$string['prefillcontrol:unmatched'] = 'Unmatched names';
+$string['prefillcontrol:nodept'] = 'Agents without a department';
+$string['prefillcontrol:noemail'] = 'Agents without an email address or an account';
+$string['prefillcontrol:nostatus'] = 'Agents without a status';
+$string['prefillcontrol:lowactivity'] = 'Low-activity agents not decided';
+$string['prefillcontrol:proposals'] = 'Other pending arbitration proposals';
+$string['prefillcontrol:multiple'] = 'Sessions with several teachers';
+$string['prefillcontrol:overlap'] = 'Overlapping sessions';
+$string['prefillcontrol:outofperiod'] = 'Lines outside the period';
+$string['prefillcontrol:nomeeting'] = 'Working group members without an assigned meeting';
+$string['prefillcontrol:nopublication'] = 'Lecturers without a publication';
+$string['error:prefillstate'] = 'The pre-filling is generated when the campaign is in control or declaration.';
+$string['error:prefillbusy'] = 'The pre-filling generation is already running.';
+$string['error:publishstate'] = 'Publication happens when the campaign is in control or declaration.';
+$string['error:publishnorun'] = 'The pre-filling has not been generated yet, or a generation is running.';
+$string['error:publishnoagent'] = 'No agent to publish in this scope: all are already published or excluded.';
+$string['error:publishblocked'] = 'Blocking control not cleared: {$a}.';
+$string['error:publishrecipients'] = '{$a} agent(s) cannot receive the email (no email address or no account).';
+$string['error:publishrefused'] = 'Publication refused: {$a}';
+$string['mailtype_published'] = 'Pre-filled declaration published (agent)';
+$string['mailtype_publishedcopy'] = 'Pre-filled declaration published (copy to heads)';
+$string['mailtype_complement'] = 'Lines added by the establishment';
+$string['mailplaceholder_agent'] = 'agent whose declaration is published';
+$string['mailplaceholder_count'] = 'number of lines published or added';
+$string['mail:published:subject'] = '{campaign}: your pre-filled declaration is to be checked before {duedate}';
+$string['mail:published:body'] = 'Hello {firstname},
+
+Your service declaration for {campaign} has been pre-filled ({count} lines) from the establishment\'s sources. Please check and complete it before {duedate}:
+{url}
+
+Please note:
+- the summary cannot be edited: it is recalculated from your lines;
+- only the sections are to be checked and completed;
+- training, expertise and publications do not give entitlement to OSE;
+- submitting on time is a condition for the payment of overtime hours.
+
+Best regards';
+$string['mail:publishedcopy:subject'] = '{campaign}: pre-filled declaration of {agent} published';
+$string['mail:publishedcopy:body'] = 'Hello {firstname},
+
+For your information, the pre-filled declaration of {agent} ({count} lines) has just been published for {campaign}. It is to be checked and completed before {duedate}.
+{url}
+
+Best regards';
+$string['mail:complement:subject'] = '{campaign}: {count} line(s) added to your declaration';
+$string['mail:complement:body'] = 'Hello {firstname},
+
+The establishment has added {count} line(s) to your declaration for {campaign}, following a source complement. Your own changes are kept. Please check these lines before {duedate}:
+{url}
+
+Best regards';
+
+// Écrans du préremplissage.
+$string['prefill'] = 'Pre-filling';
+$string['prefillof'] = 'Pre-filling control {$a}';
+$string['prefill_help'] = 'Generate the pre-filling from the accepted batches, clear the blocking controls, decide on the proposals, then publish the declarations: first to one agent as a trial, then to a department or to everyone.';
+$string['prefillgeneration'] = 'Generation';
+$string['prefillnorun'] = 'The pre-filling has not been generated yet.';
+$string['prefillrun_queued'] = 'Queued';
+$string['prefillrun_running'] = 'Running';
+$string['prefillrun_done'] = 'Done';
+$string['prefillrun_failed'] = 'Failed';
+$string['prefillrundetail_queued'] = 'The generation will start at the next task run.';
+$string['prefillrundetail_running'] = 'Step {$a->stage} of {$a->stages}.';
+$string['prefillrundetail_done'] = 'On {$a->date}: {$a->lines} line(s).';
+$string['prefillrundetail_failed'] = 'Step {$a->stage} of {$a->stages}: {$a->message}. When resumed, the generation will continue where it stopped.';
+$string['prefillgenerate'] = 'Generate the pre-filling';
+$string['prefillresume'] = 'Resume the generation';
+$string['prefillqueued'] = 'Generation started: it continues in the background.';
+$string['prefillcontrols'] = 'Checks before publication';
+$string['prefillcontrol'] = 'Check';
+$string['prefillcases'] = 'Cases';
+$string['prefillstatus_blocking'] = 'Blocking';
+$string['prefillstatus_warning'] = 'To review';
+$string['prefillstatus_none'] = 'Not applicable';
+$string['prefillpublication'] = 'Publication';
+$string['prefillpublishedcount'] = '{$a->published} agent(s) published out of {$a->agents}.';
+$string['prefillblocked'] = 'Publication waits for these blocking checks to be cleared:';
+$string['prefillpublish'] = 'Publish';
+$string['prefillproposals'] = 'Arbitration proposals';
+$string['prefillproposalsof'] = 'Arbitration proposals {$a}';
+$string['prefillproposals_help'] = 'No special rule is applied without you: tick the proposals, then accept or dismiss them. Each decision requires a reason; an accepted proposal creates or changes the lines with the mention “validator\'s decision”.';
+$string['prefillproposalsall'] = 'All proposals';
+$string['prefillkind'] = 'Rule';
+$string['prefillkind_p1'] = 'P1 · Leave';
+$string['prefillkind_p2'] = 'P2 · Clinical overload';
+$string['prefillkind_p3'] = 'P3 · Summer sessions';
+$string['prefillkind_p4'] = 'P4 · Flagged sessions';
+$string['prefillkind_p5'] = 'P5 · Low activity';
+$string['prefillproposal'] = 'Proposal';
+$string['prefilllines'] = 'Lines';
+$string['prefilldecision'] = 'Decision';
+$string['prefillproposalstate_pending'] = 'Pending';
+$string['prefillproposalstate_accepted'] = 'Accepted';
+$string['prefillproposalstate_dismissed'] = 'Dismissed';
+$string['prefillselect'] = 'Select the proposal of {$a}';
+$string['prefillalreadypublished'] = 'Declaration already published';
+$string['prefillaccept'] = 'Accept the selection';
+$string['prefilldismiss'] = 'Dismiss the selection';
+$string['prefillnoproposal'] = 'No proposal.';
+$string['prefillnoselection'] = 'Tick at least one pending proposal.';
+$string['prefillconfirm_accept'] = 'Accept the proposals';
+$string['prefillconfirm_dismiss'] = 'Dismiss the proposals';
+$string['prefillconfirmcount'] = '{$a->proposals} proposal(s), {$a->agents} agent(s), {$a->lines} line(s) concerned.';
+$string['prefillvalue_p1'] = 'Leave eqTD retained';
+$string['prefillvalue_p2'] = 'Recognised overload hours';
+$string['prefillvalue_help'] = 'Leave empty to retain the proposed value.';
+$string['error:prefillvalue'] = 'The value entered is not a number.';
+$string['prefilldecided_accept'] = '{$a} proposal(s) accepted.';
+$string['prefilldecided_dismiss'] = '{$a} proposal(s) dismissed.';
+$string['prefillsummary'] = 'Summary by agent';
+$string['prefilltotal'] = 'Total eqTD';
+$string['prefillprevious'] = 'Validated last year';
+$string['prefilldiff'] = 'Difference';
+$string['prefillcell'] = '{$a->count} line(s) · {$a->eqtd}';
+$string['prefillback'] = 'Back to the pre-filling control';
+$string['prefillnocase'] = 'No case.';
+$string['prefillcontrol:unmatched_help'] = 'Names read in the accepted batches and matched to no agent: their lines are not pre-filled. Match or dismiss them in name matching, then run the generation again.';
+$string['prefillcontrol:nodept_help'] = 'Included agents without a department: their heads would not receive the copy of the email.';
+$string['prefillcontrol:noemail_help'] = 'Included agents without an account, with a suspended account, or without an address: they would not receive the publication email.';
+$string['prefillcontrol:nostatus_help'] = 'Agents whose status is empty or not in the status list: their service obligation cannot be calculated.';
+$string['prefillcontrol:lowactivity_help'] = 'Agents whose pre-filled courses remain below the low-activity threshold, without a validator decision.';
+$string['prefillcontrol:proposals_help'] = 'P1 to P4 proposals waiting for a decision.';
+$string['prefillcontrol:multiple_help'] = 'Sessions assigned to several teachers: each finds it “to be confirmed”.';
+$string['prefillcontrol:overlap_help'] = 'Sessions of the same agent in the same slot.';
+$string['prefillcontrol:outofperiod_help'] = 'Lines dated outside the campaign period.';
+$string['prefillcontrol:nomeeting_help'] = 'Members of a working group for whom no meeting of that group is assigned.';
+$string['prefillcontrol:nopublication_help'] = 'Agents whose status calls for a publication check and who have none.';
+$string['prefillcolumn_name'] = 'Name read';
+$string['prefillcolumn_source'] = 'Source';
+$string['prefillcolumn_lines'] = 'Lines';
+$string['prefillcolumn_agent'] = 'Agent';
+$string['prefillcolumn_status'] = 'Status';
+$string['prefillcolumn_email'] = 'Email';
+$string['prefillcolumn_kind'] = 'Rule';
+$string['prefillcolumn_summary'] = 'Proposal';
+$string['prefillcolumn_ref'] = 'Identifier';
+$string['prefillcolumn_rubric'] = 'Section';
+$string['prefillcolumn_line'] = 'Line';
+$string['prefillpublishof'] = 'Publication of the initial declarations {$a}';
+$string['prefillpublish_help'] = 'Publication freezes each agent\'s initial declaration, creates their working declaration and sends them the email, with a copy to the heads of their department. An agent is never published twice. Start with one agent, for example a test account.';
+$string['prefillscope_agent'] = 'One agent';
+$string['prefillscope_dept'] = 'One department';
+$string['prefillscope_all'] = 'All the agents still to publish ({$a})';
+$string['prefillscopeis_agent'] = 'Scope: the agent {$a}.';
+$string['prefillscopeis_dept'] = 'Scope: the department {$a}.';
+$string['prefillscopeis_all'] = 'Scope: all the agents still to publish.';
+$string['prefillpublishcount'] = '{$a->agents} agent(s), {$a->lines} line(s).';
+$string['prefillpublishrefused'] = 'Publication is not possible:';
+$string['prefillmailpreview'] = 'Email as it will be sent (example: {$a})';
+$string['prefillpublishconfirm'] = 'Publish the declaration of {$a} agent(s) and send the emails? The published initial declaration can no longer be changed.';
+$string['prefillpublished'] = '{$a->published} declaration(s) published; {$a->skipped} already being published.';
+$string['prefillagentof'] = 'Pre-filling of {$a}';
+$string['prefillagentpublished'] = 'Declaration published on {$a->date} ({$a->lines} lines); {$a->added} line(s) added by the establishment since.';
+$string['prefillagentexcluded'] = 'Agent excluded from the campaign: {$a}';
+$string['prefillagentnoline'] = 'No pre-filled line for this agent.';
+$string['prefillref'] = 'Identifier';
+$string['prefilleqtd'] = 'eqTD';
+$string['prefillflags'] = 'Flags';
+$string['prefillflag_multiple'] = 'Several teachers';
+$string['prefillflag_outofperiod'] = 'Outside the period';
+$string['prefillflag_overlap'] = 'Overlap';
+$string['prefillflag_nomeeting'] = 'No meeting';
+$string['prefillflag_previous'] = 'Carried over';
+$string['prefillflag_arbitrated'] = 'Validator\'s decision';
+$string['mydeclarationpublished'] = 'Your pre-filled declaration was published on {$a->date} ({$a->lines} lines).';
+$string['mydeclarationadded'] = '{$a} line(s) have since been added by the establishment.';
+$string['privacy:path:declaration'] = 'Declaration';
+$string['privacy:metadata:ose_prefill_run'] = 'Pre-filling generations.';
+$string['privacy:metadata:ose_prefill_run:userid'] = 'Person who started the generation.';
+$string['privacy:metadata:ose_prefill_run:timecreated'] = 'Start date.';
+$string['privacy:metadata:ose_prefill_line'] = 'Pre-filled lines before publication.';
+$string['privacy:metadata:ose_prefill_line:agentid'] = 'Agent concerned.';
+$string['privacy:metadata:ose_prefill_line:data'] = 'Values of the line.';
+$string['privacy:metadata:ose_prefill_line:eqtd'] = 'Calculated eqTD.';
+$string['privacy:metadata:ose_prefill_proposal'] = 'Validator arbitration proposals.';
+$string['privacy:metadata:ose_prefill_proposal:agentid'] = 'Agent concerned.';
+$string['privacy:metadata:ose_prefill_proposal:data'] = 'Benchmarks of the proposal.';
+$string['privacy:metadata:ose_prefill_proposal:reason'] = 'Reason for the decision.';
+$string['privacy:metadata:ose_prefill_proposal:decidedby'] = 'Validator who decided.';
+$string['privacy:metadata:ose_publication'] = 'Publications of the pre-filled declarations.';
+$string['privacy:metadata:ose_publication:agentid'] = 'Agent published.';
+$string['privacy:metadata:ose_publication:userid'] = 'Person who published.';
+$string['privacy:metadata:ose_publication:timepublished'] = 'Publication date.';
+$string['privacy:metadata:ose_line_initial'] = 'Published initial snapshot of the declaration.';
+$string['privacy:metadata:ose_line_initial:agentid'] = 'Agent concerned.';
+$string['privacy:metadata:ose_line_initial:data'] = 'Initial values of the line.';
+$string['privacy:metadata:ose_line_initial:eqtd'] = 'Initial eqTD.';
+$string['privacy:metadata:ose_line'] = 'Working declaration of the agent.';
+$string['privacy:metadata:ose_line:agentid'] = 'Agent concerned.';
+$string['privacy:metadata:ose_line:data'] = 'Declared values.';
+$string['privacy:metadata:ose_line:eqtd'] = 'Calculated eqTD.';
+$string['privacy:metadata:ose_line:usermodified'] = 'Last person who changed the line.';

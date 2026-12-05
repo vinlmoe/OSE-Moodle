@@ -89,6 +89,12 @@ class behat_mod_ose_generator extends behat_generator_base {
                 'required' => ['ose', 'campaign', 'source', 'user', 'rows'],
                 'switchids' => ['ose' => 'oseid', 'user' => 'userid'],
             ],
+            'accepted source lines' => [
+                'singular' => 'accepted source line',
+                'datagenerator' => 'accepted_line',
+                'required' => ['ose', 'campaign', 'source', 'agent', 'data'],
+                'switchids' => ['ose' => 'oseid'],
+            ],
         ];
     }
 
@@ -269,5 +275,38 @@ class behat_mod_ose_generator extends behat_generator_base {
         \core\session\manager::set_user(\core_user::get_user($data['userid']));
         $this->get_data_generator()->create_batch($sourcedef, $rows, ['userid' => $data['userid'],
             'state' => $data['state'] ?? '']);
+    }
+
+    /**
+     * Ajoute une ligne, telle que l'analyse l'aurait écrite, au lot accepté d'une source attendue
+     * (créé à la première ligne). « agent » est le nom de l'agent, « data » les champs en JSON ;
+     * « rawname » et « status » sont facultatifs.
+     *
+     * @param array $data Ligne du tableau.
+     */
+    protected function process_accepted_line(array $data): void {
+        global $DB;
+
+        $campaignid = $this->campaign_id($data['oseid'], $data['campaign']);
+        $sourcedef = $DB->get_record('ose_source_def', ['campaignid' => $campaignid, 'title' => $data['source']], '*', MUST_EXIST);
+        $fields = json_decode($data['data'], true);
+        if (!is_array($fields)) {
+            throw new Exception('The "data" column must hold a JSON object.');
+        }
+        $agentid = $data['agent'] === '' ? null : (int) $DB->get_field(
+            'ose_agent',
+            'id',
+            ['campaignid' => $campaignid, 'lastname' => $data['agent']],
+            MUST_EXIST
+        );
+        $this->set_user_if_needed();
+        $generator = $this->get_data_generator();
+        $batch = $DB->get_record('ose_source_batch', ['sourcedefid' => $sourcedef->id,
+            'state' => \mod_ose\local\source\batch_manager::STATE_ACCEPTED]);
+        if (!$batch) {
+            $batch = $generator->create_accepted_batch($sourcedef, []);
+        }
+        $generator->create_source_line($batch, ['agentid' => $agentid, 'data' => $fields,
+            'rawname' => $data['rawname'] ?? '', 'status' => $data['status'] ?? 'ok']);
     }
 }

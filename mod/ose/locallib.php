@@ -182,6 +182,7 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
         'deposits.php' => ['deposit.php', 'deposit_grid.php'],
         'sources.php' => ['batch.php', 'batch_decide.php', 'source_definitions.php', 'sourcedef_edit.php', 'names.php',
             'name_resolve.php', 'reassign.php', 'reassign_proposal.php'],
+        'prefill.php' => ['prefill_cases.php', 'prefill_proposals.php', 'prefill_publish.php', 'prefill_agent.php'],
     ];
     $current = $PAGE->has_set_url() ? basename((string) $PAGE->url->get_path()) : '';
     if (!$destinations['navsources'][1]) {

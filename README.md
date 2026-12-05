@@ -29,8 +29,11 @@ publications, point d'extension pour l'annuaire. La version 0.4.1 refait la gril
 réattribution des lignes attribuées à tort. La version 0.4.2 ajoute les listes filtrées au
 clavier dans la grille et fait de la réattribution une proposition : l'enseignant propose, le
 collègue concerné confirme, le gestionnaire arbitre en cas de désaccord ; un cours peut revenir
-à plusieurs enseignants. Le préremplissage, la déclaration, le moteur de
-calcul complet, la vérification et les sorties viennent avec les prompts 5 à 10.
+à plusieurs enseignants. La version 0.5.0 ajoute le préremplissage : génération reprenable à
+partir des lots acceptés, identifiants de ligne stables, propositions d'arbitrage P1 à P5,
+contrôles avant publication, publication d'un instantané initial immuable avec notification,
+complément après publication. La déclaration, le moteur de calcul complet, la vérification et
+les sorties viennent avec les prompts 6 à 10.
 
 ## Le circuit
 

@@ -16,8 +16,10 @@
 
 namespace mod_ose\local\notification;
 
+use mod_ose\local\agent_manager;
 use mod_ose\local\campaign_manager;
 use mod_ose\local\journal;
+use mod_ose\local\prefill\publisher;
 use mod_ose\local\source\batch_manager;
 use mod_ose\local\source\sourcedef_manager;
 
@@ -41,12 +43,23 @@ class mailer {
     const TYPE_REJECTED = 'rejected';
     /** Dépôt accepté. */
     const TYPE_ACCEPTED = 'accepted';
+    /** Déclaration préremplie publiée : à l'agent. */
+    const TYPE_PUBLISHED = 'published';
+    /** Déclaration préremplie publiée : copie aux responsables du département de l'agent. */
+    const TYPE_PUBLISHEDCOPY = 'publishedcopy';
+    /** Lignes ajoutées par l'établissement à une déclaration publiée. */
+    const TYPE_COMPLEMENT = 'complement';
+
+    /** Courriels de la déclaration, envoyés au nom de la déclaration et non du dépôt des sources. */
+    const DECLARATION_TYPES = [self::TYPE_PUBLISHED, self::TYPE_PUBLISHEDCOPY, self::TYPE_COMPLEMENT];
 
     /** Textes personnalisables. */
-    const TEMPLATES = [self::TYPE_OPENING, self::TYPE_REMINDER, self::TYPE_REJECTED, self::TYPE_ACCEPTED];
+    const TEMPLATES = [self::TYPE_OPENING, self::TYPE_REMINDER, self::TYPE_REJECTED, self::TYPE_ACCEPTED,
+        self::TYPE_PUBLISHED, self::TYPE_PUBLISHEDCOPY, self::TYPE_COMPLEMENT];
 
     /** Variables remplacées dans les textes. */
-    const PLACEHOLDERS = ['firstname', 'lastname', 'campaign', 'source', 'sources', 'duedate', 'reason', 'url'];
+    const PLACEHOLDERS = ['firstname', 'lastname', 'campaign', 'source', 'sources', 'duedate', 'reason', 'url', 'agent',
+        'count'];
 
     /** En attente d'expédition. */
     const STATUS_PENDING = 'pending';
@@ -280,7 +293,7 @@ class mailer {
 
         $message = new \core\message\message();
         $message->component = 'mod_ose';
-        $message->name = 'depositnotice';
+        $message->name = in_array($notification->type, self::DECLARATION_TYPES, true) ? 'declarationnotice' : 'depositnotice';
         $message->userfrom = \core_user::get_noreply_user();
         $message->userto = $user;
         $message->subject = $subject;
@@ -313,7 +326,10 @@ class mailer {
         $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
         $url = new \moodle_url('/mod/ose/deposits.php', $params);
         $values = ['firstname' => $user->firstname, 'lastname' => $user->lastname, 'campaign' => $campaign->label,
-            'source' => '', 'sources' => '', 'duedate' => '', 'reason' => ''];
+            'source' => '', 'sources' => '', 'duedate' => '', 'reason' => '', 'agent' => '', 'count' => ''];
+        if (in_array($notification->type, self::DECLARATION_TYPES, true)) {
+            return self::render_declaration($notification, $campaign, $user, $cm, $values);
+        }
         $line = static function (\stdClass $sourcedef) use ($user): string {
             if (!$sourcedef->duedate) {
                 return $sourcedef->title;
@@ -341,6 +357,51 @@ class mailer {
         }
         $values['url'] = $url->out(false);
 
+        $template = self::template((int) $notification->oseid, $notification->type, $user->lang);
+        $replace = [];
+        foreach ($values as $name => $value) {
+            $replace['{' . $name . '}'] = $value;
+        }
+        return [strtr($template->subject, $replace), strtr($template->body, $replace), $url];
+    }
+
+    /**
+     * Sujet et texte d'un courriel de la déclaration.
+     *
+     * @param \stdClass $notification Envoi.
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass $user Destinataire.
+     * @param \stdClass $cm Module de cours.
+     * @param array $values Variables communes.
+     * @return array [sujet, texte, adresse].
+     */
+    private static function render_declaration(
+        \stdClass $notification,
+        \stdClass $campaign,
+        \stdClass $user,
+        \stdClass $cm,
+        array $values
+    ): array {
+        global $DB;
+
+        $url = new \moodle_url('/mod/ose/view.php', ['id' => $cm->id]);
+        $values['duedate'] = $campaign->declarationsdue
+            ? userdate($campaign->declarationsdue, get_string('strftimedate', 'langconfig'), $user->timezone) : '';
+        if ($notification->type === self::TYPE_COMPLEMENT) {
+            $agent = agent_manager::get_for_user((int) $campaign->id, (int) $user->id);
+            $values['count'] = $agent ? (string) $DB->count_records('ose_line', ['campaignid' => $campaign->id,
+                'agentid' => $agent->id, 'runid' => $notification->refkey, 'origin' => publisher::ORIGIN_ESTABLISHMENT]) : '';
+        } else {
+            $agent = $DB->get_record('ose_agent', ['id' => $notification->refkey]);
+            // Avant la publication (aperçu du courriel), les lignes sont encore celles du préremplissage.
+            $count = $agent ? $DB->count_records('ose_line_initial', ['campaignid' => $campaign->id, 'agentid' => $agent->id]) : 0;
+            if ($agent && !$count) {
+                $count = $DB->count_records('ose_prefill_line', ['campaignid' => $campaign->id, 'agentid' => $agent->id]);
+            }
+            $values['count'] = $agent ? (string) $count : '';
+        }
+        $values['agent'] = $agent ? trim($agent->firstname . ' ' . $agent->lastname) : '';
+        $values['url'] = $url->out(false);
         $template = self::template((int) $notification->oseid, $notification->type, $user->lang);
         $replace = [];
         foreach ($values as $name => $value) {

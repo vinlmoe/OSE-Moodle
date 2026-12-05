@@ -6,6 +6,49 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+## mod_ose 0.5.0 — 2026-12-05
+
+Version 2026120500, alpha. La mise à niveau depuis 0.4.2 crée les tables `ose_prefill_run`,
+`ose_line_key`, `ose_prefill_line`, `ose_prefill_proposal`, `ose_publication`,
+`ose_line_initial` et `ose_line` ; aucune donnée existante n'est modifiée.
+
+### Ajouté
+
+- Préremplissage des déclarations (`prefill.php`, `\mod_ose\local\prefill\generator`) : tâche
+  ad hoc `generate_prefill`, à partir des seuls lots acceptés, par paquets, reprise sans doublon
+  après une panne, avancement affiché. Rubriques enseignement, FC / CHELS, réunions (calendrier
+  des instances × composition, S8, S12), encadrement, coordination, visites, missions,
+  publications, formations et expertises reprises de la campagne précédente.
+- Identifiants de ligne lisibles et stables (`COURS_00001`, `REU_00001`, `ENC_00001`,
+  `MOD_00001`, `VIS_00001`, `MIS_00001`…), conservés d'une génération à l'autre et jamais
+  réutilisés.
+- Propositions d'arbitrage P1 à P5 (congé, surcharge RH, TC d'été, séances signalées, faible
+  activité) : jamais appliquées d'office ; acceptées ou écartées une à une ou en lot, après une
+  page de confirmation et avec un motif (`prefill_proposals.php`). Mention « arbitrage du
+  validateur » sur les lignes concernées.
+- Contrôles avant publication (`prefill_cases.php`) avec badges, bloquants en tête, liste des
+  cas ; contrôles bloquants réglés par la variable `controles_bloquants` (par défaut noms non
+  rapprochés, agents sans département, agents sans courriel). Synthèse par agent et écart avec la
+  campagne précédente ; détail d'un agent (`prefill_agent.php`).
+- Publication pour un agent, un département ou tous (`prefill_publish.php`) : instantané initial
+  immuable `ose_line_initial`, copie de travail `ose_line`, notification à l'agent (fournisseur
+  `declarationnotice`) et copie aux responsables de son département ; un agent n'est jamais
+  publié ni notifié deux fois, même par deux publications simultanées ; envoi refusé tant
+  qu'un destinataire pose problème. Aperçu du courriel sur la page de confirmation.
+- Complément après publication : une source acceptée plus tard relance la génération ; les
+  lignes nouvelles sont ajoutées « par l'établissement » sans écraser le travail de l'agent, qui
+  en est prévenu.
+- Page d'arrivée de l'agent : date de publication, nombre de lignes et lignes ajoutées depuis.
+- Événements `prefill_generated`, `prefill_proposal_decided`, `initial_published`,
+  `complement_added`.
+- Paramétrage livré : liste `contextes_fc` ; variables `contexte_defaut`, `contexte_surcharge`,
+  `realise_defaut`, `realise_a_confirmer`, `tc_ete_type`, `controles_bloquants`.
+- Sauvegarde et restauration des sept nouvelles tables (données utilisateur) ; confidentialité :
+  export des lignes de déclaration d'un agent, effacement de ses lignes, propositions,
+  publications et instantanés.
+- Générateur de tests : `create_accepted_batch`, paramétrage `preset:<nom>` et lignes de sources
+  acceptées pour Behat ; page Behat « Pre-filling ».
+
 ## mod_ose 0.4.2 — 2026-12-05
 
 Version 2026120405, alpha. La mise à niveau depuis 0.4.1 crée les tables

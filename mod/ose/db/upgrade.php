@@ -127,5 +127,17 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026120405, 'ose');
     }
 
+    if ($oldversion < 2026120500) {
+        // Préremplissage : générations, registre des identifiants, propositions, publications et initiales.
+        $tables = ['ose_prefill_run', 'ose_line_key', 'ose_prefill_line', 'ose_prefill_proposal', 'ose_publication',
+            'ose_line_initial', 'ose_line'];
+        foreach ($tables as $name) {
+            if (!$dbman->table_exists($name)) {
+                $dbman->install_one_table_from_xmldb_file($CFG->dirroot . '/mod/ose/db/install.xml', $name);
+            }
+        }
+        upgrade_mod_savepoint(true, 2026120500, 'ose');
+    }
+
     return true;
 }

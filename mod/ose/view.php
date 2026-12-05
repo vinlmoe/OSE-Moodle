@@ -120,6 +120,20 @@ if (has_capability('mod/ose:declare', $context)) {
         }
         echo $OUTPUT->heading(get_string('mysituation', 'mod_ose'), 3);
         echo html_writer::alist($lines);
+
+        // Sa déclaration préremplie, dès qu'elle est publiée.
+        $publication = $DB->get_record('ose_publication', ['campaignid' => $campaign->id, 'agentid' => $sheet->id]);
+        if ($publication) {
+            $added = $DB->count_records('ose_line', ['campaignid' => $campaign->id, 'agentid' => $sheet->id,
+                'origin' => \mod_ose\local\prefill\publisher::ORIGIN_ESTABLISHMENT]);
+            $text = get_string('mydeclarationpublished', 'mod_ose', (object) ['date' => ose_format_date(
+                (int) $publication->timepublished
+            ), 'lines' => (int) $publication->linecount]);
+            if ($added) {
+                $text .= ' ' . get_string('mydeclarationadded', 'mod_ose', $added);
+            }
+            echo $OUTPUT->notification($text, 'info', false);
+        }
     }
 
     // Cours mal attribués : l'enseignant propose, ses collègues confirment.

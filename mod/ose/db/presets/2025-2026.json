@@ -248,6 +248,16 @@
                 "TC"
             ],
             "realised": []
+        },
+        {
+            "id": "contextes_fc",
+            "label": "Contextes de la formation continue",
+            "values": [
+                "FC ENSV",
+                "FC",
+                "CHELS"
+            ],
+            "realised": []
         }
     ],
     "variables": [
@@ -453,6 +463,48 @@
             "value": "EC",
             "unit": "",
             "description": "Connecteur des publications"
+        },
+        {
+            "id": "contexte_defaut",
+            "label": "Contexte d'un cours préremplis sans contexte",
+            "value": "Heures de l'établissement ou d'une formation co-accréditée",
+            "unit": "",
+            "description": "Préremplissage"
+        },
+        {
+            "id": "contexte_surcharge",
+            "label": "Contexte des heures de surcharge RH",
+            "value": "Heures Réalisées en surcharge RH",
+            "unit": "",
+            "description": "P2"
+        },
+        {
+            "id": "realise_defaut",
+            "label": "Réalisé d'une ligne préremplie",
+            "value": "Oui",
+            "unit": "",
+            "description": "Préremplissage"
+        },
+        {
+            "id": "realise_a_confirmer",
+            "label": "Réalisé d'une ligne à confirmer par l'agent",
+            "value": "A confirmer",
+            "unit": "",
+            "description": "Préremplissage"
+        },
+        {
+            "id": "tc_ete_type",
+            "label": "Type d'heure proposé pour les TC d'été",
+            "value": "TC été",
+            "unit": "",
+            "description": "P3"
+        },
+        {
+            "id": "controles_bloquants",
+            "label": "Contrôles bloquant la publication",
+            "value": "unmatched,nodept,noemail",
+            "unit": "",
+            "description": "Préremplissage"
         }
     ],
     "tables": [

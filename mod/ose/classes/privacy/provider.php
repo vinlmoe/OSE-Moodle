@@ -68,6 +68,12 @@ class provider implements
             'ose_line_reassign' => ['fromagentid', 'toagentid', 'rawname', 'summary', 'reason', 'usermodified'],
             'ose_reassign_proposal' => ['proposerid', 'arbiterid', 'arbitercomment', 'reason'],
             'ose_reassign_ask' => ['userid', 'answer', 'comment', 'timeanswered'],
+            'ose_prefill_run' => ['userid', 'timecreated'],
+            'ose_prefill_line' => ['agentid', 'data', 'eqtd'],
+            'ose_prefill_proposal' => ['agentid', 'data', 'reason', 'decidedby'],
+            'ose_publication' => ['agentid', 'userid', 'timepublished'],
+            'ose_line_initial' => ['agentid', 'data', 'eqtd'],
+            'ose_line' => ['agentid', 'data', 'eqtd', 'usermodified'],
         ];
         foreach ($tables as $table => $fields) {
             $privacyfields = [];
@@ -117,6 +123,10 @@ class provider implements
             "SELECT c.oseid, p.arbiterid AS userid FROM {ose_reassign_proposal} p JOIN {ose_campaign} c ON c.id = p.campaignid",
             "SELECT c.oseid, a.userid FROM {ose_reassign_ask} a JOIN {ose_reassign_proposal} p ON p.id = a.proposalid
                JOIN {ose_campaign} c ON c.id = p.campaignid",
+            "SELECT c.oseid, r.userid FROM {ose_prefill_run} r JOIN {ose_campaign} c ON c.id = r.campaignid",
+            "SELECT c.oseid, p.decidedby AS userid FROM {ose_prefill_proposal} p JOIN {ose_campaign} c ON c.id = p.campaignid",
+            "SELECT c.oseid, p.userid FROM {ose_publication} p JOIN {ose_campaign} c ON c.id = p.campaignid",
+            "SELECT c.oseid, l.usermodified AS userid FROM {ose_line} l JOIN {ose_campaign} c ON c.id = l.campaignid",
         ];
     }
 
@@ -335,6 +345,30 @@ class provider implements
                 $writer->export_data([get_string('privacy:path:reassignments', 'mod_ose')], (object) ['proposals' => $proposals]);
             }
 
+            // Sa déclaration : l'initiale publiée et la copie de travail.
+            $sql = "SELECT l.id, c.label, l.rubric, l.ref, l.origin, l.data, l.eqtd, i.data AS initialdata
+                      FROM {ose_line} l
+                      JOIN {ose_agent} a ON a.id = l.agentid
+                      JOIN {ose_campaign} c ON c.id = l.campaignid
+                 LEFT JOIN {ose_line_initial} i ON i.id = l.initialid
+                     WHERE c.oseid = :oseid AND a.userid = :userid
+                  ORDER BY c.id, l.rubric, l.ref";
+            $lines = [];
+            foreach ($DB->get_records_sql($sql, ['oseid' => $oseid, 'userid' => $user->id]) as $row) {
+                $lines[] = [
+                    'campaign' => $row->label,
+                    'rubric' => $row->rubric,
+                    'ref' => $row->ref,
+                    'origin' => $row->origin,
+                    'values' => json_decode((string) $row->data, true),
+                    'initial' => $row->initialdata !== null ? json_decode((string) $row->initialdata, true) : null,
+                    'eqtd' => $row->eqtd,
+                ];
+            }
+            if ($lines) {
+                $writer->export_data([get_string('privacy:path:declaration', 'mod_ose')], (object) ['lines' => $lines]);
+            }
+
             $entries = [];
             foreach ($DB->get_records('ose_log', ['oseid' => $oseid, 'userid' => $user->id], 'timecreated, id') as $row) {
                 $entries[] = [
@@ -472,6 +506,14 @@ class provider implements
             "agentid IN (SELECT a.id FROM {ose_agent} a WHERE a.$agentsql)",
             $campparams + $userparams
         );
+        // Sa déclaration préremplie, publiée et de travail, avec les propositions qui le concernent.
+        foreach (['ose_prefill_line', 'ose_prefill_proposal', 'ose_line', 'ose_line_initial', 'ose_publication'] as $table) {
+            $DB->delete_records_select(
+                $table,
+                "agentid IN (SELECT a.id FROM {ose_agent} a WHERE a.$agentsql)",
+                $campparams + $userparams
+            );
+        }
         $DB->delete_records_select('ose_agent', $agentsql, $campparams + $userparams);
         $DB->delete_records_select('ose_config_draft', $agentsql, $campparams + $userparams);
         $DB->delete_records_select('ose_import', "oseid = :oseid AND $usersql", ['oseid' => $oseid] + $userparams);
@@ -481,6 +523,11 @@ class provider implements
         foreach (['ose_agent', 'ose_alias', 'ose_config'] as $table) {
             $DB->set_field_select($table, 'usermodified', 0, "campaignid $campsql AND $modsql", $campparams + $modparams);
         }
+        $DB->set_field_select('ose_line', 'usermodified', 0, "campaignid $campsql AND $modsql", $campparams + $modparams);
+        $DB->set_field_select('ose_prefill_run', 'userid', 0, "campaignid $campsql AND $usersql", $campparams + $userparams);
+        $DB->set_field_select('ose_publication', 'userid', 0, "campaignid $campsql AND $usersql", $campparams + $userparams);
+        [$sql, $params] = $who('decidedby');
+        $DB->set_field_select('ose_prefill_proposal', 'decidedby', 0, "campaignid $campsql AND $sql", $campparams + $params);
         [$sql, $params] = $who('createdby');
         $DB->set_field_select('ose_reopening', 'createdby', 0, "campaignid $campsql AND $sql", $campparams + $params);
         $DB->set_field_select('ose_log', 'userid', 0, "oseid = :oseid AND $usersql", ['oseid' => $oseid] + $userparams);

@@ -1,7 +1,7 @@
 # Installation et mise en place de `mod_ose`
 
 Module d'activité Moodle des obligations de service des enseignants (OSE).
-Version 0.1.0 (2026120400), alpha — Moodle 4.5 ou plus récent, PHP 8.1 ou plus récent,
+Version 0.5.0 (2026120500), alpha — Moodle 4.5 ou plus récent, PHP 8.1 ou plus récent,
 PostgreSQL ou MariaDB.
 
 ## 1. Installation
@@ -92,7 +92,7 @@ qu'elles n'existent pas.
 | Mes dépôts | `deposits.php` | `mod/ose:deposit` et déposant désigné d'au moins une source |
 | Mon département | `department.php` | `mod/ose:viewdepartment` et responsable d'au moins un département |
 | Sources | `sources.php` | `mod/ose:managesources` |
-| Préremplissage | `prefill.php` (à venir) | `mod/ose:prefill` |
+| Préremplissage | `prefill.php` | `mod/ose:prefill` |
 | Vérification | `verification.php` (à venir) | `mod/ose:verify` |
 | Tableaux de bord | `dashboard.php` | `mod/ose:viewdashboard` |
 | Exports | `exports.php` (à venir) | `mod/ose:export` |
@@ -468,7 +468,7 @@ Un déposant ne lit et ne télécharge que ses propres lots ; les fichiers sont 
 
 ### Courriels
 
-Les messages passent par l'API Messages de Moodle (fournisseur `depositnotice`, que chacun règle
+Les messages des dépôts passent par l'API Messages de Moodle (fournisseur `depositnotice`, que chacun règle
 dans ses préférences de notification) : ouverture de la collecte, rappels avant l'échéance,
 relance manuelle, rejet, acceptation. « Administration » → « Courriels » (`notifications.php`)
 permet d'en personnaliser l'objet et le texte, avec les variables indiquées à l'écran, ou de
@@ -646,6 +646,112 @@ L'état des connecteurs (cache, décisions sur les publications, liste des agent
 contrôlés) n'est pas sauvegardé avec l'activité : une synchronisation le refait. Les règles de
 classement, elles, suivent la sauvegarde.
 
+## 8. Préremplissage et publication
+
+Une fois la collecte fermée (campagne en « Contrôle »), le bouton « Préremplissage »
+(`prefill.php`, capacité `mod/ose:prefill`) construit pour chaque agent inclus les lignes de sa
+déclaration, à partir des seuls lots acceptés, puis les publie.
+
+### Génération
+
+« Générer le préremplissage » place une tâche ad hoc (`\mod_ose\task\generate_prefill`) : le
+cron de Moodle doit tourner. La page affiche l'avancement (en attente, en cours avec l'étape,
+terminée avec le nombre de lignes, en échec avec le message). La génération lit et écrit par
+paquets ; chaque paquet est enregistré avec sa position. Après une panne, « Reprendre la
+génération » repart du dernier paquet enregistré, sans doublon. Relancée sur des sources
+inchangées, elle produit les mêmes lignes.
+
+| Rubrique | Préfixe | Origine des lignes |
+|---|---|---|
+| Heures d'enseignement | `COURS_` | séances de l'emploi du temps (C1) retenues et comptées, S1, S2 hors contextes FC |
+| Heures FC / CHELS | `COURS_` | S3 et cours dont le contexte ou le cursus relève de la liste `contextes_fc` |
+| Réunions | `REU_` | calendrier des instances × composition (S6 × S7), S8, S12 |
+| Encadrement | `ENC_` | S4, S5 |
+| Coordination | `MOD_` | S9 ; à défaut, coordinations de la campagne précédente absentes de S9 |
+| Organisation de visite | `VIS_` | S11 ; visites de la campagne précédente, « A confirmer » |
+| Missions | `MIS_` | S10 |
+| Publications | `PUB_` | connecteur des publications (C2) |
+| Formations, expertises | `FOR_`, `EXP_` | déclaration validée de la campagne précédente |
+
+Chaque ligne reçoit un identifiant lisible et stable (`COURS_00001`, `REU_00001`…), unique dans
+la campagne. La clé d'une ligne est la source, la ligne d'origine et l'agent ; une régénération
+garde l'identifiant de toute ligne dont la clé n'a pas changé, et un identifiant attribué n'est
+jamais réutilisé. La reprise de la campagne précédente exige que celle-ci soit validée ou
+clôturée.
+
+Les valeurs par défaut viennent du paramétrage (variables `contexte_defaut`,
+`contexte_surcharge`, `realise_defaut`, `realise_a_confirmer`, `tc_ete_type`,
+`deplacement_reunion`, `presence_convoques`, liste `contextes_fc`) : rien n'est écrit dans le
+code. Une séance à plusieurs enseignants est « A confirmer » ; une réunion tenue sur un autre
+campus que celui de l'agent porte le temps de déplacement, sauf en distanciel.
+
+Quand un lot est accepté après une génération, la génération repart d'elle-même pour en tenir
+compte.
+
+### Propositions d'arbitrage
+
+La génération n'applique aucune règle particulière. Elle présente au validateur des
+propositions, à accepter ou à écarter une à une ou en lot (`prefill_proposals.php`), chaque fois
+après une page de confirmation qui rappelle le nombre de lignes et demande le motif :
+
+| Règle | Proposition | Effet d'une acceptation |
+|---|---|---|
+| P1 · Congé | repère d'eqTD pour un agent en congé | valeur, modifiable, portée sur la fiche de l'agent |
+| P2 · Surcharge RH | heures de service clinique (S2) au-delà de la moyenne | ligne de surcharge créée, heures modifiables |
+| P3 · TC d'été | travaux d'été non encore classés | type d'heure `tc_ete_type` sur les lignes concernées |
+| P4 · Séances signalées | séances non comptées et signalées (soutenances) | lignes créées |
+| P5 · Faible activité | total sous `seuil_activite_faible` | agent exclu de la campagne, motif conservé |
+
+Une ligne créée ou modifiée par une acceptation porte la mention « arbitrage du validateur » et
+le motif. Une décision n'est plus possible pour un agent déjà publié.
+
+### Contrôles avant publication
+
+La page d'ensemble liste les contrôles, les bloquants en tête, chacun avec son nombre de cas, un
+badge (bloquant, à regarder, sans objet) et un bouton « Voir » vers la liste des cas
+(`prefill_cases.php`) : noms non rapprochés, agents sans département, sans courriel ou sans
+compte, sans statut, à faible activité non arbitrés, autres propositions en attente, séances à
+plusieurs enseignants, chevauchements, lignes hors période, membres de groupe de travail sans
+réunion, enseignants-chercheurs sans publication. Elle donne aussi la synthèse par agent (lignes
+et eqTD par rubrique) et l'écart avec le total de la campagne précédente, en valeur et en %. Le
+détail d'un agent est sur `prefill_agent.php`.
+
+Les contrôles bloquants se règlent dans la variable `controles_bloquants` (identifiants séparés
+par des virgules) ; par défaut `unmatched,nodept,noemail`. Le bouton « Publier » n'apparaît que
+lorsqu'ils sont levés ; la page dit sinon lesquels restent.
+
+### Publication
+
+« Publier » (`prefill_publish.php`) choisit le périmètre : un agent (pour un essai sur un compte
+de test d'abord), un département ou tous. La page de confirmation donne le périmètre, le nombre
+d'agents et de lignes et le courriel tel qu'il partira. La publication :
+
+- fige un instantané initial immuable (`ose_line_initial`) et crée la copie de travail de
+  l'agent (`ose_line`). Seule la publication écrit l'instantané (et la restauration d'une
+  sauvegarde, qui le recopie) ; aucune fonction du module ne le modifie ;
+- ne publie jamais deux fois le même agent, même lancée deux fois en même temps ;
+- notifie l'agent (fournisseur de messages `declarationnotice`) avec le lien, l'échéance des
+  déclarations et le rappel des règles, et envoie une copie aux responsables de son département.
+
+Un envoi est refusé tant qu'un destinataire pose problème (agent sans compte ou sans courriel).
+Les textes « Déclaration préremplie publiée », « copie aux responsables » et « Lignes ajoutées
+par l'établissement » se personnalisent dans « Courriels ».
+
+### Complément après publication
+
+Une source acceptée après la publication relance la génération. Les lignes nouvelles d'un agent
+déjà publié sont ajoutées à sa copie de travail avec l'origine « ajoutée par l'établissement »,
+sans toucher aux lignes existantes ni à l'instantané, et l'agent en est prévenu. Sa page
+d'arrivée indique la date de publication, le nombre de lignes et celles ajoutées depuis.
+
+### Sauvegarde et confidentialité
+
+Avec les données utilisateur, la sauvegarde emporte générations, identifiants, propositions,
+lignes préremplies, publications, instantanés, copies de travail et journal d'envoi : une
+instance restaurée ne renotifie personne. Sans les données utilisateur, rien de cela ne suit.
+L'export des données personnelles d'un agent comprend ses lignes de déclaration ; leur
+effacement supprime ses lignes, propositions, publications et instantanés.
+
 ## Tests unitaires
 
 Depuis un Moodle où le module est installé et l'environnement de test initialisé :
@@ -664,7 +770,7 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/campaign_seeder_test.php` | Options de reprise par étape de l'assistant ; reprise des départements et des sources attendues ; option annoncée mais pas encore disponible |
 | `tests/responsibility_test.php` | Un agent sans responsabilité ne dépose ni ne lit ; désigné, il le peut dans son seul périmètre ; la responsabilité retirée, il ne le peut plus |
 | `tests/navigation_test.php` | Barre de navigation par rôle et par responsabilité, page courante mise en évidence ; frise des états ; filtres de liste ; boutons d'action et badges |
-| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions et règles de classement compris ; suppression de l'instance |
+| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions, règles de classement, préremplissage, publications et instantanés compris ; suppression de l'instance |
 | `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant ; auteur d'une règle de classement ; réattributions d'un agent et de leur auteur ; propositions et réponses d'un agent exportées puis dissociées |
 | `tests/name_matcher_test.php` | Normalisation ; accents, noms composés, particules, ordre inversé, civilités ; nom d'usage court ; nom de famille seul, ambigu ou non ; alias ; co-intervention ; file et propositions ; décision du gestionnaire ; reprise des alias |
 | `tests/formula_evaluator_test.php` | Opérateurs, fonctions et tables ; chaque erreur de formule et son message ; validation ; détail du calcul ; aucun code exécuté |
@@ -677,6 +783,7 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/hp_parser_test.php` | Conversion des durées ; développement des périodes : date simple, numéro de série, plage, plages multiples, plage sur deux années civiles, cellules illisibles ; créneau avec ou sans heure |
 | `tests/hp_rules_test.php` | Jeu de règles 2025-2026 sur quarante séances couvrant chaque règle, résultat attendu ligne à ligne ; ordre, cumul, règle « sinon », règle désactivée ; enregistrement, contrôles, déplacement, export et reprise des règles ; fichier d'extraction et lignes non retenues ; contrôles et signalements ; compteurs, simulation sans écriture, reclassement du lot |
 | `tests/hal_connector_test.php` | Sur réponses enregistrées, sans appel réseau : attribution des publications, dédoublonnage, publications à vérifier et décisions gardées ; réglages par campagne ; bascule sur le cache ; reprise après une panne sans doublon ; rien d'écrit hors des lots ; tâche planifiée, connecteur non réglé, annuaire ; emploi du temps par le service |
+| `tests/prefill_test.php` | Génération complète sur cinq agents fictifs couvrant chaque rubrique, résultat attendu ligne à ligne, propositions P1 à P5, contrôles et synthèse comparée à la campagne précédente ; deux générations donnent les mêmes identifiants ; reprise après une panne au milieu de la génération ; décisions du validateur et mention d'arbitrage ; publication refusée tant qu'un contrôle bloquant reste, puis publiée avec ses envois ; instantané initial qu'aucune API ne modifie ; deux publications simultanées pour le même agent ne créent qu'une initiale et qu'un envoi ; complément après publication sans écraser la copie de travail |
 | `tests/no_hardcoded_values_test.php` | Aucun libellé, aucun nombre distinctif ni aucune formule du jeu livré dans le code (hors langues, tests et fichier de paramétrage) |
 | `tests/lang_test.php` | Chaînes françaises et anglaises : mêmes clés, même ordre, mêmes variables ; chaque état a ses libellés |
 | `tests/behat/campaign.feature` | Un gestionnaire crée une campagne, l'ouvre en collecte puis la ramène en préparation ; chaque rôle arrive sur sa page et ne voit que ce qui le concerne |
@@ -686,6 +793,7 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/behat/grid_reassign.feature` | Un responsable dépose un fichier puis le corrige en ligne : une cellule corrigée, une ligne supprimée, une ligne ajoutée avec un nom inconnu signalé puis corrigé ; un responsable propose de rendre un cours à une collègue, le collègue concerné confirme, le gestionnaire applique puis annule ; un enseignant déclare un cours partagé, le collègue conteste avec un motif, le gestionnaire refuse |
 | `tests/behat/deposits.feature` | Un chef de service dépose une source S8, le gestionnaire la rejette avec un motif, le chef redépose, le gestionnaire accepte ; saisie dans la grille en ligne, brouillon puis dépôt ; un agent non désigné n'a pas de page de dépôt ; le gestionnaire ajoute une source attendue, relance un retardataire et personnalise un courriel |
 | `tests/behat/connectors.feature` | Page des connecteurs et réglages des publications ; chargement du jeu de règles, dépôt du fichier d'extraction, compteurs, simulation puis application d'une règle, déplacement et désactivation, contrôles, acceptation du lot ; un agent n'atteint pas les connecteurs |
+| `tests/behat/prefill.feature` | Un gestionnaire génère le préremplissage (tâche ad hoc), lève un contrôle bloquant en donnant un département à un agent, publie la déclaration d'un agent ; l'agent trouve sa déclaration publiée, un agent non publié rien |
 
 Les scénarios Behat n'utilisent pas JavaScript.
 

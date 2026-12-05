@@ -35,7 +35,7 @@ class behat_mod_ose extends behat_base {
      * Types reconnus : Activity (page d'arrivée), Campaign (suivi de la campagne), New campaign,
      * Administration, Dashboards, Log, Agents, Departments, Parameters, Parameter versions, Names,
      * My deposits, Sources, Expected sources, Emails, Connectors, Timetable rules, Timetable checks,
-     * Publications, Reassign.
+     * Publications, Reassign, Pre-filling.
      *
      * @param string $type Type de page.
      * @param string $identifier Nom ou idnumber de l'activité.
@@ -63,6 +63,7 @@ class behat_mod_ose extends behat_base {
             'timetable checks' => 'hp_controls.php',
             'publications' => 'hal_review.php',
             'reassign' => 'reassign.php',
+            'pre-filling' => 'prefill.php',
         ];
         $key = strtolower($type);
         if (!isset($pages[$key])) {

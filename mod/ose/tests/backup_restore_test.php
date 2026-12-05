@@ -33,6 +33,10 @@ require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
  * @covers    \restore_ose_activity_structure_step
  */
 final class backup_restore_test extends \advanced_testcase {
+    /** @var string[] Tables du préremplissage et de la publication. */
+    const PREFILL_TABLES = ['ose_prefill_run', 'ose_line_key', 'ose_prefill_proposal', 'ose_prefill_line', 'ose_publication',
+        'ose_line_initial', 'ose_line'];
+
     /**
      * Sauvegarde un cours et le restaure dans un nouveau cours.
      *
@@ -416,17 +420,130 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * Ajoute à la campagne en collecte un préremplissage publié pour une fiche : génération, clé
+     * d'identifiant, proposition, ligne préremplie, publication, instantané initial et ligne de
+     * travail.
+     *
+     * @param \stdClass $ose Instance du module.
+     * @param \stdClass $agent Utilisateur qui génère et publie.
+     * @return \stdClass La campagne.
+     */
+    private function add_prefill(\stdClass $ose, \stdClass $agent): \stdClass {
+        global $DB;
+
+        [$campaign, $sourcedef, , $batch] = $this->add_deposits($ose, $agent);
+        $sheet = $DB->get_record('ose_agent', ['campaignid' => $campaign->id, 'lastname' => 'Hébrard'], '*', MUST_EXIST);
+        $now = time();
+        $stages = [['type' => 'source', 'sourcedefid' => (int) $sourcedef->id, 'batchid' => (int) $batch->id],
+            ['type' => 'finish']];
+        $runid = $DB->insert_record('ose_prefill_run', (object) ['campaignid' => $campaign->id, 'userid' => $agent->id,
+            'state' => 'done', 'stages' => json_encode($stages), 'stage' => 2, 'position' => 0, 'linecount' => 1,
+            'message' => '', 'timecreated' => $now, 'timestarted' => $now, 'timefinished' => $now, 'timemodified' => $now]);
+        $sourcekey = 'S10:' . $sourcedef->id . ':cle:' . $sheet->id;
+        $DB->insert_record('ose_line_key', (object) ['campaignid' => $campaign->id, 'sourcekey' => $sourcekey,
+            'ref' => 'MIS_00001', 'timecreated' => $now]);
+        $proposalid = $DB->insert_record('ose_prefill_proposal', (object) ['campaignid' => $campaign->id, 'runid' => $runid,
+            'agentid' => $sheet->id, 'kind' => 'p5', 'proposalkey' => 'p5:' . $sheet->id, 'data' => '{}', 'linecount' => 1,
+            'state' => 'dismissed', 'value' => null, 'reason' => 'Activité réelle', 'decidedby' => $agent->id,
+            'timedecided' => $now, 'timecreated' => $now, 'timemodified' => $now]);
+        $data = json_encode(['intitule' => 'Réunion A', 'heures' => 2], JSON_UNESCAPED_UNICODE);
+        $DB->insert_record('ose_prefill_line', (object) ['campaignid' => $campaign->id, 'runid' => $runid,
+            'agentid' => $sheet->id, 'rubric' => 'missions', 'ref' => 'MIS_00001', 'sourcekey' => $sourcekey,
+            'sourcetype' => 'S10', 'sourcelineid' => null, 'origin' => 'source', 'data' => $data, 'eqtd' => 2,
+            'flags' => '', 'proposalid' => $proposalid, 'timecreated' => $now, 'timemodified' => $now]);
+        $publicationid = $DB->insert_record('ose_publication', (object) ['campaignid' => $campaign->id, 'agentid' => $sheet->id,
+            'runid' => $runid, 'scope' => 'agent', 'linecount' => 1, 'userid' => $agent->id, 'timepublished' => $now]);
+        $initialid = $DB->insert_record('ose_line_initial', (object) ['campaignid' => $campaign->id, 'agentid' => $sheet->id,
+            'publicationid' => $publicationid, 'rubric' => 'missions', 'ref' => 'MIS_00001', 'origin' => 'prefill',
+            'data' => $data, 'eqtd' => 2, 'flags' => '', 'timecreated' => $now]);
+        $DB->insert_record('ose_line', (object) ['campaignid' => $campaign->id, 'agentid' => $sheet->id, 'rubric' => 'missions',
+            'ref' => 'MIS_00001', 'origin' => 'prefill', 'initialid' => $initialid, 'runid' => $runid, 'data' => $data,
+            'eqtd' => 2, 'flags' => '', 'timecreated' => $now, 'timemodified' => $now, 'usermodified' => $agent->id]);
+        return $campaign;
+    }
+
+    /**
+     * Préremplissage avec les données utilisateur : tout suit, relié aux objets de la copie, et
+     * l'instantané initial reste celui qui a été publié.
+     */
+    public function test_prefill_with_user_data(): void {
+        global $DB;
+
+        [$course, $ose, $agent] = $this->prepare();
+        $original = $this->add_prefill($ose, $agent);
+        $newcourseid = $this->backup_and_restore($course, true);
+
+        $copy = $DB->get_record('ose', ['course' => $newcourseid], '*', MUST_EXIST);
+        $campaign = $DB->get_record('ose_campaign', ['oseid' => $copy->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        $newdef = $DB->get_record('ose_source_def', ['campaignid' => $campaign->id, 'title' => 'Missions'], '*', MUST_EXIST);
+        $sheet = $DB->get_record('ose_agent', ['campaignid' => $campaign->id, 'lastname' => 'Hébrard'], '*', MUST_EXIST);
+        $batch = $DB->get_record('ose_source_batch', ['campaignid' => $campaign->id, 'state' => 'checked'], '*', MUST_EXIST);
+
+        $run = $DB->get_record('ose_prefill_run', ['campaignid' => $campaign->id], '*', MUST_EXIST);
+        $this->assertEquals([$agent->id, 'done'], [$run->userid, $run->state]);
+        $stages = json_decode($run->stages, true);
+        $this->assertEquals([$newdef->id, $batch->id], [$stages[0]['sourcedefid'], $stages[0]['batchid']]);
+
+        $sourcekey = 'S10:' . $newdef->id . ':cle:' . $sheet->id;
+        $this->assertSame('MIS_00001', $DB->get_field('ose_line_key', 'ref', ['campaignid' => $campaign->id,
+            'sourcekey' => $sourcekey]));
+        $proposal = $DB->get_record('ose_prefill_proposal', ['campaignid' => $campaign->id], '*', MUST_EXIST);
+        $this->assertEquals(
+            ['p5:' . $sheet->id, $sheet->id, $run->id, 'dismissed', $agent->id],
+            [$proposal->proposalkey, $proposal->agentid, $proposal->runid, $proposal->state, $proposal->decidedby]
+        );
+        $prefill = $DB->get_record('ose_prefill_line', ['campaignid' => $campaign->id], '*', MUST_EXIST);
+        $this->assertEquals(
+            [$sourcekey, $sheet->id, $run->id, $proposal->id],
+            [$prefill->sourcekey, $prefill->agentid, $prefill->runid, $prefill->proposalid]
+        );
+
+        $publication = $DB->get_record('ose_publication', ['campaignid' => $campaign->id], '*', MUST_EXIST);
+        $this->assertEquals([$sheet->id, $run->id, $agent->id], [$publication->agentid, $publication->runid,
+            $publication->userid]);
+        $initial = $DB->get_record('ose_line_initial', ['campaignid' => $campaign->id], '*', MUST_EXIST);
+        $before = $DB->get_record('ose_line_initial', ['campaignid' => $original->id], '*', MUST_EXIST);
+        $this->assertEquals(
+            [$sheet->id, $publication->id, 'MIS_00001', $before->data],
+            [$initial->agentid, $initial->publicationid, $initial->ref, $initial->data]
+        );
+        $line = $DB->get_record('ose_line', ['campaignid' => $campaign->id], '*', MUST_EXIST);
+        $this->assertEquals(
+            [$sheet->id, $initial->id, $run->id, $agent->id],
+            [$line->agentid, $line->initialid, $line->runid, $line->usermodified]
+        );
+        $this->assertEquals([$sheet->id], array_keys(\mod_ose\local\prefill\publisher::published_agents((int) $campaign->id)));
+    }
+
+    /**
+     * Préremplissage sans les données utilisateur : rien ne suit.
+     */
+    public function test_prefill_without_user_data(): void {
+        global $DB;
+
+        [$course, $ose, $agent] = $this->prepare();
+        $this->add_prefill($ose, $agent);
+        $newcourseid = $this->backup_and_restore($course, false);
+
+        $copy = $DB->get_record('ose', ['course' => $newcourseid], '*', MUST_EXIST);
+        $campaign = $DB->get_record('ose_campaign', ['oseid' => $copy->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        foreach (self::PREFILL_TABLES as $table) {
+            $this->assertSame(0, $DB->count_records($table, ['campaignid' => $campaign->id]), $table);
+        }
+    }
+
+    /**
      * Supprimer l'activité emporte tout ce qu'elle porte.
      */
     public function test_delete_instance(): void {
         global $DB;
 
         [, $ose, $agent] = $this->prepare();
-        $this->add_deposits($ose, $agent);
+        $this->add_prefill($ose, $agent);
         $tables = ['ose', 'ose_campaign', 'ose_dept', 'ose_dept_head', 'ose_source_def', 'ose_reopening', 'ose_log', 'ose_agent',
             'ose_alias', 'ose_unmatched', 'ose_config', 'ose_config_draft', 'ose_import', 'ose_import_map', 'ose_source_batch',
             'ose_source_line', 'ose_notification', 'ose_mail_template', 'ose_hp_rule', 'ose_connector_state', 'ose_line_reassign',
-            'ose_reassign_proposal'];
+            'ose_reassign_proposal', ...self::PREFILL_TABLES];
         foreach ($tables as $table) {
             $this->assertGreaterThan(0, $DB->count_records($table), $table);
         }

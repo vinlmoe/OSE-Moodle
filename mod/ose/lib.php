@@ -109,7 +109,8 @@ function ose_delete_instance($id) {
             WHERE campaignid $insql)", $params);
         $tables = ['ose_alias', 'ose_agent', 'ose_unmatched', 'ose_config', 'ose_config_draft', 'ose_import', 'ose_source_line',
             'ose_source_batch', 'ose_notification', 'ose_hp_rule', 'ose_connector_state',
-            'ose_line_reassign', 'ose_reassign_proposal'];
+            'ose_line_reassign', 'ose_reassign_proposal', 'ose_prefill_run', 'ose_line_key', 'ose_prefill_line',
+            'ose_prefill_proposal', 'ose_line', 'ose_line_initial', 'ose_publication'];
         foreach ($tables as $table) {
             $DB->delete_records_select($table, "campaignid $insql", $params);
         }

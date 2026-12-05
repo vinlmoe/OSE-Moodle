@@ -60,6 +60,18 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
             $paths[] = new restore_path_element('ose_reopening', '/activity/ose/campaigns/campaign/reopenings/reopening');
             $paths[] = new restore_path_element('ose_source_batch', '/activity/ose/campaigns/campaign/batches/batch');
             $paths[] = new restore_path_element('ose_source_line', '/activity/ose/campaigns/campaign/batches/batch/lines/line');
+            $prefill = [
+                'ose_prefill_run' => 'prefillruns/prefillrun',
+                'ose_line_key' => 'linekeys/linekey',
+                'ose_prefill_proposal' => 'prefillproposals/prefillproposal',
+                'ose_prefill_line' => 'prefilllines/prefillline',
+                'ose_publication' => 'publications/publication',
+                'ose_line_initial' => 'initials/initial',
+                'ose_line' => 'worklines/workline',
+            ];
+            foreach ($prefill as $name => $path) {
+                $paths[] = new restore_path_element($name, '/activity/ose/campaigns/campaign/' . $path);
+            }
             $paths[] = new restore_path_element(
                 'ose_notification',
                 '/activity/ose/campaigns/campaign/notifications/notification'
@@ -424,6 +436,190 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
     }
 
     /**
+     * Clé d'origine d'une ligne préremplie, avec les identifiants de la copie : une régénération
+     * de l'instance restaurée retrouve les mêmes identifiants de ligne.
+     *
+     * Formes : « TYPE:source:empreinte:agent[#n] », « PREV:identifiant:agent », « P2:clé de
+     * proposition », « P4:clé d'origine d'une séance ».
+     *
+     * @param string $key Clé sauvegardée.
+     * @return string
+     */
+    private function mapped_sourcekey(string $key): string {
+        if (strpos($key, 'P2:') === 0) {
+            return 'P2:' . $this->mapped_proposalkey(substr($key, 3));
+        }
+        if (strpos($key, 'P4:') === 0) {
+            return 'P4:' . $this->mapped_sourcekey(substr($key, 3));
+        }
+        $parts = explode(':', $key);
+        if ($parts[0] === 'PREV' && count($parts) === 3) {
+            $parts[2] = (string) $this->get_mappingid('ose_agent', $parts[2], 0);
+            return implode(':', $parts);
+        }
+        if (count($parts) === 4) {
+            [$agentid, $suffix] = array_pad(explode('#', $parts[3], 2), 2, null);
+            $parts[1] = (string) $this->get_mappingid('ose_source_def', $parts[1], 0);
+            $parts[3] = $this->get_mappingid('ose_agent', $agentid, 0) . ($suffix !== null ? '#' . $suffix : '');
+        }
+        return implode(':', $parts);
+    }
+
+    /**
+     * Clé d'une proposition d'arbitrage (« pN:agent[:empreinte] »), avec l'agent de la copie.
+     *
+     * @param string $key Clé sauvegardée.
+     * @return string
+     */
+    private function mapped_proposalkey(string $key): string {
+        $parts = explode(':', $key);
+        if (count($parts) >= 2) {
+            $parts[1] = (string) $this->get_mappingid('ose_agent', $parts[1], 0);
+        }
+        return implode(':', $parts);
+    }
+
+    /**
+     * Génération du préremplissage : ses étapes désignent les sources et les lots de la copie.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_prefill_run($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->userid = $this->mapped_user($data->userid);
+        $stages = (array) json_decode((string) $data->stages, true);
+        foreach ($stages as &$stage) {
+            if (isset($stage['sourcedefid'])) {
+                $stage['sourcedefid'] = (int) $this->get_mappingid('ose_source_def', $stage['sourcedefid'], 0);
+                $stage['batchid'] = (int) $this->get_mappingid('ose_source_batch', $stage['batchid'], 0);
+            }
+        }
+        unset($stage);
+        $data->stages = json_encode($stages);
+        $this->set_mapping('ose_prefill_run', $oldid, $DB->insert_record('ose_prefill_run', $data));
+    }
+
+    /**
+     * Identifiant de ligne attribué à une clé d'origine.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_line_key($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->sourcekey = $this->mapped_sourcekey((string) $data->sourcekey);
+        $DB->insert_record('ose_line_key', $data);
+    }
+
+    /**
+     * Proposition d'arbitrage du validateur.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_prefill_proposal($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->runid = (int) $this->get_mappingid('ose_prefill_run', $data->runid, 0);
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->proposalkey = $this->mapped_proposalkey((string) $data->proposalkey);
+        $content = (array) json_decode((string) $data->data, true);
+        foreach ((array) ($content['sessions'] ?? []) as $index => $session) {
+            $content['sessions'][$index]['key'] = $this->mapped_sourcekey((string) $session['key']);
+        }
+        $data->data = json_encode($content, JSON_UNESCAPED_UNICODE);
+        $data->decidedby = $this->mapped_user($data->decidedby);
+        if ($data->agentid) {
+            $this->set_mapping('ose_prefill_proposal', $oldid, $DB->insert_record('ose_prefill_proposal', $data));
+        }
+    }
+
+    /**
+     * Ligne préremplie.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_prefill_line($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->runid = (int) $this->get_mappingid('ose_prefill_run', $data->runid, 0);
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->sourcekey = $this->mapped_sourcekey((string) $data->sourcekey);
+        $data->sourcelineid = null;
+        $data->proposalid = $data->proposalid
+            ? ($this->get_mappingid('ose_prefill_proposal', $data->proposalid, null) ?: null) : null;
+        if ($data->agentid) {
+            $DB->insert_record('ose_prefill_line', $data);
+        }
+    }
+
+    /**
+     * Publication de l'initiale d'un agent : restaurée, elle n'est pas refaite.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_publication($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->runid = (int) $this->get_mappingid('ose_prefill_run', $data->runid, 0);
+        $data->userid = $this->mapped_user($data->userid);
+        if ($data->agentid) {
+            $this->set_mapping('ose_publication', $oldid, $DB->insert_record('ose_publication', $data));
+        }
+    }
+
+    /**
+     * Ligne de l'instantané initial, recopiée telle quelle.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_line_initial($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->publicationid = (int) $this->get_mappingid('ose_publication', $data->publicationid, 0);
+        if ($data->agentid && $data->publicationid) {
+            $this->set_mapping('ose_line_initial', $oldid, $DB->insert_record('ose_line_initial', $data));
+        }
+    }
+
+    /**
+     * Ligne de la copie de travail d'une déclaration.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_line($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->initialid = $data->initialid ? ($this->get_mappingid('ose_line_initial', $data->initialid, null) ?: null) : null;
+        $data->runid = (int) $this->get_mappingid('ose_prefill_run', $data->runid, 0);
+        $data->usermodified = $this->mapped_user($data->usermodified);
+        if ($data->agentid) {
+            $DB->insert_record('ose_line', $data);
+        }
+    }
+
+    /**
      * Envoi déjà inscrit : restauré, il n'est pas refait.
      *
      * @param array $data Données sauvegardées.
@@ -438,6 +634,10 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $data->sourcedefid = $data->sourcedefid ? (int) $this->get_mappingid('ose_source_def', $data->sourcedefid, 0) : 0;
         if (in_array($data->type, ['accepted', 'rejected'], true)) {
             $data->refkey = (int) $this->get_mappingid('ose_source_batch', $data->refkey, 0);
+        } else if (in_array($data->type, ['published', 'publishedcopy'], true)) {
+            $data->refkey = (int) $this->get_mappingid('ose_agent', $data->refkey, 0);
+        } else if ($data->type === 'complement') {
+            $data->refkey = (int) $this->get_mappingid('ose_prefill_run', $data->refkey, 0);
         }
         if ($data->userid) {
             $DB->insert_record('ose_notification', $data);

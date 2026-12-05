@@ -175,6 +175,26 @@ class mod_ose_generator extends testing_module_generator {
     }
 
     /**
+     * Crée un lot accepté dont les lignes sont données telles que l'analyse les aurait écrites.
+     *
+     * @param stdClass $sourcedef Source attendue.
+     * @param array $lines Lignes : champs de ose_source_line à surcharger (« data » est un tableau).
+     * @return stdClass Le lot.
+     */
+    public function create_accepted_batch(stdClass $sourcedef, array $lines): stdClass {
+        global $DB;
+
+        $batch = $this->create_batch($sourcedef, [], ['state' => \mod_ose\local\source\batch_manager::STATE_DRAFT]);
+        foreach ($lines as $line) {
+            $this->create_source_line($batch, $line);
+        }
+        $DB->update_record('ose_source_batch', (object) ['id' => $batch->id,
+            'state' => \mod_ose\local\source\batch_manager::STATE_ACCEPTED, 'timesubmitted' => time(),
+            'timedecided' => time(), 'timemodified' => time()]);
+        return $DB->get_record('ose_source_batch', ['id' => $batch->id], '*', MUST_EXIST);
+    }
+
+    /**
      * Ajoute une ligne à un lot, sans passer par l'analyse.
      *
      * @param stdClass $batch Lot.
@@ -251,13 +271,16 @@ class mod_ose_generator extends testing_module_generator {
     /**
      * Paramétrage de test livré avec les fixtures.
      *
-     * @param string $fixture Nom du fichier, sans extension.
+     * @param string $fixture Nom du fichier, sans extension, ou « preset:<nom> ».
      * @return array
      */
     public function config_fixture(string $fixture = 'config_demo'): array {
         global $CFG;
 
-        return config_manager::import_json(file_get_contents($CFG->dirroot . '/mod/ose/tests/fixtures/' . $fixture . '.json'));
+        // « preset:<nom> » désigne un préréglage livré avec le module.
+        $path = strpos($fixture, 'preset:') === 0 ? '/mod/ose/db/presets/' . substr($fixture, 7)
+            : '/mod/ose/tests/fixtures/' . $fixture;
+        return config_manager::import_json(file_get_contents($CFG->dirroot . $path . '.json'));
     }
 
     /**
