@@ -58,22 +58,46 @@ class forecast_summary {
             'agentid, rubric, ref',
             'id, agentid, rubric, ref, data, eqtd'
         );
+        // Ce qui ne dépend que de la rubrique est lu une fois par rubrique, pas à chaque ligne.
+        $byrubric = [];
         foreach ($lines as $line) {
-            if (!$settings->rubric((string) $line->rubric) || !isset($agents[$line->agentid])) {
+            $rubric = (string) $line->rubric;
+            if (!isset($byrubric[$rubric])) {
+                $exists = (bool) $settings->rubric($rubric);
+                $byrubric[$rubric] = (object) ['exists' => $exists,
+                    'fields' => $exists ? array_map(static function (string $fieldid) use ($settings, $rubric): bool {
+                        return (bool) $settings->field($rubric, $fieldid);
+                    }, array_combine($groupfields, $groupfields) ?: []) : [],
+                    'service' => $exists && $rules->counts_for_service($rubric),
+                    'forecastfields' => $exists ? $rules->forecast_fields($rubric) : [], 'counted' => []];
+                foreach ($byrubric[$rubric]->forecastfields as $fieldid) {
+                    $byrubric[$rubric]->counted[$fieldid] = array_flip($rules->counted_values($rubric, $fieldid));
+                }
+            }
+            $known = $byrubric[$rubric];
+            if (!$known->exists || !isset($agents[$line->agentid])) {
                 continue;
             }
             $data = (array) json_decode((string) $line->data, true);
             $keys = [];
-            foreach ($groupfields as $fieldid) {
-                $keys[$fieldid] = $settings->field($line->rubric, $fieldid) ? (string) ($data[$fieldid] ?? '') : '';
+            foreach ($known->fields as $fieldid => $present) {
+                $keys[$fieldid] = $present ? (string) ($data[$fieldid] ?? '') : '';
             }
-            if ($rules->forecast($line->rubric, $data) && $rules->counts_for_service($line->rubric)) {
+            // Prévue (line_rules::forecast) : un champ du prévisionnel porte une valeur comptée.
+            $forecast = false;
+            foreach ($known->counted as $fieldid => $values) {
+                if (isset($values[(string) ($data[$fieldid] ?? '')])) {
+                    $forecast = true;
+                    break;
+                }
+            }
+            if ($known->service && $forecast) {
                 $eqtd = (float) $line->eqtd;
                 $peragent[$line->agentid] = ($peragent[$line->agentid] ?? 0.0) + $eqtd;
                 $key = implode("\x1f", $keys);
                 $groups[$key] = ['keys' => $keys, 'eqtd' => ($groups[$key]['eqtd'] ?? 0.0) + $eqtd];
             }
-            foreach ($rules->forecast_fields($line->rubric) as $fieldid) {
+            foreach ($known->forecastfields as $fieldid) {
                 $value = (string) ($data[$fieldid] ?? '');
                 if (in_array($value, $toreassign, true)) {
                     $reassign[] = ['agentid' => (int) $line->agentid, 'ref' => $line->ref, 'rubric' => $line->rubric,

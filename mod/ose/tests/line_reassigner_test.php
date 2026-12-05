@@ -466,6 +466,43 @@ final class line_reassigner_test extends \advanced_testcase {
     }
 
     /**
+     * Grille : « Recopier » remplit les cellules vides d'une ligne avec la ligne du dessus, prise
+     * sur la page ou, pour la première ligne d'une page, dans les lignes en cours ; une cellule
+     * remplie n'est jamais écrasée ; la première ligne du dépôt n'a rien au-dessus.
+     */
+    public function test_grid_copy_above(): void {
+        $type = source_type::create('S1', config_manager::content($this->campaign->id), (int) $this->campaign->id);
+        $rows = [['line' => 1, 'sheet' => '', 'data' => $this->course('Hébrard Élodie', 'A')],
+            ['line' => 2, 'sheet' => '', 'data' => $this->course('Hébrard Élodie', 'B')]];
+        $fields = array_keys($type->fields());
+        $cells = [];
+        foreach ($fields as $field) {
+            $cells[$field] = [2 => (string) ($rows[1]['data'][$field] ?? ''), 3 => ''];
+        }
+        $cells['title'][3] = 'Z';
+
+        // Ligne 4 (indice 3) : la ligne du dessus est sur la page.
+        $copied = grid::copy_above($type, $cells, $rows, 3, 2);
+        foreach ($fields as $field) {
+            $expected = $field === 'title' ? 'Z' : $cells[$field][2];
+            $this->assertSame($expected, $copied[$field][3], $field);
+        }
+        // Ligne 3 (indice 2), première de la page, vidée : elle reprend la ligne 2 en cours.
+        $empty = $cells;
+        foreach ($fields as $field) {
+            $empty[$field][2] = '';
+        }
+        $copied = grid::copy_above($type, $empty, $rows, 2, 2);
+        foreach ($fields as $field) {
+            $this->assertSame((string) ($rows[1]['data'][$field] ?? ''), $copied[$field][2], $field);
+        }
+        $this->assertSame($cells, grid::copy_above($type, $cells, $rows, 0, 0));
+        $posted = grid::posted($type, grid::copy_above($type, $cells, $rows, 3, 2), [], [], 2, 2);
+        $this->assertCount(2, $posted);
+        $this->assertSame('Z', $posted[1]['data']['title']);
+    }
+
+    /**
      * Le résumé d'une ligne nomme ses champs, dans l'ordre des colonnes, dates au format JJ/MM/AAAA.
      */
     public function test_describe(): void {

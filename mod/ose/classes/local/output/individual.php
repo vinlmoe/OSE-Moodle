@@ -40,6 +40,95 @@ class individual {
     /** Segments de la barre « Du réalisé au paiement », dans l'ordre. */
     const BAR = ['covered', 'hc', 'beyond', 'derogpaid', 'derogservice', 'nonverif'];
 
+    /** @var array|null Lignes lues d'avance pour un tableau de bord (preload()), nul sinon. */
+    private static $preloaded = null;
+
+    /**
+     * Lit d'avance, en quelques requêtes, ce que theses(), mandatory(), publications() et
+     * declared() lisent agent par agent : les tableaux de bord qui les appellent pour des centaines
+     * d'agents ne font plus une requête par agent. À libérer par release().
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass[] $agents Agents.
+     * @param settings $settings Paramétrage.
+     */
+    public static function preload(\stdClass $campaign, array $agents, settings $settings): void {
+        global $DB;
+
+        $ids = array_map('intval', array_keys($agents));
+        $store = ['campaignid' => (int) $campaign->id, 'agents' => array_flip($ids), 'declared' => [], 'verif' => [],
+            'hal' => [], 'previous' => null];
+        if (!$ids) {
+            self::$preloaded = $store;
+            return;
+        }
+        // Lignes déclarées des rubriques hors OSE.
+        $rubrics = array_values(array_filter(array_unique([$settings->text('rubrique_formations'),
+            $settings->text('rubrique_publications'), $settings->text('rubrique_expertises')]), 'strlen'));
+        foreach ($rubrics as $rubric) {
+            $store['declared'][$rubric] = array_fill_keys($ids, []);
+        }
+        if ($rubrics) {
+            [$insql, $params] = $DB->get_in_or_equal($ids, SQL_PARAMS_NAMED, 'ag');
+            [$rubsql, $rubparams] = $DB->get_in_or_equal($rubrics, SQL_PARAMS_NAMED, 'ru');
+            $select = "campaignid = :campaignid AND agentid $insql AND rubric $rubsql";
+            $params += $rubparams + ['campaignid' => $campaign->id];
+            $rs = $DB->get_recordset_select('ose_line', $select, $params, 'id', 'id, agentid, rubric, data');
+            foreach ($rs as $line) {
+                $store['declared'][$line->rubric][(int) $line->agentid][] = (array) json_decode((string) $line->data, true);
+            }
+            $rs->close();
+        }
+        // Lignes validées (thèses), de cette campagne et de la précédente.
+        [$previousid, $map] = bilan::previous($campaign, $agents);
+        $store['previous'] = [$previousid, $map, $previousid ? $DB->get_record('ose_campaign', ['id' => $previousid]) : null];
+        $owners = [(int) $campaign->id => $ids];
+        if ($previousid && $map) {
+            $owners[$previousid] = array_values(array_unique(array_map('intval', $map)));
+        }
+        foreach ($owners as $ownerid => $ownerids) {
+            $store['verif'][$ownerid] = array_fill_keys($ownerids, []);
+            [$insql, $params] = $DB->get_in_or_equal($ownerids, SQL_PARAMS_NAMED, 'ag');
+            $select = "campaignid = :campaignid AND agentid $insql AND status = :status AND excluded = 0";
+            $params += ['campaignid' => $ownerid, 'status' => verif::STATUS_VALIDATED];
+            $rs = $DB->get_recordset_select('ose_verif_line', $select, $params, 'id', 'id, agentid, data, eqtd');
+            foreach ($rs as $line) {
+                $store['verif'][$ownerid][(int) $line->agentid][] = $line;
+            }
+            $rs->close();
+        }
+        // Publications HAL déposées par le connecteur.
+        $store['hal'] = array_fill_keys($ids, []);
+        [$insql, $params] = $DB->get_in_or_equal($ids, SQL_PARAMS_NAMED, 'ag');
+        $select = "campaignid = :campaignid AND agentid $insql AND sourcetype = :type";
+        $params += ['campaignid' => $campaign->id, 'type' => \mod_ose\local\source\c2::CODE];
+        $rs = $DB->get_recordset_select('ose_source_line', $select, $params, 'id', 'id, agentid, data');
+        foreach ($rs as $line) {
+            $store['hal'][(int) $line->agentid][] = $line;
+        }
+        $rs->close();
+        self::$preloaded = $store;
+    }
+
+    /**
+     * Oublie les lignes lues par preload().
+     */
+    public static function release(): void {
+        self::$preloaded = null;
+    }
+
+    /**
+     * Partie lue d'avance qui couvre un agent, nulle sinon.
+     *
+     * @param int $campaignid Campagne.
+     * @param int $agentid Agent.
+     * @return array|null
+     */
+    private static function preloaded(int $campaignid, int $agentid): ?array {
+        $store = self::$preloaded;
+        return $store && $store['campaignid'] === $campaignid && isset($store['agents'][$agentid]) ? $store : null;
+    }
+
     /**
      * L'utilisateur est-il l'agent ?
      *
@@ -320,15 +409,22 @@ class individual {
         if (!$roles || $rubric === '' || $typefield === '') {
             return [];
         }
+        $store = self::preloaded((int) $campaign->id, (int) $agent->id);
         $campaigns = [[$campaign, (int) $agent->id]];
-        [$previousid, $map] = bilan::previous($campaign, [$agent]);
-        if ($previousid && isset($map[(int) $agent->id])) {
-            $campaigns[] = [$DB->get_record('ose_campaign', ['id' => $previousid]), $map[(int) $agent->id]];
+        if ($store) {
+            [$previousid, $map, $previous] = $store['previous'];
+        } else {
+            [$previousid, $map] = bilan::previous($campaign, [$agent]);
+            $mapped = $previousid && isset($map[(int) $agent->id]);
+            $previous = $mapped ? $DB->get_record('ose_campaign', ['id' => $previousid]) : null;
+        }
+        if ($previousid && isset($map[(int) $agent->id]) && $previous) {
+            $campaigns[] = [$previous, $map[(int) $agent->id]];
         }
         $rows = [];
         foreach ($campaigns as [$owner, $agentid]) {
-            $lines = $DB->get_records('ose_verif_line', ['campaignid' => $owner->id, 'agentid' => $agentid,
-                'status' => verif::STATUS_VALIDATED, 'excluded' => 0], 'id');
+            $lines = $store ? ($store['verif'][(int) $owner->id][$agentid] ?? []) : $DB->get_records('ose_verif_line', [
+                'campaignid' => $owner->id, 'agentid' => $agentid, 'status' => verif::STATUS_VALIDATED, 'excluded' => 0], 'id');
             foreach ($lines as $line) {
                 $data = (array) json_decode((string) $line->data, true);
                 $values = (array) ($data['values'] ?? []);
@@ -357,6 +453,10 @@ class individual {
 
         if ($rubric === '') {
             return [];
+        }
+        $store = self::preloaded((int) $agent->campaignid, (int) $agent->id);
+        if ($store && isset($store['declared'][$rubric])) {
+            return $store['declared'][$rubric][(int) $agent->id] ?? [];
         }
         $lines = [];
         $params = ['campaignid' => $agent->campaignid, 'agentid' => $agent->id, 'rubric' => $rubric];
@@ -412,8 +512,9 @@ class individual {
         // Sans seuil réglé, seul un titre retrouvé en entier rapproche une référence de HAL.
         $threshold = (float) ($settings->number('seuil_similarite_titre') ?? 1);
         $hal = [];
-        $lines = $DB->get_records('ose_source_line', ['campaignid' => $campaign->id, 'agentid' => $agent->id,
-            'sourcetype' => \mod_ose\local\source\c2::CODE], 'id');
+        $store = self::preloaded((int) $campaign->id, (int) $agent->id);
+        $lines = $store ? ($store['hal'][(int) $agent->id] ?? []) : $DB->get_records('ose_source_line', [
+            'campaignid' => $campaign->id, 'agentid' => $agent->id, 'sourcetype' => \mod_ose\local\source\c2::CODE], 'id');
         foreach ($lines as $line) {
             $data = (array) json_decode((string) $line->data, true);
             $halid = (string) ($data['halid'] ?? '');

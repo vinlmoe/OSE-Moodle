@@ -1049,17 +1049,17 @@
         },
         {
             "id": "ripec_c2_valeur_point",
-            "label": "Valeur du point RIPEC C2",
+            "label": "Valeur fixe du point RIPEC C2 (sans enveloppe)",
             "value": 100,
             "unit": "€",
-            "description": "Missions : montant = points × valeur. [À CONFIRMER]"
+            "description": "Missions : montant = points × valeur, lue seulement si l'enveloppe annuelle vaut 0. [À CONFIRMER]"
         },
         {
-            "id": "ripec_c2_plafond_agent",
-            "label": "Plafond de points RIPEC C2 par agent, toutes missions",
-            "value": 60,
-            "unit": "points",
-            "description": "Missions : dépassement signalé au validateur, 0 pour aucun plafond. [À CONFIRMER]"
+            "id": "ripec_c2_enveloppe",
+            "label": "Enveloppe annuelle RIPEC C2",
+            "value": 0,
+            "unit": "€",
+            "description": "Missions : somme annuelle répartie au prorata des points ; valeur du point = enveloppe ÷ total des points, ce que les plafonds retiennent étant réparti entre les autres agents. 0 : valeur fixe du point. Montant à saisir. [À CONFIRMER]"
         }
     ],
     "tables": [
@@ -1583,7 +1583,7 @@
         },
         {
             "id": "ripec_c2_groupes",
-            "label": "Plafond de points RIPEC C2 par agent, par groupe de mission",
+            "label": "Plafond RIPEC C2 par agent (€), selon le groupe de mission ; le plus élevé des groupes de ses missions s'applique",
             "keys": [
                 "groupe"
             ],
@@ -1592,19 +1592,19 @@
                     "keys": [
                         "G1"
                     ],
-                    "value": 40
+                    "value": 18000
                 },
                 {
                     "keys": [
                         "G2"
                     ],
-                    "value": 25
+                    "value": 12000
                 },
                 {
                     "keys": [
                         "G3"
                     ],
-                    "value": 10
+                    "value": 6000
                 }
             ]
         }

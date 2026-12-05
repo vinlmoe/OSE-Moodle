@@ -339,15 +339,25 @@ if (!$closed && $missions) {
         'class' => 'form-inline mb-3 ose-assign-form']);
 }
 
-// RIPEC C2 : points par agent et par groupe, montant, plafonds.
+// RIPEC C2 : points par agent et par groupe, valeur du point, montant plafonné.
+$distribution = $ripec->distribution();
+$money = static function (float $value): string {
+    return format_float($value, 2);
+};
+$mode = $distribution->budget > 0
+    ? get_string('ripecc2modebudget', 'mod_ose', (object) ['budget' => $money($distribution->budget),
+        'points' => ripec_c2::format($distribution->points), 'value' => format_float($distribution->pointvalue, 4),
+        'distributed' => $money($distribution->distributed), 'leftover' => $money($distribution->leftover)])
+    : get_string('ripecc2modefixed', 'mod_ose', (object) ['value' => $money($distribution->pointvalue)]);
+$groupceilings = array_map(static function (string $group, float $ceiling) use ($money): string {
+    return $group . ' : ' . ($ceiling > 0 ? $money($ceiling) . ' €' : get_string('ripecc2noceiling', 'mod_ose'));
+}, array_keys($ripec->groups()), $ripec->groups());
 echo $OUTPUT->heading(get_string('ripecc2', 'mod_ose'), 3);
-echo html_writer::tag('p', get_string('ripecc2_help', 'mod_ose', (object) [
-    'value' => ripec_c2::format($ripec->point_value()),
-    'ceiling' => $ripec->ceiling() > 0 ? ripec_c2::format($ripec->ceiling()) : get_string('ripecc2noceiling', 'mod_ose'),
-    'groups' => implode(', ', array_map(static function (string $group, float $ceiling): string {
-        return $group . ' : ' . ($ceiling > 0 ? ripec_c2::format($ceiling) : get_string('ripecc2noceiling', 'mod_ose'));
-    }, array_keys($ripec->groups()), $ripec->groups())) ?: '–',
-]));
+if ($ripec->legacy()) {
+    echo $OUTPUT->notification(get_string('ripecc2legacy', 'mod_ose'), 'warning', false);
+}
+echo html_writer::tag('p', get_string('ripecc2_help', 'mod_ose', (object) ['mode' => $mode,
+    'groups' => implode(', ', $groupceilings) ?: '–']));
 $summary = $ripec->summary();
 if ($summary) {
     echo $OUTPUT->download_dataformat_selector(
@@ -368,18 +378,20 @@ if ($summary) {
     }
     $table->head = array_merge([get_string('agent', 'mod_ose')], array_map(static function (string $group): string {
         return $group === '' ? get_string('missionc2nogroup', 'mod_ose') : $group;
-    }, $groupnames), [get_string('ripecc2total', 'mod_ose'), get_string('ripecc2amount', 'mod_ose'),
-        get_string('ripecc2alerts', 'mod_ose')]);
+    }, $groupnames), [get_string('ripecc2total', 'mod_ose'), get_string('ripecc2rawamount', 'mod_ose'),
+        get_string('ripecc2alerts', 'mod_ose'), get_string('ripecc2amount', 'mod_ose')]);
     foreach ($summary as $agent) {
         $row = [s($agent->name)];
         foreach ($groupnames as $group) {
             $row[] = isset($agent->groups[$group]) ? ripec_c2::format($agent->groups[$group]) : '';
         }
         $row[] = ripec_c2::format($agent->total);
-        $row[] = format_float($agent->amount, 2);
-        $row[] = $agent->alerts ? implode(' ', array_map(static function (string $alert): string {
-            return ose_render_status_badge($alert, 'badge-danger');
-        }, $agent->alerts)) : ose_render_status_badge(get_string('ripecc2ok', 'mod_ose'), 'badge-success');
+        $row[] = $money($agent->rawamount);
+        $ceiling = $agent->ceiling > 0 ? $money($agent->ceiling) . ' (' . s($agent->ceilinggroup) . ') ' : '';
+        $row[] = $ceiling . ($agent->alerts ? implode(' ', array_map(static function (string $alert): string {
+            return ose_render_status_badge($alert, 'badge-warning');
+        }, $agent->alerts)) : ose_render_status_badge(get_string('ripecc2ok', 'mod_ose'), 'badge-success'));
+        $row[] = html_writer::tag('strong', $money($agent->amount));
         $table->data[] = $row;
     }
     echo html_writer::table($table);

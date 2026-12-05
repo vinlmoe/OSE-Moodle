@@ -109,6 +109,12 @@ class vocabulary {
     /** Préfixe des résultats enregistrés du paiement. */
     const RESULT_PAY = 'pay:';
 
+    /** Préfixe des charges par type enregistrées pour les tableaux de bord (une par type, même nulle). */
+    const RESULT_DASH_CHARGE = 'dash:charge:';
+
+    /** Préfixe des charges par nature d'activité enregistrées pour les tableaux de bord. */
+    const RESULT_DASH_NATURE = 'dash:nature:';
+
     /**
      * Identifiants de base du bilan pour un paramétrage : colonnes de base et une par circuit.
      *

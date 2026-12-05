@@ -29,9 +29,12 @@ ligne par affectation, attribuée à l'agent sans rapprochement de nom. Le dép�
 Reprise de la campagne précédente proposée (catalogue et affectations).
 Mission tenue à plusieurs : quote-part en pourcentage par titulaire (100 par défaut) ; eqTD et
 points RIPEC C2 accordés au prorata, sauf valeur saisie ; somme des quotes-parts signalée au-delà
-de 100 %. RIPEC C2 : points et groupe (G1, G2, G3) par mission ; valeur du point, plafond par
-agent et plafond par agent et par groupe dans le paramétrage ; dépassements signalés (page des
-missions, page de l'agent chez le validateur), jamais corrigés ; export RH par affectation.
+de 100 %. RIPEC C2 : points et groupe (G1, G2, G3) par mission ; enveloppe annuelle répartie au
+prorata des points (valeur du point = enveloppe ÷ total des points ; valeur fixe sans enveloppe) ;
+plafond en euros par groupe (G1 18 000, G2 12 000, G3 6 000), l'agent ayant le plus élevé des
+groupes de ses missions ; montant ramené au plafond, ce que les plafonds retiennent réparti entre
+les autres agents ; plafonnements affichés (page des missions, page de l'agent chez le
+validateur) ; export RH par affectation.
 
 3. RÉFÉRENTS DE STAGE (lien avec StageCompagnon, mod_stage)
 Connecteur « stage » (type C3), disponible si mod_stage est installé. Réglages de la campagne :
@@ -81,8 +84,9 @@ CRITÈRES D'ACCEPTATION
   « preuve par l'agent » sans pièce est signalée, avec pièce ne l'est plus.
 - Un lot S13 donne des lignes de formation avec preuve versée.
 - Missions : deux affectations donnent deux lignes de mission préremplies, avec leurs eqTD ; une
-  mission partagée à 50/50 donne à chacun la moitié des eqTD et des points ; un dépassement de
-  plafond C2 (groupe ou agent) est signalé.
+  mission partagée à 50/50 donne à chacun la moitié des eqTD et des points ; un agent qui a une
+  mission G3 et une G2 est plafonné à 12 000 € ; l'enveloppe est entièrement répartie tant qu'un
+  agent reste sous son plafond.
 - Référents : un instantané sur deux activités mod_stage donne une ligne par couple ; rejoué sans
   changement, aucun nouveau lot ; un enseignant sans fiche est signalé.
 - Thèses : seules les soutenances de la période et de l'état minimal sont retenues ; un titre

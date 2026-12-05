@@ -103,6 +103,7 @@ class dashboard {
         $calculator = new campaign_calculator($settings);
         $agents = bilan::agents((int) $campaign->id, ['deptid' => $deptid]);
         $values = bilan::values((int) $campaign->id, array_keys($agents));
+        $stored = self::stored_charges((int) $campaign->id, array_keys($agents));
         $rows = [];
         $natures = [];
         $totals = ['retained' => decimal::zero(), 'obligation' => decimal::zero(), 'topay' => decimal::zero(),
@@ -112,16 +113,34 @@ class dashboard {
                 'dept' => (string) ($agent->deptname ?? ''),
                 'status' => (string) $agent->status, 'charges' => array_fill_keys(self::CHARGES, decimal::zero()), 'natures' => []]
                 + self::amounts($settings->content, $values[(int) $agent->id] ?? []));
-            $output = agent_output::compute($calculator, $agent);
-            foreach ($output->retained() as $line) {
-                if ($line->eqtd === null) {
-                    continue;
+            if (isset($stored[(int) $agent->id])) {
+                // Charges enregistrées avec le bilan : rien à recalculer.
+                foreach ($stored[(int) $agent->id] as $item => $value) {
+                    if (strpos($item, vocabulary::RESULT_DASH_CHARGE) === 0) {
+                        $charge = substr($item, strlen(vocabulary::RESULT_DASH_CHARGE));
+                        if (isset($row->charges[$charge])) {
+                            $row->charges[$charge] = $value;
+                        }
+                    } else {
+                        $nature = substr($item, strlen(vocabulary::RESULT_DASH_NATURE));
+                        $natures[$nature] = true;
+                        $row->natures[$nature] = $value;
+                    }
                 }
-                $charge = self::charge($settings, $line);
-                $row->charges[$charge] = $row->charges[$charge]->add($line->eqtd);
-                $nature = individual::nature($settings, $line);
-                $natures[$nature] = true;
-                $row->natures[$nature] = ($row->natures[$nature] ?? decimal::zero())->add($line->eqtd);
+            } else {
+                // Résultats enregistrés avant que les charges ne le soient : calcul de l'agent.
+                $output = agent_output::compute($calculator, $agent);
+                foreach ($output->retained() as $line) {
+                    if ($line->eqtd === null) {
+                        continue;
+                    }
+                    $charge = self::charge($settings, $line);
+                    $row->charges[$charge] = $row->charges[$charge]->add($line->eqtd);
+                    $nature = \core_text::substr(individual::nature($settings, $line), 0, 130);
+                    $natures[$nature] = true;
+                    $row->natures[$nature] = ($row->natures[$nature] ?? decimal::zero())->add($line->eqtd);
+                }
+                unset($output);
             }
             foreach (['retained', 'obligation', 'topay'] as $key) {
                 $totals[$key] = $totals[$key]->add($row->$key);
@@ -133,9 +152,39 @@ class dashboard {
                 $totals['natures'][$key] = ($totals['natures'][$key] ?? decimal::zero())->add($value);
             }
             $rows[] = $row;
-            unset($output);
         }
         return ['agents' => $rows, 'natures' => array_keys($natures), 'totals' => $totals];
+    }
+
+    /**
+     * Charges enregistrées avec le bilan, par agent : seuls les agents dont les charges ont été
+     * enregistrées (un résultat par type, même nul) sont rendus.
+     *
+     * @param int $campaignid Campagne.
+     * @param int[] $agentids Agents.
+     * @return array Agent => résultat (dash:…) => eqTD.
+     */
+    public static function stored_charges(int $campaignid, array $agentids): array {
+        global $DB;
+
+        if (!$agentids) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal($agentids, SQL_PARAMS_NAMED);
+        $params += ['campaignid' => $campaignid, 'kind' => campaign_calculator::KIND_VALIDATED,
+            'mode' => campaign_calculator::MODE_REALISED, 'dash' => $DB->sql_like_escape('dash:') . '%'];
+        $select = "campaignid = :campaignid AND kind = :kind AND mode = :mode AND agentid $insql AND "
+            . $DB->sql_like('item', ':dash');
+        $values = [];
+        $rs = $DB->get_recordset_select('ose_result', $select, $params, 'id', 'id, agentid, item, value');
+        foreach ($rs as $row) {
+            $values[(int) $row->agentid][$row->item] = $row->value === null ? decimal::zero() : decimal::of((string) $row->value);
+        }
+        $rs->close();
+        // Un agent n'est complet que si ses charges par type sont toutes là.
+        return array_filter($values, static function (array $items): bool {
+            return isset($items[vocabulary::RESULT_DASH_CHARGE . self::CHARGES[0]]);
+        });
     }
 
     /**
@@ -150,6 +199,39 @@ class dashboard {
         $agents = bilan::agents((int) $campaign->id);
         $values = bilan::values((int) $campaign->id, array_keys($agents));
         $director = $settings->text('these_role_director');
+        $rows = [];
+        individual::preload($campaign, $agents, $settings);
+        try {
+            $rows = self::direction_rows($campaign, $settings, $agents, $values, $director);
+        } finally {
+            individual::release();
+        }
+        foreach ($rows as $row) {
+            $row->average = $row->ec ? $row->ecretained->div(decimal::of((string) $row->ec)) : null;
+        }
+        uasort($rows, static function ($a, $b): int {
+            return strcmp($a->dept, $b->dept);
+        });
+        return array_values($rows);
+    }
+
+    /**
+     * Lignes de la synthèse de la direction générale, par département.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param settings $settings Paramétrage.
+     * @param \stdClass[] $agents Agents du bilan.
+     * @param array $values Résultats du bilan par agent.
+     * @param string $director Rôle de directeur de thèse.
+     * @return \stdClass[] Département => ligne.
+     */
+    private static function direction_rows(
+        \stdClass $campaign,
+        settings $settings,
+        array $agents,
+        array $values,
+        string $director
+    ): array {
         $rows = [];
         foreach ($agents as $agent) {
             $key = (int) $agent->deptid;
@@ -176,13 +258,7 @@ class dashboard {
                 $row->theses += $these->campaign === (string) $campaign->label && $these->role === $director ? 1 : 0;
             }
         }
-        foreach ($rows as $row) {
-            $row->average = $row->ec ? $row->ecretained->div(decimal::of((string) $row->ec)) : null;
-        }
-        uasort($rows, static function ($a, $b): int {
-            return strcmp($a->dept, $b->dept);
-        });
-        return array_values($rows);
+        return $rows;
     }
 
     /**
@@ -201,27 +277,32 @@ class dashboard {
         $rows = [];
         $years = [];
         $positions = [];
-        foreach ($agents as $agent) {
-            $publications = individual::publications($campaign, $agent, $settings);
-            $nothal = count(array_filter($publications['declared'], static function ($publication): bool {
-                return $publication->hal === '';
-            }));
-            foreach ($publications['all'] as $doc) {
-                $year = $doc->year !== '' ? $doc->year : get_string('individualnodate', 'mod_ose');
-                $years[$year] = ($years[$year] ?? 0) + 1;
-                $position = $doc->position !== '' ? $doc->position : get_string('none');
-                $positions[$position] = ($positions[$position] ?? 0) + 1;
-            }
-            foreach ($publications['declared'] as $publication) {
-                if ($publication->hal === '') {
-                    $year = $publication->year !== '' ? $publication->year : get_string('individualnodate', 'mod_ose');
+        individual::preload($campaign, $agents, $settings);
+        try {
+            foreach ($agents as $agent) {
+                $publications = individual::publications($campaign, $agent, $settings);
+                $nothal = count(array_filter($publications['declared'], static function ($publication): bool {
+                    return $publication->hal === '';
+                }));
+                foreach ($publications['all'] as $doc) {
+                    $year = $doc->year !== '' ? $doc->year : get_string('individualnodate', 'mod_ose');
                     $years[$year] = ($years[$year] ?? 0) + 1;
+                    $position = $doc->position !== '' ? $doc->position : get_string('none');
+                    $positions[$position] = ($positions[$position] ?? 0) + 1;
                 }
+                foreach ($publications['declared'] as $publication) {
+                    if ($publication->hal === '') {
+                        $year = $publication->year !== '' ? $publication->year : get_string('individualnodate', 'mod_ose');
+                        $years[$year] = ($years[$year] ?? 0) + 1;
+                    }
+                }
+                $rows[] = (object) ['name' => trim($agent->lastname . ' ' . $agent->firstname),
+                    'dept' => (string) ($agent->deptname ?? ''), 'declared' => count($publications['declared']),
+                    'nothal' => $nothal, 'halonly' => count($publications['hal']),
+                    'expertises' => count(individual::declared($agent, $settings->text('rubrique_expertises')))];
             }
-            $rows[] = (object) ['name' => trim($agent->lastname . ' ' . $agent->firstname),
-                'dept' => (string) ($agent->deptname ?? ''), 'declared' => count($publications['declared']),
-                'nothal' => $nothal, 'halonly' => count($publications['hal']),
-                'expertises' => count(individual::declared($agent, $settings->text('rubrique_expertises')))];
+        } finally {
+            individual::release();
         }
         ksort($years);
         arsort($positions);

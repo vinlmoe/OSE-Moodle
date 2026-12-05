@@ -313,7 +313,10 @@ if (!$items) {
         $row[] = ose_render_actions($actions);
         $table->data[] = $row;
     }
-    echo html_writer::table($table);
+    // Tableau défilant au clavier : la zone qui défile prend le focus et porte le nom de la section.
+    $table->responsive = false;
+    echo html_writer::div(html_writer::table($table), 'table-responsive', ['tabindex' => 0, 'role' => 'region',
+        'aria-label' => get_string('configsection_' . $section, 'mod_ose')]);
 }
 
 echo $OUTPUT->footer();

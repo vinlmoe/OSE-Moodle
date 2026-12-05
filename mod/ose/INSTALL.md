@@ -517,7 +517,14 @@ Aides à la saisie :
   de la liste nommée par la clé `suggest` de la définition du champ, puis les valeurs déjà
   saisies dans ce dépôt. Pas de suggestion pour le commentaire et les heures. La saisie filtre
   sans tenir compte des accents ni de la casse ; flèches, Entrée et Échap au clavier. Sans
-  JavaScript, des listes de données HTML jouent le même rôle.
+  JavaScript, des listes de données HTML jouent le même rôle ;
+- recopie de la ligne du dessus : le bouton « Recopier » d'une ligne (à partir de la deuxième)
+  remplit ses cellules vides avec celles de la ligne précédente, sans rien écraser de ce qui est
+  déjà saisi ; il suffit ensuite de changer ce qui diffère (date, heures…). Avec JavaScript
+  (module AMD `mod_ose/grid_fill`), la recopie se fait sur place et un lecteur d'écran l'annonce ;
+  Ctrl+D (Cmd+D sur Mac) dans une cellule y recopie la cellule du dessus, comme dans un tableur.
+  Sans JavaScript, ou pour la première ligne d'une page dont la ligne du dessus est sur la page
+  précédente, le bouton envoie la page et le serveur fait la même recopie.
 
 Le format de date reste indiqué. « Enregistrer et vérifier » garde un brouillon et affiche sous chaque
 ligne les remarques de l'analyse (valeur illisible, champ obligatoire vide, nom non reconnu,
@@ -1310,6 +1317,12 @@ dataformat.
 - Direction de la recherche : publications déclarées, absentes de HAL, HAL non déclarées,
   production par année, place dans les auteurs, expertises.
 
+La charge par type et par nature de chaque agent est enregistrée avec son bilan (résultats
+`dash:charge:<type>` et `dash:nature:<nature>` du jeu validé) : l'onglet « Par département » la
+relit sans refaire le calcul de chaque agent (300 agents : 0,06 s au lieu de 11,7 s). Un agent
+dont le bilan a été calculé avant 0.12.0 est calculé à l'affichage, comme avant, jusqu'au
+prochain recalcul de la campagne (page « Recalcul »).
+
 ## 17. Exports et API
 
 `exports.php` (`mod/ose:export`) : bilan de paiement (xlsx), extrait CNECA (xlsx, une ligne par
@@ -1375,16 +1388,29 @@ quote-part dans son commentaire. Le catalogue affiche la somme des quotes-parts 
 et la signale au-delà de 100 %, sans la bloquer.
 
 **RIPEC C2.** Une mission porte aussi des points RIPEC C2 et un groupe (G1, G2, G3 dans le jeu
-livré). Le paramétrage donne la valeur du point (`ripec_c2_valeur_point`, en euros), le plafond
-de points par agent toutes missions (`ripec_c2_plafond_agent`, 0 pour aucun) et, dans la table
-`ripec_c2_groupes`, le plafond de points par agent pour chaque groupe. La section « RIPEC C2 » de la
-page des missions totalise les points par agent et par groupe, en déduit le montant et signale
-chaque dépassement de plafond ; le validateur le voit en tête de la page de l'agent. Rien n'est
-plafonné d'office. L'export RH (csv, xlsx, ods… par l'API dataformat) donne une ligne par
-affectation : matricule, agent, mission, groupe, quote-part, points, valeur du point, montant,
-total de l'agent et dépassements. Les points C2 n'entrent ni dans le service ni dans le bilan de
-paiement des heures. Les valeurs du jeu 2025-2026 (100 € le point, plafonds 60, 40, 25 et 10
-points) sont marquées « [À CONFIRMER] ».
+livré). Les points d'un agent sont convertis en euros :
+
+- valeur du point : une enveloppe annuelle (`ripec_c2_enveloppe`, en euros) est répartie au
+  prorata des points, soit enveloppe ÷ total des points de la campagne ; sans enveloppe (0), la
+  valeur fixe `ripec_c2_valeur_point` s'applique ;
+- plafond : la table `ripec_c2_groupes` donne un plafond en euros par groupe (G1 18 000 €,
+  G2 12 000 €, G3 6 000 €) ; un agent qui a des missions de plusieurs groupes a le plafond le
+  plus élevé d'entre eux (une mission G3 et une G2 : 12 000 €). Son montant est ramené à ce
+  plafond ;
+- avec une enveloppe, ce que les plafonds retiennent est réparti entre les agents qui restent sous
+  le leur, au prorata de leurs points, et ainsi de suite jusqu'à épuiser l'enveloppe ; si tout le
+  monde est au plafond, le reliquat non réparti est affiché.
+
+La section « RIPEC C2 » de la page des missions rappelle l'enveloppe, la valeur du point, le
+montant réparti et le reliquat, puis donne par agent ses points par groupe, le montant avant
+plafond, le plafond qui s'applique (et s'il a joué) et le montant retenu ; le validateur voit les
+plafonnements en tête de la page de l'agent. Une mission sans groupe, ou d'un groupe absent de la
+table, ne donne pas de plafond et est signalée. L'export RH (csv, xlsx, ods… par l'API
+dataformat) donne une ligne par affectation : matricule, agent, mission, groupe, quote-part,
+points, valeur du point, montant de l'affectation (montant de l'agent au prorata de ses points),
+total de points, plafond et montant de l'agent, remarques. Les points C2 n'entrent ni dans le
+service ni dans le bilan de paiement des heures. L'enveloppe du jeu 2025-2026 vaut 0 (à saisir)
+et la valeur fixe du point 100 €, marquées « [À CONFIRMER] ».
 
 ### Référents de stage et thèses
 
@@ -1432,6 +1458,61 @@ les types de formation suivent avec le paramétrage. L'export des données perso
 agent comprend ses affectations, ses lignes d'instantané et ses preuves ; leur effacement les
 supprime, et l'auteur d'une modification est dissocié.
 
+## 19. Tests de charge et de design
+
+Trois scripts, à lancer sur un site de développement (jamais en production), vérifient le module
+avec un volume réaliste et repèrent les pages lentes, les incohérences de données et les défauts
+de présentation. Ils ne font pas partie des suites PHPUnit et Behat.
+
+**1. Jeu de charge** (`tests/load/generate.php`, mode développeur exigé) : un cours `OSELOAD`,
+300 agents dans 10 départements, 200 lignes d'enseignement par agent (une sur dix corrigée par
+l'agent, une sur vingt non réalisée, valeurs de liste lues dans le paramétrage), un lot S8
+accepté, une mission par agent (missions partagées à 50/50), 600 référents et 600 rôles de thèse ;
+recalcul, dépôt des déclarations (sauf une sur quinze), vérification, validation des deux tiers
+des agents (tous avec `--state=validee`, et OSE individuels mis à disposition). Comptes
+`oseload_manager`, `oseload_validator`, `oseload_agent1` à `3`.
+
+```bash
+php mod/ose/tests/load/generate.php --agents=300 --lines=200 --reset
+```
+
+**2. Invariants** (`tests/load/check.php --campaignid=N`), code de sortie non nul au moindre
+écart : lignes sans eqTD, d'un agent inconnu ou en double ; valeurs hors des listes du
+paramétrage ; déclaration déposée sans suivi de vérification, lignes de vérification orphelines
+ou en double ; agent validé sans bilan ; colonnes du bilan dont la somme diffère du retenu ;
+lignes retenues ≠ retenu du bilan ; charges du tableau de bord ≠ lignes retenues ; missions
+attribuées au-delà de 100 % ; RIPEC C2 (points par groupe, montant sous le plafond, enveloppe = réparti + reliquat) ; instantanés rattachés au mauvais agent. Il
+signale aussi, sans erreur, les OSE individuels à remettre à disposition.
+
+**3. Parcours des pages** (`tests/load/audit.js`, Node et Playwright, axe-core en option) : pour
+chaque compte, parcours en largeur des liens du module depuis l'accueil et l'administration
+(deux adresses par forme d'URL), puis pour chaque page :
+
+- temps serveur, requêtes en lecture et en écriture, mémoire (pied de page de performance de
+  Moodle, `$CFG->perfdebug = 15`), erreurs PHP, messages de débogage, exceptions, erreurs
+  JavaScript, ressources en échec ; un refus d'accès à un point d'entrée est attendu pour un
+  rôle sans droit, un refus atteint par un lien est signalé avec la page qui le propose ;
+- design, sur un bureau (1366 px) et un téléphone (390 px) : débordement horizontal avec
+  l'élément en cause, tableaux plus larges que l'écran, cibles tactiles de moins de 24 px,
+  règles WCAG 2.1 A et AA d'axe-core sur la zone principale (contrastes, libellés, zones
+  défilantes au clavier…).
+
+```bash
+node mod/ose/tests/load/audit.js --base=http://localhost:8000 --cmid=N \
+    --users=oseload_manager,oseload_validator,oseload_agent1 --password=... --axe --out=audit
+```
+
+Seuils : `--slow=1000` (ms serveur), `--queries=300` (lectures). Rapport `audit.md` (une ligne par
+page et ses remarques) et `audit.json`.
+
+Mesures de la version 0.12.0 (PHP 8.3, PostgreSQL 16, serveur intégré de PHP, 300 agents,
+60 300 lignes, 275 pages parcourues pour trois rôles) : aucune page au-delà d'une seconde (médiane
+225 ms, 95 % sous 450 ms, au plus 843 ms pour l'accueil du gestionnaire), au plus 109 requêtes par
+page, aucune règle WCAG en échec. Avant les corrections de cette version : tableau de bord par
+département 11,7 s, prévisionnel 1,4 s, onglets direction et recherche près de 890 requêtes, page
+de l'agent chez le validateur 655 requêtes. Recalcul complet de la campagne : 3 min environ (tâche
+ad hoc). MariaDB n'a pas été mesuré.
+
 ## Tests unitaires
 
 Depuis un Moodle où le module est installé et l'environnement de test initialisé :
@@ -1472,9 +1553,9 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/behat/campaign.feature` | Un gestionnaire crée une campagne, l'ouvre en collecte puis la ramène en préparation ; chaque rôle arrive sur sa page et ne voit que ce qui le concerne |
 | `tests/behat/parameters.feature` | Un gestionnaire modifie un coefficient et une formule (une formule fautive est refusée), utilise le banc d'essai, lance la simulation, enregistre ; la version précédente reste consultable ; chargement du jeu livré et import JSON ; un agent voit sa situation et pas le paramétrage |
 | `tests/behat/referentials.feature` | Département et affectation d'un agent ; import du SLE et rapprochement ; correspondance des colonnes saisie puis mémorisée ; rapprochement d'un nom et alias ; import sans fichier refusé ; le responsable d'un département lit ses collègues et eux seuls |
-| `tests/line_reassigner_test.php` | Proposition d'un responsable confirmée par les deux collègues puis appliquée, réappliquée après un nouveau dépôt identique, annulée sur un lot accepté qui le reste ; décisions directes du gestionnaire, co-intervention, nom non reconnu attribué à deux enseignants ; périmètre du responsable et du déposant, identifiant hors périmètre ignoré, fin de la collecte ; enseignant : ses lignes, celles des collègues par recherche précise, proposition limitée à ce qui le concerne, contestation motivée, arbitrage refusé puis accepté ; collègue sans compte, retrait d'une proposition ; grille : sélecteur de date, oui/non, suggestions, plusieurs noms ; fusion d'une page avec suppression, correction et ajout, renumérotation, vérification à blanc sans file de noms ; résumé lisible d'une ligne |
+| `tests/line_reassigner_test.php` | Proposition d'un responsable confirmée par les deux collègues puis appliquée, réappliquée après un nouveau dépôt identique, annulée sur un lot accepté qui le reste ; décisions directes du gestionnaire, co-intervention, nom non reconnu attribué à deux enseignants ; périmètre du responsable et du déposant, identifiant hors périmètre ignoré, fin de la collecte ; enseignant : ses lignes, celles des collègues par recherche précise, proposition limitée à ce qui le concerne, contestation motivée, arbitrage refusé puis accepté ; collègue sans compte, retrait d'une proposition ; grille : sélecteur de date, oui/non, suggestions, plusieurs noms ; fusion d'une page avec suppression, correction et ajout, renumérotation, vérification à blanc sans file de noms ; recopie de la ligne du dessus (cellules vides seules, ligne du dessus sur la page précédente) ; résumé lisible d'une ligne |
 | `tests/behat/grid_reassign.feature` | Un responsable dépose un fichier puis le corrige en ligne : une cellule corrigée, une ligne supprimée, une ligne ajoutée avec un nom inconnu signalé puis corrigé ; un responsable propose de rendre un cours à une collègue, le collègue concerné confirme, le gestionnaire applique puis annule ; un enseignant déclare un cours partagé, le collègue conteste avec un motif, le gestionnaire refuse |
-| `tests/behat/deposits.feature` | Un chef de service dépose une source S8, le gestionnaire la rejette avec un motif, le chef redépose, le gestionnaire accepte ; saisie dans la grille en ligne, brouillon puis dépôt ; un agent non désigné n'a pas de page de dépôt ; le gestionnaire ajoute une source attendue, relance un retardataire et personnalise un courriel |
+| `tests/behat/deposits.feature` | Un chef de service dépose une source S8, le gestionnaire la rejette avec un motif, le chef redépose, le gestionnaire accepte ; saisie dans la grille en ligne, recopie de la ligne du dessus dans les cellules vides, brouillon puis dépôt ; un agent non désigné n'a pas de page de dépôt ; le gestionnaire ajoute une source attendue, relance un retardataire et personnalise un courriel |
 | `tests/behat/connectors.feature` | Page des connecteurs et réglages des publications ; chargement du jeu de règles, dépôt du fichier d'extraction, compteurs, simulation puis application d'une règle, déplacement et désactivation, contrôles, acceptation du lot ; un agent n'atteint pas les connecteurs |
 | `tests/behat/prefill.feature` | Un gestionnaire génère le préremplissage (tâche ad hoc), lève un contrôle bloquant en donnant un département à un agent, publie la déclaration d'un agent ; l'agent trouve sa déclaration publiée, un agent non publié rien |
 | `tests/declaration_test.php` | Service web `save_line` : commentaire exigé, ligne d'un autre agent, champ verrouillé, rubrique fermée, version périmée refusés ; mode prévisionnel ; ajout et suppression ; soumission bloquée puis faite, accusé unique, rappel ; non déposée, traitement sur l'initiale ; accès de l'agent, du responsable et rubriques confidentielles ; synthèse ; export puis import xlsx sans différence ; 800 lignes dans les limites par défaut de PHP ; rappels J-14, J-7, J-1 et copie aux responsables |
@@ -1483,10 +1564,10 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/behat/verification.feature` | Un validateur part de sa page d'arrivée, ouvre l'agent depuis la file, ramène une ligne à l'initiale (motif exigé), envoie une demande de confirmation à l'agent qui répond, valide la ligne, enregistre une ligne manuelle et valide l'agent ; registre et historique consultables ; l'agent voit l'arbitrage dans sa déclaration |
 | `tests/behat/calc.feature` | Un gestionnaire lance un recalcul complet en déclaration, lit le rapport qui attend sa confirmation, confirme, et le recalcul s'applique ; un autre rapport est écarté ; un agent n'atteint pas la page ; un agent ouvre le détail du calcul d'un indicateur de sa synthèse |
 | `tests/payment_test.php` | Paramétrage de paiement 2025-2026 sur fixtures : agent sous son service, au-delà du plafond HC, dérogatoires imputées sur un solde négatif et au-delà, TC été au-delà de 20, circuits pour information hors montant, congés, refus hors bilan ; cohérence lignes retenues = sous_plafond + CongSpe + TC été + dérogatoires + nonverif à 0,01 près ; colonnes déduites du paramétrage ; rôles contrôlés ; comparatif avec la campagne précédente |
-| `tests/outputs_test.php` | Ventilation CNECA d'un agent fictif couvrant chaque ligne et chaque colonne, sous-totaux, totaux, congés exclus ; « Non classé » et corrections tracées ; édition, code unique, page de vérification muette pour un code inconnu et « modifié » après changement ; PDF CNECA et OSE individuel fidèles à la page ; accès de l'agent à son seul OSE et à son seul tableau, par les pages et par l'adresse des fichiers ; mise à disposition et notifications une fois par version, réclamation acceptée qui rouvre l'agent, délai ; extrait et archive CNECA ; export du bilan de 300 agents en tâche ad hoc dans la mémoire par défaut ; tableaux de bord |
+| `tests/outputs_test.php` | Ventilation CNECA d'un agent fictif couvrant chaque ligne et chaque colonne, sous-totaux, totaux, congés exclus ; « Non classé » et corrections tracées ; édition, code unique, page de vérification muette pour un code inconnu et « modifié » après changement ; PDF CNECA et OSE individuel fidèles à la page ; accès de l'agent à son seul OSE et à son seul tableau, par les pages et par l'adresse des fichiers ; mise à disposition et notifications une fois par version, réclamation acceptée qui rouvre l'agent, délai ; extrait et archive CNECA ; export du bilan de 300 agents en tâche ad hoc dans la mémoire par défaut ; tableaux de bord ; charges enregistrées avec le bilan identiques au calcul de chaque agent |
 | `tests/behat/outputs.feature` | Un agent ne voit son OSE qu'une fois mis à disposition, le lit et télécharge son PDF ; un gestionnaire consulte le bilan et l'exporte |
-| `tests/activity_test.php` | Formation obligatoire réalisée dans l'OSE individuel ; preuve de l'agent manquante puis versée ; lot S13 en lignes de formation à preuve versée ; deux affectations de mission en deux lignes préremplies avec leurs eqTD ; quotes-parts (eqTD et points C2 au prorata, valeur saisie prioritaire, quote-part refusée hors de ]0 ; 100], somme au-delà de 100 %), plafonds RIPEC C2 par groupe et par agent, montant, export RH, quote-part dans la ligne préremplie ; reprise des missions ; instantané des référents sur deux activités `mod_stage`, rejoué sans nouveau lot, enseignant sans fiche signalé ; thèses filtrées par période et état minimal, titre confidentiel non copié ; confidentialité ; services web refusés à un tiers |
-| `tests/behat/activities.feature` | Un gestionnaire constitue le catalogue des missions, affecte deux agents (eqTD par défaut et accordé), verse au préremplissage puis rejoue sans nouveau lot ; une mission partagée à 60/40 donne eqTD, points C2 et montant par quote-part, un dépassement du plafond G1 est signalé ; tableaux partagés vides puis onglet des thèses ; un agent ne voit que ses lignes et n'atteint pas les missions |
+| `tests/activity_test.php` | Formation obligatoire réalisée dans l'OSE individuel ; preuve de l'agent manquante puis versée ; lot S13 en lignes de formation à preuve versée ; deux affectations de mission en deux lignes préremplies avec leurs eqTD ; quotes-parts (eqTD et points C2 au prorata, valeur saisie prioritaire, quote-part refusée hors de ]0 ; 100], somme au-delà de 100 %), RIPEC C2 (plafond le plus élevé des groupes de l'agent, montant plafonné, enveloppe répartie au prorata des points avec report de ce que les plafonds retiennent, reliquat), export RH, quote-part dans la ligne préremplie ; reprise des missions ; instantané des référents sur deux activités `mod_stage`, rejoué sans nouveau lot, enseignant sans fiche signalé ; thèses filtrées par période et état minimal, titre confidentiel non copié ; confidentialité ; services web refusés à un tiers |
+| `tests/behat/activities.feature` | Un gestionnaire constitue le catalogue des missions, affecte deux agents (eqTD par défaut et accordé), verse au préremplissage puis rejoue sans nouveau lot ; une mission partagée à 60/40 donne eqTD, points C2 et montant par quote-part, un montant au-delà du plafond G1 est ramené à 18 000 € ; tableaux partagés vides puis onglet des thèses ; un agent ne voit que ses lignes et n'atteint pas les missions |
 
 Les scénarios Behat n'utilisent pas JavaScript, sauf celui marqué `@javascript` dans
 `declaration.feature`, qui demande un navigateur.

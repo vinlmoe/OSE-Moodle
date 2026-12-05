@@ -180,26 +180,60 @@ class verification_view {
     }
 
     /**
+     * Lignes initiales, déclarées et arbitrages de lignes en vérification, lus en trois requêtes
+     * pour values() (une page qui montre toutes les lignes d'un agent).
+     *
+     * @param \stdClass[] $rows Lignes en vérification.
+     * @return array initial, line (avec flags), arbitration : identifiant => enregistrement.
+     */
+    public static function prefetch(array $rows): array {
+        global $DB;
+
+        $ids = ['initial' => [], 'line' => [], 'arbitration' => []];
+        foreach ($rows as $row) {
+            foreach (['initial' => 'initialid', 'line' => 'lineid', 'arbitration' => 'arbitrationid'] as $kind => $field) {
+                if (!empty($row->$field)) {
+                    $ids[$kind][] = (int) $row->$field;
+                }
+            }
+        }
+        $tables = ['initial' => ['ose_line_initial', 'id, rubric, data'], 'line' => ['ose_line', 'id, rubric, data, flags'],
+            'arbitration' => ['ose_arbitration', 'id, rubric, data']];
+        $cache = [];
+        foreach ($tables as $kind => [$table, $fields]) {
+            $cache[$kind] = $ids[$kind] ? $DB->get_records_list($table, 'id', array_unique($ids[$kind]), '', $fields) : [];
+        }
+        return $cache;
+    }
+
+    /**
      * Valeurs d'une ligne en vérification : initiale, déclarée et validée.
      *
      * @param \stdClass $row Ligne.
+     * @param array|null $cache Enregistrements lus par prefetch() ; sinon lus ici.
      * @return array [initial [rubric, data]|null, declared [rubric, data]|null, validated [rubric, data]|null]
      */
-    public static function values(\stdClass $row): array {
+    public static function values(\stdClass $row, ?array $cache = null): array {
         global $DB;
 
         $read = static function (?\stdClass $record): ?array {
             return $record ? ['rubric' => (string) $record->rubric, 'data' => (array) json_decode((string) $record->data, true)]
                 : null;
         };
+        $fetch = static function (string $kind, string $table, int $id) use ($cache, $DB): ?\stdClass {
+            if ($cache !== null) {
+                return $cache[$kind][$id] ?? null;
+            }
+            return $DB->get_record($table, ['id' => $id], 'id, rubric, data') ?: null;
+        };
         $initial = null;
         if ($row->initialid) {
-            $initial = $read($DB->get_record('ose_line_initial', ['id' => $row->initialid], 'id, rubric, data') ?: null);
+            $initial = $read($fetch('initial', 'ose_line_initial', (int) $row->initialid));
         }
         if ($row->arbitrationid) {
-            $declared = $read($DB->get_record('ose_arbitration', ['id' => $row->arbitrationid], 'id, rubric, data') ?: null);
+            $declared = $read($fetch('arbitration', 'ose_arbitration', (int) $row->arbitrationid));
         } else if ($row->lineid) {
-            $declared = $read($DB->get_record('ose_line', ['id' => $row->lineid], 'id, rubric, data') ?: null);
+            $declared = $read($fetch('line', 'ose_line', (int) $row->lineid));
         } else {
             $declared = $row->nature === classifier::NATURE_DELETED ? null : $initial;
         }

@@ -542,6 +542,65 @@ final class outputs_test extends \advanced_testcase {
     }
 
     /**
+     * Lecture d'avance des tableaux de bord : thèses, formations obligatoires, publications et
+     * lignes déclarées de chaque agent sont celles de la lecture agent par agent.
+     */
+    public function test_individual_preload(): void {
+        $dept = $this->generator->create_dept($this->campaign);
+        [$first] = $this->cneca_agent(['deptid' => $dept->id]);
+        [$second] = $this->cneca_agent(['deptid' => $dept->id, 'status' => 'PRAG']);
+        $settings = new \mod_ose\local\prefill\settings((int) $this->campaign->id);
+        $read = function (\stdClass $agent) use ($settings): array {
+            return [individual::theses($this->campaign, $agent, $settings), individual::mandatory($agent, $settings),
+                individual::publications($this->campaign, $agent, $settings),
+                individual::declared($agent, $settings->text('rubrique_expertises'))];
+        };
+        $agents = [(int) $first->id => $first, (int) $second->id => $second];
+        $alone = array_map($read, $agents);
+        $this->assertNotEmpty($alone[(int) $first->id][0]);
+        individual::preload($this->campaign, $agents, $settings);
+        try {
+            $this->assertEquals($alone, array_map($read, $agents));
+        } finally {
+            individual::release();
+        }
+    }
+
+    /**
+     * Tableau de bord du département : les charges enregistrées avec le bilan donnent les mêmes
+     * chiffres que le calcul de chaque agent, qui reste le repli des résultats plus anciens.
+     */
+    public function test_dashboard_stored_charges(): void {
+        global $DB;
+
+        $dept = $this->generator->create_dept($this->campaign);
+        [$agent] = $this->cneca_agent(['deptid' => $dept->id]);
+        $this->cneca_agent(['deptid' => $dept->id, 'status' => 'PRAG']);
+        $stored = dashboard::stored_charges((int) $this->campaign->id, [(int) $agent->id]);
+        $this->assertArrayHasKey((int) $agent->id, $stored);
+        $types = array_filter(array_keys($stored[(int) $agent->id]), static function (string $item): bool {
+            return strpos($item, vocabulary::RESULT_DASH_CHARGE) === 0;
+        });
+        $this->assertCount(count(dashboard::CHARGES), $types);
+        $fast = dashboard::department($this->campaign, (int) $dept->id);
+
+        $DB->delete_records_select('ose_result', $DB->sql_like('item', ':dash'), ['dash' => 'dash:%']);
+        $this->assertSame([], dashboard::stored_charges((int) $this->campaign->id, [(int) $agent->id]));
+        $slow = dashboard::department($this->campaign, (int) $dept->id);
+
+        $this->assertEqualsCanonicalizing($slow['natures'], $fast['natures']);
+        foreach ($slow['agents'] as $index => $row) {
+            foreach ($row->charges as $charge => $value) {
+                $this->assertSame($value->to_string(4), $fast['agents'][$index]->charges[$charge]->to_string(4), $charge);
+            }
+            $this->assertEqualsCanonicalizing(array_keys($row->natures), array_keys($fast['agents'][$index]->natures));
+            foreach ($row->natures as $nature => $value) {
+                $this->assertSame($value->to_string(4), $fast['agents'][$index]->natures[$nature]->to_string(4), $nature);
+            }
+        }
+    }
+
+    /**
      * Cellules imprimées du tableau sur la page (gabarit), par clé « ligne|colonne ».
      *
      * @param array $table Tableau.

@@ -18,13 +18,15 @@
     @template mod_ose/deposit_grid
 
     Grille de saisie d'une source : une ligne du tableau par élément, une colonne par champ.
-    Les remarques de la vérification s'affichent sous la ligne concernée. Sans JavaScript, les valeurs
+    Les remarques de la vérification s'affichent sous la ligne concernée. Le bouton « Recopier » d'une
+    ligne remplit ses cellules vides avec la ligne du dessus : sur place avec JavaScript (mod_ose/grid_fill,
+    qui ajoute Ctrl+D pour la cellule du dessus), par un envoi du formulaire sans. Sans JavaScript, les valeurs
     suggérées passent par des listes de données ; avec, le module mod_ose/combobox les remplace par une
     liste filtrée au clavier.
 
     Context variables required for this template:
     * columns - Liste de {label, required}.
-    * rows - Liste de {index, number, sheet, isnew, deletelabel, hasmessages, messages,
+    * rows - Liste de {index, number, sheet, isnew, cancopy, copylabel, deletelabel, hasmessages, messages,
       cells: [{name, value, label, list, separator, placeholder, inputmode, inputtype, isselect,
       options: [{value, label, selected}]}]}.
     * datalists - Liste de {id, values: [{value}]} : valeurs suggérées.
@@ -33,14 +35,15 @@
     Example context (json):
     {
         "columns": [{"label": "Agent", "required": true}, {"label": "Hours", "required": true}],
-        "rows": [{"index": 0, "number": 1, "sheet": "", "isnew": false, "deletelabel": "Delete row 1",
+        "rows": [{"index": 0, "number": 1, "sheet": "", "isnew": false, "cancopy": false, "copylabel": "",
+            "deletelabel": "Delete row 1",
             "hasmessages": true, "messages": ["Hours: \"two\" is not a number."],
             "cells": [{"name": "f_agent[0]", "value": "Bernard Luc", "label": "Agent, row 1", "list": "ose-grid-names",
                 "separator": ",", "placeholder": "", "inputmode": "text", "inputtype": "text", "isselect": false, "options": []},
                 {"name": "f_hours[0]", "value": "two", "label": "Hours, row 1", "list": "", "separator": "", "placeholder": "",
                 "inputmode": "decimal", "inputtype": "text", "isselect": false, "options": []}]}],
         "datalists": [{"id": "ose-grid-names", "values": [{"value": "Bernard Luc"}]}],
-        "colspan": 4
+        "colspan": 5
     }
 }}
 <div class="table-responsive mb-3">
@@ -51,12 +54,13 @@
                 {{#columns}}
                 <th scope="col" class="text-nowrap">{{label}}{{#required}} <abbr class="text-danger" title="{{#str}} required {{/str}}">*</abbr>{{/required}}</th>
                 {{/columns}}
+                <th scope="col" class="text-nowrap">{{#str}} gridcopy, mod_ose {{/str}}</th>
                 <th scope="col" class="text-nowrap">{{#str}} griddelete, mod_ose {{/str}}</th>
             </tr>
         </thead>
         <tbody>
             {{#rows}}
-            <tr class="{{#hasmessages}}table-danger{{/hasmessages}}{{#isnew}} ose-grid-new{{/isnew}}">
+            <tr class="{{#hasmessages}}table-danger{{/hasmessages}}{{#isnew}} ose-grid-new{{/isnew}}" data-ose-row="{{index}}">
                 <th scope="row" class="align-middle text-right">{{number}}<input type="hidden" name="sheet[{{index}}]" value="{{sheet}}"></th>
                 {{#cells}}
                 <td class="p-1">
@@ -71,6 +75,10 @@
                     {{/isselect}}
                 </td>
                 {{/cells}}
+                <td class="align-middle text-center">
+                    {{#cancopy}}<button type="submit" name="copyabove" value="{{index}}" class="btn btn-sm btn-outline-secondary ose-copyabove"
+                        data-ose-copyabove title="{{copylabel}}" aria-label="{{copylabel}}">{{#pix}} t/down, core {{/pix}}</button>{{/cancopy}}
+                </td>
                 <td class="align-middle text-center">
                     {{^isnew}}<input type="checkbox" name="del[{{index}}]" value="1" aria-label="{{deletelabel}}">{{/isnew}}
                 </td>
