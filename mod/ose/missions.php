@@ -18,6 +18,8 @@
  * Missions de la campagne : catalogue (libellé, eqTD par défaut, description) et tableau
  * missions × agents (eqTD accordés, commentaire). « Verser au préremplissage » lance le
  * connecteur interne « missions », qui crée un lot de source C5 soumis au contrôle habituel.
+ * Une mission tenue à plusieurs se partage par quotes-parts ; ses points RIPEC C2 suivent la
+ * même quote-part, sont rapprochés des plafonds et s'exportent pour les ressources humaines.
  *
  * @package   mod_ose
  * @copyright 2026 Sébastien Lefebvre
@@ -29,6 +31,7 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use core\output\notification;
 use mod_ose\local\activity\mission_manager;
+use mod_ose\local\activity\ripec_c2;
 use mod_ose\local\connector\sync_manager;
 
 $id = required_param('id', PARAM_INT);
@@ -36,6 +39,7 @@ $campaignid = optional_param('campaignid', 0, PARAM_INT);
 $action = optional_param('action', '', PARAM_ALPHA);
 $edit = optional_param('edit', 0, PARAM_INT);
 $filtermission = optional_param('mission', 0, PARAM_INT);
+$download = optional_param('download', '', PARAM_ALPHA);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -51,6 +55,18 @@ $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('missions', 'mod
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
 $closed = $campaign->state === \mod_ose\local\campaign_manager::STATE_CLOTUREE;
+$ripec = new ripec_c2((int) $campaign->id);
+
+if ($download !== '') {
+    // Export RH : une ligne par affectation qui donne des points RIPEC C2.
+    \core\dataformat::download_data(
+        clean_filename(get_string('ripecc2export', 'mod_ose') . ' ' . format_string($campaign->label)),
+        $download,
+        ripec_c2::export_columns(),
+        new ArrayIterator($ripec->export_rows())
+    );
+    die();
+}
 
 if ($action !== '' && confirm_sesskey()) {
     $message = '';
@@ -62,6 +78,8 @@ if ($action !== '' && confirm_sesskey()) {
                     'label' => required_param('label', PARAM_TEXT),
                     'eqtd' => optional_param('eqtd', '', PARAM_RAW_TRIMMED),
                     'description' => optional_param('description', '', PARAM_TEXT),
+                    'c2points' => optional_param('c2points', '', PARAM_RAW_TRIMMED),
+                    'c2group' => optional_param('c2group', '', PARAM_TEXT),
                 ], (int) $USER->id);
                 $message = get_string('missionsaved', 'mod_ose');
                 break;
@@ -76,7 +94,9 @@ if ($action !== '' && confirm_sesskey()) {
                     required_param('agentid', PARAM_INT),
                     optional_param('eqtd', '', PARAM_RAW_TRIMMED),
                     optional_param('comment', '', PARAM_TEXT),
-                    (int) $USER->id
+                    (int) $USER->id,
+                    optional_param('share', '', PARAM_RAW_TRIMMED),
+                    optional_param('c2points', '', PARAM_RAW_TRIMMED)
                 );
                 $message = get_string('missionassigned', 'mod_ose');
                 break;
@@ -153,11 +173,25 @@ if ($missions) {
     $table = new html_table();
     $table->attributes['class'] = 'generaltable ose-missions';
     $table->head = [get_string('missionlabel', 'mod_ose'), get_string('missioneqtd', 'mod_ose'),
-        get_string('missiondescription', 'mod_ose'), get_string('missionagents', 'mod_ose'), get_string('actions')];
+        get_string('missionc2points', 'mod_ose'), get_string('missionc2group', 'mod_ose'),
+        get_string('missiondescription', 'mod_ose'), get_string('missionagents', 'mod_ose'),
+        get_string('missionshares', 'mod_ose'), get_string('actions')];
     $counts = [];
     foreach (mission_manager::assignments((int) $campaign->id) as $assignment) {
         $counts[$assignment->missionid] = ($counts[$assignment->missionid] ?? 0) + 1;
     }
+    $shares = mission_manager::shares((int) $campaign->id);
+    // Somme des quotes-parts d'une mission : signalée au-delà de 100 %.
+    $sharecell = static function (?float $share): string {
+        if ($share === null) {
+            return '–';
+        }
+        $text = ripec_c2::format($share) . ' %';
+        return $share > 100.00005 ? ose_render_status_badge(
+            get_string('missionsharesover', 'mod_ose', ripec_c2::format($share)),
+            'badge-warning'
+        ) : $text;
+    };
     foreach ($missions as $mission) {
         $actions = '';
         if (!$closed) {
@@ -173,8 +207,11 @@ if ($missions) {
         $table->data[] = [
             html_writer::link(new moodle_url($pageurl, ['mission' => $mission->id]), format_string($mission->label)),
             $mission->eqtd === null ? '–' : format_float((float) $mission->eqtd, -1),
+            $mission->c2points === null ? '–' : format_float((float) $mission->c2points, -1),
+            s((string) $mission->c2group),
             s($mission->description),
             (int) ($counts[$mission->id] ?? 0),
+            $sharecell($shares[$mission->id] ?? null),
             $actions,
         ];
     }
@@ -202,6 +239,21 @@ if (!$closed) {
                 'value' => $editing ? $editing->description : '']),
             'mb-2'
         )
+        . html_writer::div(
+            html_writer::label(get_string('missionc2points', 'mod_ose'), 'id_missionc2points', true, ['class' => 'mr-2'])
+            . html_writer::empty_tag('input', ['type' => 'text', 'name' => 'c2points', 'id' => 'id_missionc2points', 'size' => 6,
+                'class' => 'form-control d-inline-block w-auto mr-3',
+                'value' => $editing && $editing->c2points !== null ? format_float((float) $editing->c2points, -1) : ''])
+            . html_writer::label(get_string('missionc2group', 'mod_ose'), 'id_missionc2group', true, ['class' => 'mr-2'])
+            . html_writer::select(
+                array_combine(array_keys($ripec->groups()), array_keys($ripec->groups())),
+                'c2group',
+                $editing ? (string) $editing->c2group : '',
+                ['' => get_string('missionc2nogroup', 'mod_ose')],
+                ['id' => 'id_missionc2group', 'class' => 'custom-select mr-3']
+            ),
+            'mb-2'
+        )
         . html_writer::tag(
             'button',
             get_string($editing ? 'missionupdate' : 'missionadd', 'mod_ose'),
@@ -222,13 +274,20 @@ if ($assignments) {
     $table = new html_table();
     $table->attributes['class'] = 'generaltable ose-mission-agents';
     $table->head = [get_string('missionlabel', 'mod_ose'), get_string('agent', 'mod_ose'),
-        get_string('missioneqtdgranted', 'mod_ose'), get_string('missioncomment', 'mod_ose'), get_string('actions')];
+        get_string('missionshare', 'mod_ose'), get_string('missioneqtdgranted', 'mod_ose'),
+        get_string('missionc2pointsgranted', 'mod_ose'), get_string('missioncomment', 'mod_ose'), get_string('actions')];
+    $fromshare = static function ($own, $mission) {
+        return $own === null && $mission !== null
+            ? ' ' . html_writer::span(get_string('missiondefault', 'mod_ose'), 'text-muted small') : '';
+    };
     foreach ($assignments as $assignment) {
+        $points = mission_manager::granted($assignment, 'c2points');
         $table->data[] = [
             format_string($assignment->label),
             s(trim($assignment->lastname . ' ' . $assignment->firstname)),
-            s(mission_manager::eqtd($assignment)) . ($assignment->eqtd === null && $assignment->missioneqtd !== null
-                ? ' ' . html_writer::span(get_string('missiondefault', 'mod_ose'), 'text-muted small') : ''),
+            ripec_c2::format(mission_manager::share($assignment)) . ' %',
+            s(mission_manager::eqtd($assignment)) . $fromshare($assignment->eqtd, $assignment->missioneqtd),
+            ($points === null ? '' : ripec_c2::format($points)) . $fromshare($assignment->c2points, $assignment->missionc2points),
             s($assignment->comment),
             $closed ? '' : $post(['action' => 'unassign', 'assignmentid' => $assignment->id], get_string(
                 'missionremove',
@@ -263,8 +322,14 @@ if (!$closed && $missions) {
         . html_writer::label(get_string('agent', 'mod_ose'), 'id_assignagent', true, ['class' => 'mr-2'])
         . html_writer::select($agentmenu, 'agentid', '', ['' => 'choosedots'], ['id' => 'id_assignagent',
             'class' => 'custom-select mr-3', 'required' => 'required'])
+        . html_writer::label(get_string('missionshare', 'mod_ose'), 'id_assignshare', true, ['class' => 'mr-2'])
+        . html_writer::empty_tag('input', ['type' => 'text', 'name' => 'share', 'id' => 'id_assignshare', 'size' => 5,
+            'class' => 'form-control d-inline-block w-auto mr-3', 'placeholder' => '100'])
         . html_writer::label(get_string('missioneqtdgranted', 'mod_ose'), 'id_assigneqtd', true, ['class' => 'mr-2'])
         . html_writer::empty_tag('input', ['type' => 'text', 'name' => 'eqtd', 'id' => 'id_assigneqtd', 'size' => 6,
+            'class' => 'form-control d-inline-block w-auto mr-3', 'placeholder' => get_string('missiondefault', 'mod_ose')])
+        . html_writer::label(get_string('missionc2pointsgranted', 'mod_ose'), 'id_assignc2points', true, ['class' => 'mr-2'])
+        . html_writer::empty_tag('input', ['type' => 'text', 'name' => 'c2points', 'id' => 'id_assignc2points', 'size' => 6,
             'class' => 'form-control d-inline-block w-auto mr-3', 'placeholder' => get_string('missiondefault', 'mod_ose')])
         . html_writer::label(get_string('missioncomment', 'mod_ose'), 'id_assigncomment', true, ['class' => 'mr-2'])
         . html_writer::empty_tag('input', ['type' => 'text', 'name' => 'comment', 'id' => 'id_assigncomment', 'size' => 30,
@@ -272,6 +337,54 @@ if (!$closed && $missions) {
         . html_writer::tag('button', get_string('missionassign', 'mod_ose'), ['type' => 'submit', 'class' => 'btn btn-primary']);
     echo html_writer::tag('form', $form, ['method' => 'post', 'action' => $pageurl->out_omit_querystring(),
         'class' => 'form-inline mb-3 ose-assign-form']);
+}
+
+// RIPEC C2 : points par agent et par groupe, montant, plafonds.
+echo $OUTPUT->heading(get_string('ripecc2', 'mod_ose'), 3);
+echo html_writer::tag('p', get_string('ripecc2_help', 'mod_ose', (object) [
+    'value' => ripec_c2::format($ripec->point_value()),
+    'ceiling' => $ripec->ceiling() > 0 ? ripec_c2::format($ripec->ceiling()) : get_string('ripecc2noceiling', 'mod_ose'),
+    'groups' => implode(', ', array_map(static function (string $group, float $ceiling): string {
+        return $group . ' : ' . ($ceiling > 0 ? ripec_c2::format($ceiling) : get_string('ripecc2noceiling', 'mod_ose'));
+    }, array_keys($ripec->groups()), $ripec->groups())) ?: '–',
+]));
+$summary = $ripec->summary();
+if ($summary) {
+    echo $OUTPUT->download_dataformat_selector(
+        get_string('ripecc2export', 'mod_ose'),
+        new moodle_url('/mod/ose/missions.php'),
+        'download',
+        $params
+    );
+    $table = new html_table();
+    $table->attributes['class'] = 'generaltable ose-ripec-c2';
+    $groupnames = array_keys($ripec->groups());
+    foreach ($summary as $agent) {
+        foreach (array_keys($agent->groups) as $group) {
+            if (!in_array($group, $groupnames, true)) {
+                $groupnames[] = $group;
+            }
+        }
+    }
+    $table->head = array_merge([get_string('agent', 'mod_ose')], array_map(static function (string $group): string {
+        return $group === '' ? get_string('missionc2nogroup', 'mod_ose') : $group;
+    }, $groupnames), [get_string('ripecc2total', 'mod_ose'), get_string('ripecc2amount', 'mod_ose'),
+        get_string('ripecc2alerts', 'mod_ose')]);
+    foreach ($summary as $agent) {
+        $row = [s($agent->name)];
+        foreach ($groupnames as $group) {
+            $row[] = isset($agent->groups[$group]) ? ripec_c2::format($agent->groups[$group]) : '';
+        }
+        $row[] = ripec_c2::format($agent->total);
+        $row[] = format_float($agent->amount, 2);
+        $row[] = $agent->alerts ? implode(' ', array_map(static function (string $alert): string {
+            return ose_render_status_badge($alert, 'badge-danger');
+        }, $agent->alerts)) : ose_render_status_badge(get_string('ripecc2ok', 'mod_ose'), 'badge-success');
+        $table->data[] = $row;
+    }
+    echo html_writer::table($table);
+} else {
+    echo $OUTPUT->notification(get_string('ripecc2none', 'mod_ose'), 'info', false);
 }
 
 echo $OUTPUT->footer();

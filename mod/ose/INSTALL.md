@@ -1368,6 +1368,24 @@ connecteur interne `missions` (type C5) : un lot avec une ligne par affectation,
 l'agent sans rapprochement de nom, fusionnée dans la rubrique Missions avec les dépôts S10, qui
 restent possibles.
 
+Une mission tenue à plusieurs se partage par **quotes-parts** (pourcentage par titulaire, 100 %
+par défaut, entre 0 exclu et 100). Les eqTD et les points RIPEC C2 accordés sont la quote-part de
+ceux de la mission, sauf valeur saisie pour l'affectation ; la ligne préremplie porte la
+quote-part dans son commentaire. Le catalogue affiche la somme des quotes-parts de chaque mission
+et la signale au-delà de 100 %, sans la bloquer.
+
+**RIPEC C2.** Une mission porte aussi des points RIPEC C2 et un groupe (G1, G2, G3 dans le jeu
+livré). Le paramétrage donne la valeur du point (`ripec_c2_valeur_point`, en euros), le plafond
+de points par agent toutes missions (`ripec_c2_plafond_agent`, 0 pour aucun) et, dans la table
+`ripec_c2_groupes`, le plafond de points par agent pour chaque groupe. La section « RIPEC C2 » de la
+page des missions totalise les points par agent et par groupe, en déduit le montant et signale
+chaque dépassement de plafond ; le validateur le voit en tête de la page de l'agent. Rien n'est
+plafonné d'office. L'export RH (csv, xlsx, ods… par l'API dataformat) donne une ligne par
+affectation : matricule, agent, mission, groupe, quote-part, points, valeur du point, montant,
+total de l'agent et dépassements. Les points C2 n'entrent ni dans le service ni dans le bilan de
+paiement des heures. Les valeurs du jeu 2025-2026 (100 € le point, plafonds 60, 40, 25 et 10
+points) sont marquées « [À CONFIRMER] ».
+
 ### Référents de stage et thèses
 
 Les connecteurs `stage` (type C3) et `these` (type C4) lisent les tables de StageCompagnon
@@ -1409,7 +1427,7 @@ Les autres modules les lisent :
 ### Sauvegarde et confidentialité des référentiels d'activités
 
 Avec les données utilisateur, la sauvegarde emporte le catalogue des missions et leurs
-affectations, les instantanés des référents et des thèses et les preuves jointes aux lignes ;
+affectations (quotes-parts et points RIPEC C2 compris), les instantanés des référents et des thèses et les preuves jointes aux lignes ;
 les types de formation suivent avec le paramétrage. L'export des données personnelles d'un
 agent comprend ses affectations, ses lignes d'instantané et ses preuves ; leur effacement les
 supprime, et l'auteur d'une modification est dissocié.
@@ -1467,8 +1485,8 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/payment_test.php` | Paramétrage de paiement 2025-2026 sur fixtures : agent sous son service, au-delà du plafond HC, dérogatoires imputées sur un solde négatif et au-delà, TC été au-delà de 20, circuits pour information hors montant, congés, refus hors bilan ; cohérence lignes retenues = sous_plafond + CongSpe + TC été + dérogatoires + nonverif à 0,01 près ; colonnes déduites du paramétrage ; rôles contrôlés ; comparatif avec la campagne précédente |
 | `tests/outputs_test.php` | Ventilation CNECA d'un agent fictif couvrant chaque ligne et chaque colonne, sous-totaux, totaux, congés exclus ; « Non classé » et corrections tracées ; édition, code unique, page de vérification muette pour un code inconnu et « modifié » après changement ; PDF CNECA et OSE individuel fidèles à la page ; accès de l'agent à son seul OSE et à son seul tableau, par les pages et par l'adresse des fichiers ; mise à disposition et notifications une fois par version, réclamation acceptée qui rouvre l'agent, délai ; extrait et archive CNECA ; export du bilan de 300 agents en tâche ad hoc dans la mémoire par défaut ; tableaux de bord |
 | `tests/behat/outputs.feature` | Un agent ne voit son OSE qu'une fois mis à disposition, le lit et télécharge son PDF ; un gestionnaire consulte le bilan et l'exporte |
-| `tests/activity_test.php` | Formation obligatoire réalisée dans l'OSE individuel ; preuve de l'agent manquante puis versée ; lot S13 en lignes de formation à preuve versée ; deux affectations de mission en deux lignes préremplies avec leurs eqTD ; reprise des missions ; instantané des référents sur deux activités `mod_stage`, rejoué sans nouveau lot, enseignant sans fiche signalé ; thèses filtrées par période et état minimal, titre confidentiel non copié ; confidentialité ; services web refusés à un tiers |
-| `tests/behat/activities.feature` | Un gestionnaire constitue le catalogue des missions, affecte deux agents (eqTD par défaut et accordé), verse au préremplissage puis rejoue sans nouveau lot ; tableaux partagés vides puis onglet des thèses ; un agent ne voit que ses lignes et n'atteint pas les missions |
+| `tests/activity_test.php` | Formation obligatoire réalisée dans l'OSE individuel ; preuve de l'agent manquante puis versée ; lot S13 en lignes de formation à preuve versée ; deux affectations de mission en deux lignes préremplies avec leurs eqTD ; quotes-parts (eqTD et points C2 au prorata, valeur saisie prioritaire, quote-part refusée hors de ]0 ; 100], somme au-delà de 100 %), plafonds RIPEC C2 par groupe et par agent, montant, export RH, quote-part dans la ligne préremplie ; reprise des missions ; instantané des référents sur deux activités `mod_stage`, rejoué sans nouveau lot, enseignant sans fiche signalé ; thèses filtrées par période et état minimal, titre confidentiel non copié ; confidentialité ; services web refusés à un tiers |
+| `tests/behat/activities.feature` | Un gestionnaire constitue le catalogue des missions, affecte deux agents (eqTD par défaut et accordé), verse au préremplissage puis rejoue sans nouveau lot ; une mission partagée à 60/40 donne eqTD, points C2 et montant par quote-part, un dépassement du plafond G1 est signalé ; tableaux partagés vides puis onglet des thèses ; un agent ne voit que ses lignes et n'atteint pas les missions |
 
 Les scénarios Behat n'utilisent pas JavaScript, sauf celui marqué `@javascript` dans
 `declaration.feature`, qui demande un navigateur.

@@ -795,8 +795,9 @@ final class backup_restore_test extends \advanced_testcase {
         $campaign = $DB->get_record('ose_campaign', ['oseid' => $ose->id, 'label' => '2025-2026'], '*', MUST_EXIST);
         $generator->create_config($campaign, $generator->config_fixture('preset:2025-2026'));
         $agent = $generator->create_agent($campaign, ['lastname' => 'Activités', 'userid' => $agentuser->id]);
-        $mission = \mod_ose\local\activity\mission_manager::save_mission($campaign, ['label' => 'Tutorat', 'eqtd' => '4'], 2);
-        \mod_ose\local\activity\mission_manager::assign($campaign, $mission, (int) $agent->id, '', 'Note', 2);
+        $mission = \mod_ose\local\activity\mission_manager::save_mission($campaign, ['label' => 'Tutorat', 'eqtd' => '4',
+            'c2points' => '10', 'c2group' => 'G2'], 2);
+        \mod_ose\local\activity\mission_manager::assign($campaign, $mission, (int) $agent->id, '', 'Note', 2, '50', '7');
         $now = time();
         $DB->insert_record('ose_referent', (object) ['campaignid' => $campaign->id, 'stageid' => 7, 'stagename' => 'A1',
             'studentid' => 2, 'studentname' => 'Étudiant', 'teacherid' => $agentuser->id, 'teachername' => 'Enseignant',
@@ -828,8 +829,10 @@ final class backup_restore_test extends \advanced_testcase {
         $agent = $DB->get_record('ose_agent', ['campaignid' => $campaign->id, 'lastname' => 'Activités'], '*', MUST_EXIST);
         $mission = $DB->get_record('ose_mission', ['campaignid' => $campaign->id], '*', MUST_EXIST);
         $this->assertSame('Tutorat', $mission->label);
+        $this->assertEquals([10, 'G2'], [$mission->c2points, $mission->c2group]);
         $assignment = $DB->get_record('ose_mission_agent', ['campaignid' => $campaign->id], '*', MUST_EXIST);
         $this->assertEquals([$mission->id, $agent->id], [$assignment->missionid, $assignment->agentid]);
+        $this->assertEquals([50, 7], [$assignment->share, $assignment->c2points]);
         foreach (['ose_referent', 'ose_thesis_role'] as $table) {
             $row = $DB->get_record($table, ['campaignid' => $campaign->id], '*', MUST_EXIST);
             $this->assertEquals($agent->id, $row->agentid, $table);

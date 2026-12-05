@@ -19,6 +19,7 @@ namespace mod_ose;
 use mod_ose\api\activity_tables;
 use mod_ose\local\activity\mission_manager;
 use mod_ose\local\activity\proof;
+use mod_ose\local\activity\ripec_c2;
 use mod_ose\local\activity\training;
 use mod_ose\local\campaign_manager;
 use mod_ose\local\config\config_manager;
@@ -229,6 +230,82 @@ final class activity_test extends \advanced_testcase {
 
         $again = sync_manager::run('missions', $this->campaign, 2);
         $this->assertSame(sync_manager::RESULT_UNCHANGED, $again->result);
+    }
+
+    /**
+     * Mission tenue à plusieurs : eqTD et points RIPEC C2 suivent la quote-part, sauf valeur saisie ;
+     * la quote-part se lit dans la ligne préremplie ; dépassements de plafond (groupe, agent) signalés ;
+     * export RH.
+     */
+    public function test_mission_shares_and_ripec_c2(): void {
+        $a = $this->generator->create_agent($this->campaign, ['lastname' => 'Arnaud', 'hrid' => 'M10']);
+        $b = $this->generator->create_agent($this->campaign, ['lastname' => 'Bertin', 'hrid' => 'M11']);
+        $c = $this->generator->create_agent($this->campaign, ['lastname' => 'Colin', 'hrid' => 'M12']);
+        $direction = mission_manager::save_mission($this->campaign, ['label' => 'Direction des études', 'eqtd' => '20',
+            'c2points' => '30', 'c2group' => 'G1'], 2);
+        $relations = mission_manager::save_mission($this->campaign, ['label' => 'Relations internationales',
+            'c2points' => '25', 'c2group' => 'G2'], 2);
+        mission_manager::assign($this->campaign, $direction, (int) $a->id, '', '', 2, '50');
+        mission_manager::assign($this->campaign, $direction, (int) $b->id, '', '', 2, '50 %', '45');
+        mission_manager::assign($this->campaign, $relations, (int) $b->id, '', '', 2);
+
+        $byagent = [];
+        foreach (mission_manager::assignments((int) $this->campaign->id) as $assignment) {
+            $byagent[$assignment->lastname][$assignment->label] = [mission_manager::share($assignment),
+                mission_manager::eqtd($assignment), mission_manager::points($assignment)];
+        }
+        $this->assertEquals([50.0, '10', 15.0], $byagent['Arnaud']['Direction des études']);
+        $this->assertEquals([50.0, '10', 45.0], $byagent['Bertin']['Direction des études']);
+        $this->assertEquals([100.0, '', 25.0], $byagent['Bertin']['Relations internationales']);
+        $this->assertEquals([$direction => 100.0, $relations => 100.0], mission_manager::shares((int) $this->campaign->id));
+
+        // Une quote-part hors de ]0 ; 100] est refusée ; un troisième titulaire porte la somme au-delà de 100 %.
+        foreach (['0', '120', 'moitié'] as $wrong) {
+            try {
+                mission_manager::assign($this->campaign, $direction, (int) $c->id, '', '', 2, $wrong);
+                $this->fail('Quote-part acceptée : ' . $wrong);
+            } catch (\moodle_exception $error) {
+                $this->assertSame('error:missionshare', $error->errorcode);
+            }
+        }
+        mission_manager::assign($this->campaign, $direction, (int) $c->id, '', '', 2, '25');
+        $this->assertEquals(125.0, mission_manager::shares((int) $this->campaign->id)[$direction]);
+
+        // Plafonds du jeu livré : 40 points en G1, 60 toutes missions.
+        $ripec = new ripec_c2((int) $this->campaign->id);
+        $this->assertEquals(['G1' => 40.0, 'G2' => 25.0, 'G3' => 10.0], $ripec->groups());
+        $summary = $ripec->summary();
+        $this->assertSame([], $summary[$a->id]->alerts);
+        $this->assertEquals(['G1' => 15.0], $summary[$a->id]->groups);
+        $this->assertEquals(1500.0, $summary[$a->id]->amount);
+        $this->assertEquals(['G1' => 45.0, 'G2' => 25.0], $summary[$b->id]->groups);
+        $this->assertEquals(70.0, $summary[$b->id]->total);
+        $this->assertCount(2, $summary[$b->id]->alerts);
+        $this->assertStringContainsString('G1', $summary[$b->id]->alerts[0]);
+        $this->assertSame($summary[$b->id]->alerts, $ripec->alerts((int) $b->id));
+        $this->assertEquals(7.5, $summary[$c->id]->total);
+
+        $rows = $ripec->export_rows();
+        $this->assertCount(4, $rows);
+        $this->assertSame(array_keys(ripec_c2::export_columns()), array_keys($rows[0]));
+        $this->assertSame(['M10', 'Direction des études', 'G1', '50', '15', '1500.00'], [$rows[0]['hrid'],
+            $rows[0]['mission'], $rows[0]['group'], $rows[0]['share'], $rows[0]['points'], $rows[0]['amount']]);
+
+        // La ligne préremplie porte la quote-part et l'eqTD qui en découle.
+        $this->redirectMessages();
+        $result = sync_manager::run('missions', $this->campaign, 2);
+        $builder = new line_builder(new settings((int) $this->campaign->id));
+        $found = false;
+        foreach ($this->source_lines((int) $result->batchid) as $line) {
+            if ((int) $line->agentid !== (int) $a->id) {
+                continue;
+            }
+            [[, , $data, , $extra]] = $builder->from_source($line, 1, $a);
+            $this->assertSame('10', $data['eqtd']);
+            $this->assertSame(get_string('missionsharenote', 'mod_ose', '50'), $extra['comment']);
+            $found = true;
+        }
+        $this->assertTrue($found);
     }
 
     /**

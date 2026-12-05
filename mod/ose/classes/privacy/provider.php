@@ -90,7 +90,7 @@ class provider implements
             'ose_cneca_edition' => ['agentid', 'token', 'userid', 'timecreated'],
             'ose_cneca_fix' => ['agentid', 'rowid', 'colid', 'reason', 'userid', 'revokedby'],
             'ose_mission' => ['usermodified', 'timemodified'],
-            'ose_mission_agent' => ['agentid', 'eqtd', 'comment', 'usermodified'],
+            'ose_mission_agent' => ['agentid', 'eqtd', 'share', 'c2points', 'comment', 'usermodified'],
             'ose_referent' => ['studentid', 'studentname', 'teacherid', 'teachername', 'agentid', 'timesnapshot'],
             'ose_thesis_role' => ['studentid', 'studentname', 'title', 'defensedate', 'role', 'teacherid', 'teachername',
                 'agentid', 'timesnapshot'],
@@ -617,7 +617,7 @@ class provider implements
               ORDER BY t.id";
         foreach ($DB->get_records_sql($sql, $params) as $row) {
             $activities['missions'][] = ['campaign' => $row->label, 'mission' => $row->mission, 'eqtd' => $row->eqtd,
-                'comment' => $row->comment];
+                'share' => $row->share, 'c2points' => $row->c2points, 'comment' => $row->comment];
         }
         $where = "WHERE c.oseid = :oseid AND (t.teacherid = :teacher OR t.studentid = :student) ORDER BY t.id";
         $params = ['oseid' => $oseid, 'teacher' => $userid, 'student' => $userid];

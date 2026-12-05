@@ -27,6 +27,11 @@ défaut, description) et tableau missions × agents (agent, eqTD accordés, comm
 « Verser au préremplissage » : connecteur interne « missions » (type C5) qui crée un lot avec une
 ligne par affectation, attribuée à l'agent sans rapprochement de nom. Le dépôt S10 reste possible.
 Reprise de la campagne précédente proposée (catalogue et affectations).
+Mission tenue à plusieurs : quote-part en pourcentage par titulaire (100 par défaut) ; eqTD et
+points RIPEC C2 accordés au prorata, sauf valeur saisie ; somme des quotes-parts signalée au-delà
+de 100 %. RIPEC C2 : points et groupe (G1, G2, G3) par mission ; valeur du point, plafond par
+agent et plafond par agent et par groupe dans le paramétrage ; dépassements signalés (page des
+missions, page de l'agent chez le validateur), jamais corrigés ; export RH par affectation.
 
 3. RÉFÉRENTS DE STAGE (lien avec StageCompagnon, mod_stage)
 Connecteur « stage » (type C3), disponible si mod_stage est installé. Réglages de la campagne :
@@ -75,7 +80,9 @@ CRITÈRES D'ACCEPTATION
 - Une formation obligatoire réalisée apparaît comme telle dans l'OSE individuel ; une formation
   « preuve par l'agent » sans pièce est signalée, avec pièce ne l'est plus.
 - Un lot S13 donne des lignes de formation avec preuve versée.
-- Missions : deux affectations donnent deux lignes de mission préremplies, avec leurs eqTD.
+- Missions : deux affectations donnent deux lignes de mission préremplies, avec leurs eqTD ; une
+  mission partagée à 50/50 donne à chacun la moitié des eqTD et des points ; un dépassement de
+  plafond C2 (groupe ou agent) est signalé.
 - Référents : un instantané sur deux activités mod_stage donne une ligne par couple ; rejoué sans
   changement, aucun nouveau lot ; un enseignant sans fiche est signalé.
 - Thèses : seules les soutenances de la période et de l'état minimal sont retenues ; un titre

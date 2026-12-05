@@ -1108,6 +1108,8 @@
         <FIELD NAME="label" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false"/>
         <FIELD NAME="eqtd" TYPE="number" LENGTH="12" NOTNULL="false" SEQUENCE="false" DECIMALS="4" COMMENT="eqTD accordes par defaut."/>
         <FIELD NAME="description" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="c2points" TYPE="number" LENGTH="12" NOTNULL="false" SEQUENCE="false" DECIMALS="4" COMMENT="Points RIPEC C2 de la mission entiere."/>
+        <FIELD NAME="c2group" TYPE="char" LENGTH="30" NOTNULL="false" SEQUENCE="false" COMMENT="Groupe RIPEC C2 (cle de la table ripec_c2_groupes)."/>
         <FIELD NAME="sortorder" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="usermodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
@@ -1127,7 +1129,9 @@
         <FIELD NAME="campaignid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="missionid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="agentid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
-        <FIELD NAME="eqtd" TYPE="number" LENGTH="12" NOTNULL="false" SEQUENCE="false" DECIMALS="4" COMMENT="eqTD accordes ; nul : ceux de la mission."/>
+        <FIELD NAME="eqtd" TYPE="number" LENGTH="12" NOTNULL="false" SEQUENCE="false" DECIMALS="4" COMMENT="eqTD accordes ; nul : quote-part de ceux de la mission."/>
+        <FIELD NAME="share" TYPE="number" LENGTH="7" NOTNULL="false" SEQUENCE="false" DECIMALS="4" COMMENT="Quote-part en pourcentage ; nul : 100."/>
+        <FIELD NAME="c2points" TYPE="number" LENGTH="12" NOTNULL="false" SEQUENCE="false" DECIMALS="4" COMMENT="Points RIPEC C2 accordes ; nul : quote-part de ceux de la mission."/>
         <FIELD NAME="comment" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
         <FIELD NAME="usermodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>

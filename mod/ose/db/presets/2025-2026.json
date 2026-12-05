@@ -1046,6 +1046,20 @@
             "value": 100,
             "unit": "agents",
             "description": ""
+        },
+        {
+            "id": "ripec_c2_valeur_point",
+            "label": "Valeur du point RIPEC C2",
+            "value": 100,
+            "unit": "€",
+            "description": "Missions : montant = points × valeur. [À CONFIRMER]"
+        },
+        {
+            "id": "ripec_c2_plafond_agent",
+            "label": "Plafond de points RIPEC C2 par agent, toutes missions",
+            "value": 60,
+            "unit": "points",
+            "description": "Missions : dépassement signalé au validateur, 0 pour aucun plafond. [À CONFIRMER]"
         }
     ],
     "tables": [
@@ -1564,6 +1578,33 @@
                         "A confirmer"
                     ],
                     "value": "Non confirmée"
+                }
+            ]
+        },
+        {
+            "id": "ripec_c2_groupes",
+            "label": "Plafond de points RIPEC C2 par agent, par groupe de mission",
+            "keys": [
+                "groupe"
+            ],
+            "rows": [
+                {
+                    "keys": [
+                        "G1"
+                    ],
+                    "value": 40
+                },
+                {
+                    "keys": [
+                        "G2"
+                    ],
+                    "value": 25
+                },
+                {
+                    "keys": [
+                        "G3"
+                    ],
+                    "value": 10
                 }
             ]
         }

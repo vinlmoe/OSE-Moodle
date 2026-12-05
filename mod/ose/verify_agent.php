@@ -64,6 +64,10 @@ echo html_writer::div(html_writer::link(
     new moodle_url('/mod/ose/verify_queue.php', $base + ['search' => $agent->lastname]),
     get_string('verifbacktoqueue', 'mod_ose')
 ), 'mb-2');
+// RIPEC C2 : un dépassement de plafond est signalé au validateur, jamais corrigé.
+foreach ((new \mod_ose\local\activity\ripec_c2((int) $campaign->id))->alerts((int) $agent->id) as $alert) {
+    echo $OUTPUT->notification(get_string('ripecc2alert', 'mod_ose', $alert), 'warning', false);
+}
 
 if (!$state || !$rows) {
     echo $OUTPUT->notification(get_string('verifagentnone', 'mod_ose'), 'info');

@@ -6,6 +6,23 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+## mod_ose 0.11.0 — 2026-12-11
+
+Version 2026121100, alpha. La mise à niveau depuis 0.10.0 ajoute à `ose_mission` les colonnes
+`c2points` et `c2group`, et à `ose_mission_agent` les colonnes `share` et `c2points`. Le jeu livré
+2025-2026 gagne les variables `ripec_c2_valeur_point` et `ripec_c2_plafond_agent` et la table
+`ripec_c2_groupes` (G1, G2, G3), aux valeurs marquées « [À CONFIRMER] » ; une campagne déjà
+paramétrée les reçoit en rechargeant le jeu livré ou en les ajoutant dans son paramétrage.
+
+### Ajouté
+
+- Missions tenues à plusieurs : quote-part en pourcentage par titulaire ; eqTD et points RIPEC C2
+  au prorata, sauf valeur saisie ; somme des quotes-parts signalée au-delà de 100 % ; quote-part
+  reprise dans le commentaire de la ligne préremplie et à la reprise de campagne.
+- RIPEC C2 : points et groupe par mission, valeur du point, plafond par agent et plafond par
+  agent pour chaque groupe ; synthèse par agent sur la page des missions, dépassements signalés
+  au validateur ; export RH par affectation (API dataformat).
+
 ## mod_ose 0.10.0 — 2026-12-10
 
 Version 2026121000, alpha. La mise à niveau depuis 0.9.0 crée les tables `ose_mission`,

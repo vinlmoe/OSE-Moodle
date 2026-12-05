@@ -166,11 +166,11 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $cnecafix = new backup_nested_element('cnecafix', ['id'], ['agentid', 'verifid', 'ref', 'rowid', 'colid', 'reason',
             'userid', 'timecreated', 'revoked', 'revokedby', 'timerevoked']);
         $missions = new backup_nested_element('missions');
-        $mission = new backup_nested_element('mission', ['id'], ['label', 'eqtd', 'description', 'sortorder', 'usermodified',
-            'timecreated', 'timemodified']);
+        $mission = new backup_nested_element('mission', ['id'], ['label', 'eqtd', 'description', 'c2points', 'c2group',
+            'sortorder', 'usermodified', 'timecreated', 'timemodified']);
         $missionagents = new backup_nested_element('missionagents');
-        $missionagent = new backup_nested_element('missionagent', ['id'], ['missionid', 'agentid', 'eqtd', 'comment',
-            'usermodified', 'timecreated', 'timemodified']);
+        $missionagent = new backup_nested_element('missionagent', ['id'], ['missionid', 'agentid', 'eqtd', 'share', 'c2points',
+            'comment', 'usermodified', 'timecreated', 'timemodified']);
         $referents = new backup_nested_element('referents');
         $referent = new backup_nested_element('referent', ['id'], ['stageid', 'stagename', 'studentid', 'studentname',
             'teacherid', 'teachername', 'agentid', 'timesnapshot']);

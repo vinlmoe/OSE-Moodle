@@ -17,6 +17,7 @@
 namespace mod_ose\local\connector;
 
 use mod_ose\local\activity\mission_manager;
+use mod_ose\local\activity\ripec_c2;
 use mod_ose\local\source\c5;
 
 /**
@@ -73,8 +74,14 @@ class missions_connector implements connector {
     public function fetch(\stdClass $campaign): string {
         $rows = [];
         foreach (mission_manager::assignments((int) $campaign->id) as $assignment) {
+            // Une quote-part se lit dans le commentaire de la ligne préremplie.
+            $share = mission_manager::share($assignment);
+            $comment = trim((string) $assignment->comment);
+            if (abs($share - 100) >= 0.00005) {
+                $comment = trim(get_string('missionsharenote', 'mod_ose', ripec_c2::format($share)) . ' ' . $comment);
+            }
             $rows[] = ['mission' => (string) $assignment->label, 'eqtd' => mission_manager::eqtd($assignment),
-                'comment' => (string) $assignment->comment, 'agentid' => (string) $assignment->agentid,
+                'comment' => $comment, 'agentid' => (string) $assignment->agentid,
                 'agentname' => trim($assignment->lastname . ' ' . $assignment->firstname)];
         }
         return json_encode(['assignments' => $rows], JSON_UNESCAPED_UNICODE);

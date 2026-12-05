@@ -240,5 +240,28 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026121000, 'ose');
     }
 
+    if ($oldversion < 2026121100) {
+        // Missions : quote-parts des titulaires et points RIPEC C2 (mission et affectation).
+        $fields = [
+            'ose_mission' => [
+                new xmldb_field('c2points', XMLDB_TYPE_NUMBER, '12, 4', null, null, null, null, 'description'),
+                new xmldb_field('c2group', XMLDB_TYPE_CHAR, '30', null, null, null, null, 'c2points'),
+            ],
+            'ose_mission_agent' => [
+                new xmldb_field('share', XMLDB_TYPE_NUMBER, '7, 4', null, null, null, null, 'eqtd'),
+                new xmldb_field('c2points', XMLDB_TYPE_NUMBER, '12, 4', null, null, null, null, 'share'),
+            ],
+        ];
+        foreach ($fields as $name => $list) {
+            $table = new xmldb_table($name);
+            foreach ($list as $field) {
+                if (!$dbman->field_exists($table, $field)) {
+                    $dbman->add_field($table, $field);
+                }
+            }
+        }
+        upgrade_mod_savepoint(true, 2026121100, 'ose');
+    }
+
     return true;
 }

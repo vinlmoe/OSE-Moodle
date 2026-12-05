@@ -44,7 +44,7 @@ class mission_manager {
      * Enregistre une mission (ajout si id est vide).
      *
      * @param \stdClass $campaign Campagne.
-     * @param array $data label, eqtd (texte ou nombre, vide pour aucun), description, id.
+     * @param array $data label, eqtd et c2points (texte ou nombre, vide pour aucun), c2group, description, id.
      * @param int $userid Auteur.
      * @return int Identifiant.
      */
@@ -59,6 +59,9 @@ class mission_manager {
         $now = time();
         $record = (object) ['campaignid' => $campaign->id, 'label' => \core_text::substr($label, 0, 255),
             'eqtd' => self::number($data['eqtd'] ?? ''), 'description' => trim((string) ($data['description'] ?? '')),
+            'c2points' => self::number($data['c2points'] ?? '', 'error:missionc2points'),
+            'c2group' => trim((string) ($data['c2group'] ?? '')) === '' ? null
+                : \core_text::substr(trim((string) $data['c2group']), 0, 30),
             'usermodified' => $userid, 'timemodified' => $now];
         if (!empty($data['id'])) {
             $record->id = (int) $DB->get_field(
@@ -95,8 +98,9 @@ class mission_manager {
      *
      * @param int $campaignid Campagne.
      * @param int $missionid Mission, 0 pour toutes.
-     * @return \stdClass[] id, missionid, agentid, eqtd (accordés, nul : ceux de la mission), comment, label,
-     *                     missioneqtd, lastname, firstname, userid.
+     * @return \stdClass[] id, missionid, agentid, eqtd (accordés, nul : quote-part de ceux de la mission), share
+     *                     (nul : 100), c2points (nul : quote-part de ceux de la mission), comment, label, missioneqtd,
+     *                     missionc2points, c2group, lastname, firstname, userid, hrid.
      */
     public static function assignments(int $campaignid, int $missionid = 0): array {
         global $DB;
@@ -107,8 +111,9 @@ class mission_manager {
             $where .= ' AND ma.missionid = :missionid';
             $params['missionid'] = $missionid;
         }
-        $sql = "SELECT ma.id, ma.missionid, ma.agentid, ma.eqtd, ma.comment, m.label, m.eqtd AS missioneqtd, m.sortorder,
-                       a.lastname, a.firstname, a.userid
+        $sql = "SELECT ma.id, ma.missionid, ma.agentid, ma.eqtd, ma.share, ma.c2points, ma.comment, m.label,
+                       m.eqtd AS missioneqtd, m.c2points AS missionc2points, m.c2group, m.sortorder,
+                       a.lastname, a.firstname, a.userid, a.hrid
                   FROM {ose_mission_agent} ma
                   JOIN {ose_mission} m ON m.id = ma.missionid
                   JOIN {ose_agent} a ON a.id = ma.agentid
@@ -118,14 +123,63 @@ class mission_manager {
     }
 
     /**
-     * eqTD accordés par une affectation : les siens, sinon ceux de la mission.
+     * Quote-part d'une affectation, en pourcentage.
+     *
+     * @param \stdClass $assignment Affectation (assignments()).
+     * @return float 100 quand elle n'est pas renseignée.
+     */
+    public static function share(\stdClass $assignment): float {
+        return isset($assignment->share) && $assignment->share !== null ? (float) $assignment->share : 100.0;
+    }
+
+    /**
+     * Valeur accordée par une affectation : la sienne, sinon la quote-part de celle de la mission.
+     *
+     * @param \stdClass $assignment Affectation (assignments()).
+     * @param string $field eqtd ou c2points.
+     * @return float|null Nul si ni l'une ni l'autre n'en donne.
+     */
+    public static function granted(\stdClass $assignment, string $field): ?float {
+        if (isset($assignment->$field) && $assignment->$field !== null) {
+            return (float) $assignment->$field;
+        }
+        $mission = $assignment->{'mission' . $field} ?? null;
+        return $mission === null ? null : round((float) $mission * self::share($assignment) / 100, 4);
+    }
+
+    /**
+     * eqTD accordés par une affectation : les siens, sinon la quote-part de ceux de la mission.
      *
      * @param \stdClass $assignment Affectation (assignments()).
      * @return string Vide si ni l'une ni l'autre n'en donne.
      */
     public static function eqtd(\stdClass $assignment): string {
-        $value = $assignment->eqtd ?? $assignment->missioneqtd;
-        return $value === null ? '' : format_float((float) $value, -1, false);
+        $value = self::granted($assignment, 'eqtd');
+        return $value === null ? '' : format_float($value, -1, false);
+    }
+
+    /**
+     * Points RIPEC C2 accordés par une affectation : les siens, sinon la quote-part de ceux de la mission.
+     *
+     * @param \stdClass $assignment Affectation (assignments()).
+     * @return float 0 si ni l'une ni l'autre n'en donne.
+     */
+    public static function points(\stdClass $assignment): float {
+        return (float) self::granted($assignment, 'c2points');
+    }
+
+    /**
+     * Somme des quotes-parts attribuées, par mission.
+     *
+     * @param int $campaignid Campagne.
+     * @return float[] Mission => pourcentage.
+     */
+    public static function shares(int $campaignid): array {
+        $shares = [];
+        foreach (self::assignments($campaignid) as $assignment) {
+            $shares[$assignment->missionid] = ($shares[$assignment->missionid] ?? 0) + self::share($assignment);
+        }
+        return $shares;
     }
 
     /**
@@ -134,9 +188,11 @@ class mission_manager {
      * @param \stdClass $campaign Campagne.
      * @param int $missionid Mission.
      * @param int $agentid Agent.
-     * @param string $eqtd eqTD accordés, vide pour ceux de la mission.
+     * @param string $eqtd eqTD accordés, vide pour la quote-part de ceux de la mission.
      * @param string $comment Commentaire.
      * @param int $userid Auteur.
+     * @param string $share Quote-part en pourcentage, vide pour 100.
+     * @param string $c2points Points RIPEC C2 accordés, vide pour la quote-part de ceux de la mission.
      * @return int Identifiant de l'affectation.
      */
     public static function assign(
@@ -145,7 +201,9 @@ class mission_manager {
         int $agentid,
         string $eqtd,
         string $comment,
-        int $userid
+        int $userid,
+        string $share = '',
+        string $c2points = ''
     ): int {
         global $DB;
 
@@ -154,7 +212,9 @@ class mission_manager {
         $DB->get_record('ose_agent', ['id' => $agentid, 'campaignid' => $campaign->id], 'id', MUST_EXIST);
         $now = time();
         $record = (object) ['campaignid' => $campaign->id, 'missionid' => $missionid, 'agentid' => $agentid,
-            'eqtd' => self::number($eqtd), 'comment' => trim($comment), 'usermodified' => $userid, 'timemodified' => $now];
+            'eqtd' => self::number($eqtd), 'share' => self::percent($share),
+            'c2points' => self::number($c2points, 'error:missionc2points'), 'comment' => trim($comment),
+            'usermodified' => $userid, 'timemodified' => $now];
         $existing = $DB->get_record('ose_mission_agent', ['missionid' => $missionid, 'agentid' => $agentid], 'id');
         if ($existing) {
             $record->id = $existing->id;
@@ -212,7 +272,8 @@ class mission_manager {
             $key = \core_text::strtolower($mission->label);
             if (!isset($existing[$key])) {
                 $existing[$key] = self::save_mission($campaign, ['label' => $mission->label, 'eqtd' => $mission->eqtd ?? '',
-                    'description' => $mission->description], $userid);
+                    'description' => $mission->description, 'c2points' => $mission->c2points ?? '',
+                    'c2group' => (string) $mission->c2group], $userid);
                 $copied++;
             }
             $map[(int) $mission->id] = $existing[$key];
@@ -236,7 +297,9 @@ class mission_manager {
                 $agentid,
                 $old->eqtd === null ? '' : (string) $old->eqtd,
                 (string) $old->comment,
-                $userid
+                $userid,
+                $old->share === null ? '' : (string) $old->share,
+                $old->c2points === null ? '' : (string) $old->c2points
             );
             $assigned++;
         }
@@ -259,16 +322,34 @@ class mission_manager {
      * Nombre saisi (virgule admise) ; nul pour une saisie vide.
      *
      * @param mixed $value Valeur.
+     * @param string $error Chaîne de l'erreur.
      * @return float|null
      */
-    private static function number($value): ?float {
-        $text = str_replace([',', ' '], ['.', ''], trim((string) $value));
+    private static function number($value, string $error = 'error:missioneqtd'): ?float {
+        $text = str_replace([',', ' ', '%'], ['.', '', ''], trim((string) $value));
         if ($text === '') {
             return null;
         }
         if (!is_numeric($text) || (float) $text < 0) {
-            throw new \moodle_exception('error:missioneqtd', 'mod_ose');
+            throw new \moodle_exception($error, 'mod_ose');
         }
         return (float) $text;
+    }
+
+    /**
+     * Quote-part saisie, entre 0 (exclu) et 100 ; nulle pour une saisie vide ou 100.
+     *
+     * @param string $value Valeur.
+     * @return float|null
+     */
+    private static function percent(string $value): ?float {
+        $share = self::number($value, 'error:missionshare');
+        if ($share === null) {
+            return null;
+        }
+        if ($share <= 0 || $share > 100) {
+            throw new \moodle_exception('error:missionshare', 'mod_ose');
+        }
+        return abs($share - 100) < 0.00005 ? null : $share;
     }
 }
