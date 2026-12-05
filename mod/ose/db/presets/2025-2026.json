@@ -812,6 +812,13 @@
             "description": "Déclaration"
         },
         {
+            "id": "rubriques_permanentes",
+            "label": "Rubriques du dossier permanent (hors campagne, conservées d'une année sur l'autre)",
+            "value": "formations,expertises",
+            "unit": "",
+            "description": "Déclaration"
+        },
+        {
             "id": "confidentialite_responsables",
             "label": "Masquer aux responsables de département les rubriques sans OSE (1 : oui, 0 : non)",
             "value": "1",

@@ -96,6 +96,8 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
                 '/activity/ose/campaigns/campaign/notifications/notification'
             );
             $paths[] = new restore_path_element('ose_log', '/activity/ose/logs/log');
+            $paths[] = new restore_path_element('ose_record', '/activity/ose/records/record');
+            $paths[] = new restore_path_element('ose_record_history', '/activity/ose/records/record/recordhistories/recordhistory');
         }
         return $this->prepare_activity_structure($paths);
     }
@@ -390,6 +392,38 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
             $data->objectid = $this->mapped_user($data->objectid);
         }
         $DB->insert_record('ose_log', $data);
+    }
+
+    /**
+     * Entrée du dossier permanent.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_record($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->oseid = $this->get_new_parentid('ose');
+        foreach (['userid', 'createdby', 'usermodified'] as $field) {
+            $data->$field = $this->mapped_user($data->$field);
+        }
+        $newid = $DB->insert_record('ose_record', $data);
+        $this->set_mapping('ose_record', $oldid, $newid);
+    }
+
+    /**
+     * Historique d'une entrée du dossier permanent.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_record_history($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->recordid = $this->get_new_parentid('ose_record');
+        $data->userid = $this->mapped_user($data->userid);
+        $DB->insert_record('ose_record_history', $data);
     }
 
     /**

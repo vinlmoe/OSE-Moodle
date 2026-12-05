@@ -190,6 +190,7 @@ class plan_manager {
         $added = 0;
         $plans = [];
         $transaction = $DB->start_delegated_transaction();
+        $permanent = \mod_ose\local\record\record_manager::rubrics($context->settings);
         $rs = $DB->get_recordset('ose_line', ['campaignid' => $previous->id], 'id');
         foreach ($rs as $old) {
             if (!$context->settings->rubric($old->rubric)) {
@@ -197,7 +198,8 @@ class plan_manager {
             }
             $data = (array) json_decode((string) $old->data, true);
             $announced = $options['prefillforecast'] && $rules->forecast($old->rubric, $data);
-            $recurring = $options['prefillrecurring'] && in_array($old->rubric, line_builder::FROM_PREVIOUS, true);
+            $recurring = $options['prefillrecurring'] && in_array($old->rubric, line_builder::FROM_PREVIOUS, true)
+                && !in_array($old->rubric, $permanent, true);
             if ((!$announced && !$recurring) || !plan_options::rubric_open($options, (string) $old->rubric)) {
                 continue;
             }

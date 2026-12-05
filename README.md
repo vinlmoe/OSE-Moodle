@@ -44,7 +44,9 @@ demandes de confirmation, arbitrages manuels et clôture par agent. La version 0
 sorties : bilan de paiement paramétré et son export, OSE individuel validé (page, PDF,
 notification, réclamations), tableau CNECA avec code de vérification, tableaux de bord et
 exports groupés. La version 0.14.0 ajoute l'extrait annuel HTML, autonome et sauvegardable, à
-l'en-tête de l'établissement, avec le tableau CNECA conforme en image filigranée (logo et texte). La clôture
+l'en-tête de l'établissement, avec le tableau CNECA conforme en image filigranée (logo et texte). La
+version 0.15.0 ajoute le dossier permanent : formations et expertises déclarées à tout moment, par
+l'agent ou la direction, conservées d'une année sur l'autre et tracées. La clôture
 vient avec le prompt 10.
 
 ## Le circuit

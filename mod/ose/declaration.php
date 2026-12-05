@@ -249,10 +249,15 @@ $rubric = $settings->rubric($rubricid);
 if (!$rules->counts_for_service($rubricid)) {
     echo $OUTPUT->notification(get_string('rubricnoose', 'mod_ose'), 'info', false);
 }
-if ($mode === declaration_manager::MODE_FORECAST) {
+$permanent = \mod_ose\local\record\record_manager::is_permanent($settings, $rubricid);
+if ($permanent) {
+    // Dossier permanent : les entrées de l'année, déclarées à tout moment et gardées d'une année sur l'autre.
+    echo ose_record_summary($cm, $campaign, $access, $rubricid);
+}
+if ($mode === declaration_manager::MODE_FORECAST && !$permanent) {
     echo $OUTPUT->notification(get_string('declarationforecastonly', 'mod_ose'), 'info', false);
 }
-if ($access->own && $mode !== declaration_manager::MODE_READONLY) {
+if ($access->own && $mode !== declaration_manager::MODE_READONLY && !$permanent) {
     $links = [];
     $addurl = new moodle_url('/mod/ose/declaration_add.php', $base + ['rubric' => $rubricid, 'returnurl' => $returnurl]);
     if ($mode === declaration_manager::MODE_FULL) {

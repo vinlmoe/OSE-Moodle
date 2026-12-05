@@ -84,7 +84,10 @@ final class prefill_test extends \advanced_testcase {
         $DB->set_field('ose_campaign', 'state', campaign_manager::STATE_VALIDEE, ['id' => $this->previous->id]);
 
         $campaign = $this->generator->create_campaign($this->ose, ['previousid' => $this->previous->id]);
-        $this->generator->create_config($campaign, $preset);
+        // Ces tests couvrent la reprise de l'année précédente rubrique par rubrique : le dossier
+        // permanent, qui la remplace pour les formations et les expertises, est désactivé ici
+        // (test_permanent_rubrics_not_carried et record_test le couvrent).
+        $this->generator->create_config($campaign, self::with_permanent($preset, 'aucune'));
         $d1 = $this->generator->create_dept($campaign, ['name' => 'D1']);
         $d2 = $this->generator->create_dept($campaign, ['name' => 'D2']);
         $this->head = $this->getDataGenerator()->create_and_enrol($course, 'student');
@@ -114,6 +117,22 @@ final class prefill_test extends \advanced_testcase {
         }
         $this->campaign = $this->generator->transition($campaign, campaign_manager::STATE_CONTROLE);
         $this->previous_declarations();
+    }
+
+    /**
+     * Paramétrage avec les rubriques du dossier permanent données.
+     *
+     * @param array $content Paramétrage.
+     * @param string $rubrics Rubriques, séparées par des virgules.
+     * @return array
+     */
+    private static function with_permanent(array $content, string $rubrics): array {
+        foreach ($content['variables'] as $index => $variable) {
+            if ($variable['id'] === 'rubriques_permanentes') {
+                $content['variables'][$index]['value'] = $rubrics;
+            }
+        }
+        return $content;
     }
 
     /**
@@ -948,5 +967,31 @@ final class prefill_test extends \advanced_testcase {
         $noted = source_changes::decide($campaign, (int) reset($removed)->id, true, (int) $this->users['Bélier']->id);
         $this->assertSame(source_changes::STATE_KEPT, $noted->state, 'Une disparition se prend en note, sans rien changer.');
         $this->assertSame($after->data, $DB->get_field('ose_line', 'data', ['id' => $mine->id]));
+    }
+
+    /**
+     * Dossier permanent activé : les formations et expertises de l'an passé ne sont pas reprises
+     * dans la déclaration (le dossier les garde), les autres rubriques reprises le sont toujours.
+     */
+    public function test_permanent_rubrics_not_carried(): void {
+        global $CFG;
+
+        $preset = config_manager::import_json(file_get_contents($CFG->dirroot . '/mod/ose/db/presets/2025-2026.json'));
+        $this->generator->create_config($this->campaign, self::with_permanent($preset, 'formations,expertises'));
+        $this->deposit_sources();
+        $run = $this->generate();
+        $this->assertSame(generator::STATE_DONE, $run->state);
+        $this->assertEquals(24, $run->linecount);
+        $carried = [];
+        foreach ($this->lines() as $agentlines) {
+            foreach ($agentlines as [$rubric, , , $flags]) {
+                if (strpos((string) $flags, 'previous') !== false) {
+                    $carried[$rubric] = ($carried[$rubric] ?? 0) + 1;
+                }
+            }
+        }
+        $this->assertArrayNotHasKey('formations', $carried);
+        $this->assertArrayNotHasKey('expertises', $carried);
+        $this->assertArrayHasKey('coordination', $carried);
     }
 }

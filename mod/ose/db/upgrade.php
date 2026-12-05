@@ -305,5 +305,15 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026121500, 'ose');
     }
 
+    if ($oldversion < 2026121600) {
+        // Dossier permanent : formations, expertises, hors campagne, et son historique.
+        foreach (['ose_record', 'ose_record_history'] as $table) {
+            if (!$dbman->table_exists($table)) {
+                $dbman->install_one_table_from_xmldb_file($CFG->dirroot . '/mod/ose/db/install.xml', $table);
+            }
+        }
+        upgrade_mod_savepoint(true, 2026121600, 'ose');
+    }
+
     return true;
 }

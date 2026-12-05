@@ -898,4 +898,56 @@ final class backup_restore_test extends \advanced_testcase {
             $this->assertSame(0, $DB->count_records($table), $table);
         }
     }
+
+    /**
+     * Dossier permanent : avec les données utilisateur, les entrées et leur historique suivent,
+     * rattachés à la copie ; sans elles, rien.
+     */
+    public function test_permanent_record(): void {
+        global $DB;
+
+        [$course, $ose, $agentuser] = $this->prepare();
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_ose');
+        $campaign = $DB->get_record('ose_campaign', ['oseid' => $ose->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        $generator->create_config($campaign, $generator->config_fixture('preset:2025-2026'));
+        $agent = $generator->create_agent($campaign, ['lastname' => 'Dossier', 'hrid' => 'R1', 'userid' => $agentuser->id]);
+        $record = \mod_ose\local\record\record_manager::save(
+            $campaign,
+            $agent,
+            'expertises',
+            ['organisme' => 'Anses'],
+            make_timestamp(2025, 10, 1),
+            0,
+            (int) $agentuser->id,
+            false
+        );
+        \mod_ose\local\record\record_manager::save(
+            $campaign,
+            $agent,
+            'expertises',
+            ['organisme' => 'Anses', 'heures' => '12'],
+            make_timestamp(2025, 10, 1),
+            0,
+            (int) get_admin()->id,
+            true,
+            $record
+        );
+
+        $copy = $DB->get_record('ose', ['course' => $this->backup_and_restore($course, true)], '*', MUST_EXIST);
+        $restored = $DB->get_record('ose_record', ['oseid' => $copy->id], '*', MUST_EXIST);
+        $this->assertSame('R1', $restored->hrid);
+        $this->assertEquals($agentuser->id, $restored->userid);
+        $this->assertEquals($agentuser->id, $restored->createdby);
+        $this->assertEquals(get_admin()->id, $restored->usermodified);
+        $this->assertSame(['organisme' => 'Anses', 'heures' => '12'], json_decode($restored->data, true));
+        $this->assertEqualsCanonicalizing(['add', 'update'], $DB->get_fieldset_select(
+            'ose_record_history',
+            'action',
+            'recordid = ?',
+            [$restored->id]
+        ));
+
+        $bare = $DB->get_record('ose', ['course' => $this->backup_and_restore($course, false)], '*', MUST_EXIST);
+        $this->assertFalse($DB->record_exists('ose_record', ['oseid' => $bare->id]));
+    }
 }

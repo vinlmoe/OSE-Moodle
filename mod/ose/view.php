@@ -151,6 +151,17 @@ if (has_capability('mod/ose:declare', $context)) {
         }
     }
 
+    // Dossier permanent : formations, expertises, déclarées à tout moment, hors campagne.
+    $permanent = $sheet ? \mod_ose\local\record\record_manager::rubrics(new \mod_ose\local\prefill\settings((int) $campaign->id))
+        : [];
+    if ($permanent && has_capability('mod/ose:declare', $context)) {
+        echo html_writer::div(html_writer::span(get_string('recordsviewhelp', 'mod_ose'), 'mr-2') . html_writer::link(
+            new moodle_url('/mod/ose/record.php', ['id' => $cm->id, 'campaignid' => $campaign->id]),
+            get_string('recordsopen', 'mod_ose'),
+            ['class' => 'btn btn-sm btn-secondary']
+        ), 'mb-3');
+    }
+
     // À faire : le prévisionnel de l'année et les enseignements que l'enseignant saisit lui-même.
     $todo = [];
     if ($sheet && $campaign->planstate !== campaign_manager::PLAN_FERME) {

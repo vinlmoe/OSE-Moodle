@@ -168,6 +168,9 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
         'navplan' => ['plan.php', $campaign && $campaign->planstate !== campaign_manager::PLAN_FERME
             && has_capability('mod/ose:declare', $context)
             && \mod_ose\local\agent_manager::get_for_user((int) $campaign->id, (int) $USER->id)],
+        'navrecords' => ['record.php', has_capability('mod/ose:managerecords', $context) || ($campaign
+            && has_capability('mod/ose:declare', $context)
+            && \mod_ose\local\record\record_manager::agent_for_user((int) $cm->instance, (int) $campaign->id, (int) $USER->id))],
         'navdeposits' => ['deposits.php', $campaign && has_capability('mod/ose:deposit', $context)
             && responsibility::sources_to_deposit($campaign->id, $USER->id)],
         'navdepartment' => ['department.php', $campaign && has_capability('mod/ose:viewdepartment', $context)
@@ -192,6 +195,7 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
         'campaign.php' => ['declarations.php', 'campaign_reopen.php', 'forecast.php', 'recalc.php'],
         'deposits.php' => ['deposit.php', 'deposit_grid.php'],
         'plan.php' => ['plan_line.php'],
+        'record.php' => ['record_edit.php'],
         'plan_admin.php' => ['plan_settings.php'],
         'sources.php' => ['batch.php', 'batch_decide.php', 'source_definitions.php', 'sourcedef_edit.php', 'names.php',
             'name_resolve.php', 'reassign.php', 'reassign_proposal.php', 'missions.php', 'connector_options.php',
@@ -546,4 +550,50 @@ function ose_cneca_template(array $table, string $caption = ''): array {
     }
     return ['caption' => $caption, 'activity' => get_string('cnecaactivity', 'mod_ose'), 'columns' => $columns,
         'rows' => $rows];
+}
+
+/**
+ * Encadré du dossier permanent dans l'onglet d'une rubrique de la déclaration : les entrées de
+ * l'année et le lien pour en déclarer, à tout moment.
+ *
+ * @param stdClass $cm Module de cours.
+ * @param stdClass $campaign Campagne.
+ * @param stdClass $access Résultat de declaration_view::access().
+ * @param string $rubricid Rubrique.
+ * @return string HTML
+ */
+function ose_record_summary(stdClass $cm, stdClass $campaign, stdClass $access, string $rubricid): string {
+    global $OUTPUT;
+
+    $manager = \mod_ose\local\record\record_manager::class;
+    $settings = $access->settings;
+    $rubric = $settings->rubric($rubricid);
+    $datefield = $manager::date_field($settings, $rubricid);
+    $items = [];
+    foreach ($manager::for_person((int) $campaign->oseid, $access->agent) as $record) {
+        if ($record->rubric !== $rubricid || !$manager::overlaps($record, $campaign)) {
+            continue;
+        }
+        $data = (array) json_decode((string) $record->data, true);
+        unset($data[$datefield]);
+        $values = array_filter(array_map('strval', $data), 'strlen');
+        $items[] = s($manager::period($record)) . ' · ' . s(implode(' · ', $values));
+    }
+    $html = html_writer::tag('p', get_string('recordinyear', 'mod_ose', format_string($rubric['label'])));
+    $html .= $items ? html_writer::alist($items) : html_writer::tag(
+        'p',
+        get_string('recordnone', 'mod_ose'),
+        ['class' => 'text-muted']
+    );
+    $params = ['id' => $cm->id, 'campaignid' => $campaign->id] + ($access->own ? [] : ['agentid' => $access->agent->id]);
+    $links = [];
+    if ($access->own) {
+        $links[get_string('recordadd', 'mod_ose')] = new moodle_url('/mod/ose/record_edit.php', $params + ['rubric' => $rubricid]);
+    }
+    $context = context_module::instance($cm->id);
+    if ($access->own || has_capability('mod/ose:managerecords', $context)) {
+        $links[get_string('recordsopen', 'mod_ose')] = new moodle_url('/mod/ose/record.php', $params);
+    }
+    $html .= ose_render_actions($links, 'btn btn-sm btn-secondary mr-1 mb-1', '');
+    return $OUTPUT->box($html, 'generalbox ose-record-summary');
 }

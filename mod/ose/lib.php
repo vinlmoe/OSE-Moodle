@@ -122,6 +122,8 @@ function ose_delete_instance($id) {
             $DB->delete_records_select($table, "campaignid $insql", $params);
         }
     }
+    $DB->delete_records_select('ose_record_history', 'recordid IN (SELECT id FROM {ose_record} WHERE oseid = ?)', [$id]);
+    $DB->delete_records('ose_record', ['oseid' => $id]);
     $DB->delete_records('ose_campaign', ['oseid' => $id]);
     $DB->delete_records('ose_log', ['oseid' => $id]);
     $DB->delete_records('ose_import', ['oseid' => $id]);

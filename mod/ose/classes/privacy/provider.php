@@ -95,6 +95,9 @@ class provider implements
             'ose_plan' => ['agentid', 'state', 'timesubmitted', 'submittedby', 'decidedby'],
             'ose_plan_line' => ['agentid', 'data', 'origdata', 'reason', 'decidedby', 'usermodified'],
             'ose_line_change' => ['agentid', 'basedata', 'sourcedata', 'linedata', 'state', 'decidedby', 'timedecided'],
+            'ose_record' => ['userid', 'hrid', 'lastname', 'firstname', 'rubric', 'data', 'startdate', 'enddate', 'origin',
+                'state', 'createdby', 'usermodified', 'timecreated', 'timemodified'],
+            'ose_record_history' => ['action', 'olddata', 'newdata', 'userid', 'timecreated'],
             'ose_thesis_role' => ['studentid', 'studentname', 'title', 'defensedate', 'role', 'teacherid', 'teachername',
                 'agentid', 'timesnapshot'],
         ];
@@ -127,6 +130,10 @@ class provider implements
             "SELECT c.oseid, t.decidedby AS userid FROM {ose_plan_line} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.usermodified AS userid FROM {ose_plan_line} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.decidedby AS userid FROM {ose_line_change} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT r.oseid, r.userid FROM {ose_record} r",
+            "SELECT r.oseid, r.createdby AS userid FROM {ose_record} r",
+            "SELECT r.oseid, r.usermodified AS userid FROM {ose_record} r",
+            "SELECT r.oseid, h.userid FROM {ose_record_history} h JOIN {ose_record} r ON r.id = h.recordid",
             "SELECT c.oseid, c.usermodified AS userid FROM {ose_campaign} c",
             "SELECT l.oseid, l.userid FROM {ose_log} l",
             "SELECT c.oseid, r.userid FROM {ose_reopening} r JOIN {ose_campaign} c ON c.id = r.campaignid",
@@ -653,6 +660,22 @@ class provider implements
                 'state' => $row->state, 'date' => transform::datetime($row->timecreated),
                 'decided' => $row->timedecided ? transform::datetime($row->timedecided) : ''];
         }
+        // Son dossier permanent, entrée par entrée, avec l'historique de chacune.
+        $records = $DB->get_records('ose_record', ['oseid' => $oseid, 'userid' => $userid], 'id');
+        $histories = [];
+        if ($records) {
+            [$insql, $inparams] = $DB->get_in_or_equal(array_keys($records), SQL_PARAMS_NAMED);
+            foreach ($DB->get_records_select('ose_record_history', "recordid $insql", $inparams, 'id') as $entry) {
+                $histories[$entry->recordid][] = ['action' => $entry->action,
+                    'before' => json_decode((string) $entry->olddata, true),
+                    'after' => json_decode((string) $entry->newdata, true), 'date' => transform::datetime($entry->timecreated)];
+            }
+        }
+        foreach ($records as $row) {
+            $activities['records'][] = ['rubric' => $row->rubric, 'data' => json_decode((string) $row->data, true),
+                'start' => transform::date($row->startdate), 'end' => $row->enddate ? transform::date($row->enddate) : '',
+                'origin' => $row->origin, 'state' => $row->state, 'history' => $histories[$row->id] ?? []];
+        }
         $where = "WHERE c.oseid = :oseid AND (t.teacherid = :teacher OR t.studentid = :student) ORDER BY t.id";
         $params = ['oseid' => $oseid, 'teacher' => $userid, 'student' => $userid];
         $sql = "SELECT t.*, c.label FROM {ose_referent} t JOIN {ose_campaign} c ON c.id = t.campaignid $where";
@@ -937,6 +960,27 @@ class provider implements
         foreach (['stateuser', 'forecastuser', 'planuser', 'usermodified'] as $field) {
             [$sql, $params] = $who($field);
             $DB->set_field_select('ose_campaign', $field, 0, "oseid = :oseid AND $sql", ['oseid' => $oseid] + $params);
+        }
+        // Son dossier permanent : effacé avec son historique ; ce qu'il a saisi au dossier des autres : dissocié.
+        if ($userids !== null) {
+            [$ownsql, $ownparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'own');
+            $recordsql = "recordid IN (SELECT r.id FROM {ose_record} r WHERE r.oseid = :oseid AND r.userid $ownsql)";
+            $DB->delete_records_select('ose_record_history', $recordsql, ['oseid' => $oseid] + $ownparams);
+            $DB->delete_records_select('ose_record', "oseid = :oseid AND userid $ownsql", ['oseid' => $oseid] + $ownparams);
+        }
+        foreach (['createdby', 'usermodified'] as $field) {
+            [$sql, $params] = $who($field);
+            $DB->set_field_select('ose_record', $field, 0, "oseid = :oseid AND $sql", ['oseid' => $oseid] + $params);
+        }
+        $DB->set_field_select('ose_record_history', 'userid', 0, "recordid IN (SELECT r.id FROM {ose_record} r
+            WHERE r.oseid = :oseid) AND $usersql", ['oseid' => $oseid] + $userparams);
+        if ($userids === null) {
+            $DB->delete_records_select(
+                'ose_record_history',
+                'recordid IN (SELECT r.id FROM {ose_record} r WHERE r.oseid = :oseid)',
+                ['oseid' => $oseid]
+            );
+            $DB->delete_records('ose_record', ['oseid' => $oseid]);
         }
         // Ce qu'il a décidé ou modifié dans le prévisionnel amont des autres : dissocié.
         $userfields = ['ose_plan' => ['submittedby', 'decidedby'], 'ose_plan_line' => ['decidedby', 'usermodified'],

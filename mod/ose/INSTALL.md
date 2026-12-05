@@ -1143,6 +1143,41 @@ Chaque geste est tracé au journal de la campagne, avec les valeurs avant et apr
 l'enseignant, `plan_line_decided` (décision, état, avant, après) pour la direction, en plus des
 changements d'état du prévisionnel de l'agent et de la campagne.
 
+### Dossier permanent : formations, expertises, hors campagne
+
+Certaines activités ne dépendent pas de la campagne : les formations suivies, les expertises.
+Elles se déclarent à tout moment de l'année, quel que soit l'état de la campagne, dans le
+**dossier permanent** (`record.php`, entrée « Dossier permanent » de la barre), et sont
+conservées d'une année sur l'autre.
+
+- **Rubriques** : variable `rubriques_permanentes` du paramétrage (`formations,expertises` dans
+  le jeu 2025-2026 ; sans la variable, ces deux-là ; `aucune` désactive le dossier, et la reprise
+  de l'année précédente reprend alors ces rubriques comme avant).
+- **Période** : une rubrique qui a un champ date (une formation) donne une entrée ponctuelle à
+  cette date ; sinon (une expertise) l'entrée a un début et, au choix, une fin : sans fin, elle
+  est en cours et vaut chaque année jusqu'à ce qu'on la close.
+- **Qui saisit** : l'agent, pour lui-même (`mod/ose:declare`) ; la direction, pour chacun
+  (`mod/ose:managerecords`, donnée à l'installation à ceux qui ont `mod/ose:managecampaign`).
+  L'agent voit ce que la direction saisit mais ne le modifie pas.
+- **Rattachement** : une entrée appartient à la personne (identifiant RH, compte), pas à la fiche
+  d'agent d'une campagne : chaque campagne lit les entrées dont la période la recoupe, sans
+  ressaisie. L'onglet de la rubrique dans « Ma déclaration » les montre et renvoie au dossier.
+- **Sorties** : l'OSE individuel, son PDF, l'extrait annuel et les tableaux de bord lisent les
+  entrées de l'année avec les lignes de la déclaration (une entrée identique à une ligne n'est
+  pas comptée deux fois). Une formation obligatoire suivie une année précédente compte encore.
+- **Préremplissage** : la reprise de l'année précédente et le prévisionnel amont ne reprennent
+  plus ces rubriques, que le dossier garde.
+- **Reprise de l'existant** : dans la vue d'ensemble de la direction, « Verser au dossier les
+  lignes d'une campagne » transforme les formations et expertises déjà déclarées dans une
+  campagne en entrées du dossier (datées par leur champ date, sinon par la période de la
+  campagne) ; relancée, elle n'ajoute rien.
+- **Trace** : rien n'est effacé. Une suppression est un état (la direction peut rétablir) ;
+  chaque ajout, modification, suppression et rétablissement est écrit dans l'historique de
+  l'entrée (`ose_record_history`, avant et après, auteur, date), affiché en bas du dossier, et au
+  journal (`record_add`, `record_update`, `record_delete`, `record_restore`, `record_imported`).
+- Tables `ose_record` et `ose_record_history` : sauvegardées avec les données utilisateur,
+  exportées et effacées avec la personne par l'API de confidentialité, supprimées avec l'activité.
+
 ### Sauvegarde et confidentialité de la déclaration
 
 Avec les données utilisateur, la sauvegarde emporte en plus l'historique des lignes
@@ -1692,6 +1727,7 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/hp_rules_test.php` | Jeu de règles 2025-2026 sur quarante séances couvrant chaque règle, résultat attendu ligne à ligne ; ordre, cumul, règle « sinon », règle désactivée ; enregistrement, contrôles, déplacement, export et reprise des règles ; fichier d'extraction et lignes non retenues ; contrôles et signalements ; compteurs, simulation sans écriture, reclassement du lot |
 | `tests/hal_connector_test.php` | Sur réponses enregistrées, sans appel réseau : attribution des publications, dédoublonnage, publications à vérifier et décisions gardées ; réglages par campagne ; bascule sur le cache ; reprise après une panne sans doublon ; rien d'écrit hors des lots ; tâche planifiée, connecteur non réglé, annuaire ; emploi du temps par le service |
 | `tests/prefill_test.php` | Génération complète sur cinq agents fictifs couvrant chaque rubrique, résultat attendu ligne à ligne, propositions P1 à P5, contrôles et synthèse comparée à la campagne précédente ; deux générations donnent les mêmes identifiants ; reprise après une panne au milieu de la génération ; décisions du validateur et mention d'arbitrage ; publication refusée tant qu'un contrôle bloquant reste, puis publiée avec ses envois ; instantané initial qu'aucune API ne modifie ; deux publications simultanées pour le même agent ne créent qu'une initiale et qu'un envoi ; complément après publication sans écraser la copie de travail ; réimport d'une source corrigée : aucune ligne en double, changement en attente, l'agent reprend les valeurs de la source sauf les champs qu'il avait modifiés, ligne retirée de la source signalée sans être supprimée |
+| `tests/record_test.php` | Dossier permanent : rubriques et contrôle d'une entrée ; expertise en cours reprise l'année suivante sans ressaisie, formation gardée sur son année mais comptée comme formation obligatoire, mêmes résultats avec le préchargement ; entrée de la direction non modifiable par l'agent ; suppression gardée et tracée, rétablissement ; accès de l'agent, de la direction, refus pour un autre agent ; reprise des lignes d'une campagne, une seule fois, sans doublon dans les sorties |
 | `tests/plan_test.php` | Restrictions des sources saisies par l'enseignant ; un lot par enseignant, aucun ne remplace l'autre, accepté d'office s'il est conforme, anomalie hors des valeurs permises, ligne toujours attribuée au déposant ; prévisionnel amont : préremplissage administratif idempotent, modification rendue à l'origine, ajout, suppression, soumission, refus qui rétablit la proposition, validation ; fin d'année : ligne prévue retrouvée non doublée, ligne non retrouvée préremplie avec ses drapeaux, reprise qui ne double pas le prévisionnel, rien de changé sans prévisionnel validé ; machine d'états ; paramètres du gestionnaire (rubriques, droits, date limite, trois modes de validation, fin d'année, reconduction) |
 | `tests/no_hardcoded_values_test.php` | Aucun libellé, aucun nombre distinctif ni aucune formule du jeu livré dans le code (hors langues, tests et fichier de paramétrage) |
 | `tests/lang_test.php` | Chaînes françaises et anglaises : mêmes clés, même ordre, mêmes variables ; chaque état a ses libellés |

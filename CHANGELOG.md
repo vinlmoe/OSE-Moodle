@@ -6,6 +6,30 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+## mod_ose 0.15.0 — 2026-12-16
+
+Version 2026121600, alpha. Schéma : tables `ose_record` et `ose_record_history`. Nouvelle capacité
+`mod/ose:managerecords` (direction ; reprise des droits de `mod/ose:managecampaign`). Nouvelle
+variable du paramétrage `rubriques_permanentes`.
+
+### Ajouté
+
+- Dossier permanent : les formations, les expertises (et toute rubrique nommée dans
+  `rubriques_permanentes`) se déclarent à tout moment, hors campagne, par l'agent ou par la
+  direction, et sont conservées d'une année sur l'autre ; une entrée sans fin vaut chaque année.
+- Vue d'ensemble de la direction (agents, entrées de l'année et en tout), dossier de chaque
+  personne, historique de chaque geste avec les valeurs avant et après ; suppression sans
+  effacement, rétablissement par la direction.
+- Reprise de l'existant : versement au dossier des lignes déjà déclarées dans une campagne.
+- Sorties : OSE individuel, extrait annuel et tableaux de bord lisent le dossier ; une formation
+  obligatoire suivie une année précédente compte encore.
+- Sauvegarde, restauration et API de confidentialité du dossier permanent.
+
+### Modifié
+
+- La reprise de l'année précédente et le prévisionnel amont ne reprennent plus les rubriques du
+  dossier permanent ; « Ajouter une ligne » dans ces rubriques mène au dossier.
+
 ## mod_ose 0.14.1 — 2026-12-15
 
 Version 2026121500, alpha. Schéma : table `ose_line_change` (changements des sources sur les

@@ -43,6 +43,7 @@ commentaires en français, style Moodle sans écart, contrôle continu sur trois
 | 9d | Tests de charge, audit de design, recopie de la ligne du dessus | [`09d-charge-design-recopie.md`](09d-charge-design-recopie.md) |
 | 10a | Saisie par l'enseignant en collecte, prévisionnel amont validé par la direction | [`10a-saisie-enseignant-previsionnel.md`](10a-saisie-enseignant-previsionnel.md) |
 | 10b | Réimport des sources sans écraser les modifications des agents, trace complète | [`10b-reimport-trace.md`](10b-reimport-trace.md) |
+| 10c | Dossier permanent : formations et expertises hors campagne, conservées d'une année sur l'autre | [`10c-dossier-permanent.md`](10c-dossier-permanent.md) |
 | 10 | Historique, clôture, archivage et données personnelles | [`10-historique-cloture.md`](10-historique-cloture.md) |
 | 11 | Recette par non-régression sur 2025-2026 | [`11-recette.md`](11-recette.md) |
 | 12 | Guides et analyse avant mise en production | [`12-guides-et-analyse.md`](12-guides-et-analyse.md) |

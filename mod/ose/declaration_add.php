@@ -50,6 +50,11 @@ $rubric = $access->settings->rubric($rubricid);
 if (!$agent || !$rubric) {
     throw new moodle_exception('error:rubricclosed', 'mod_ose');
 }
+if (\mod_ose\local\record\record_manager::is_permanent($access->settings, $rubricid)) {
+    // Rubrique du dossier permanent : déclarée à tout moment, hors campagne.
+    redirect(new moodle_url('/mod/ose/record_edit.php', ['id' => $cm->id, 'campaignid' => $campaign->id,
+        'rubric' => $rubricid]));
+}
 $declaration = declaration_manager::get((int) $campaign->id, (int) $agent->id);
 $mode = declaration_manager::mode($campaign, $declaration);
 // Quand seul le prévisionnel est ouvert, on n'ajoute que des lignes du prévisionnel.

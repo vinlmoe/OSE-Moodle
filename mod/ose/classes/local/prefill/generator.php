@@ -384,7 +384,15 @@ class generator {
         if (!$previous) {
             return [true, 0];
         }
-        [$insql, $params] = $DB->get_in_or_equal(line_builder::FROM_PREVIOUS, SQL_PARAMS_NAMED);
+        // Les rubriques du dossier permanent n'ont pas à être reprises : le dossier les garde.
+        $rubrics = array_values(array_diff(
+            line_builder::FROM_PREVIOUS,
+            \mod_ose\local\record\record_manager::rubrics($context->settings)
+        ));
+        if (!$rubrics) {
+            return [true, 0];
+        }
+        [$insql, $params] = $DB->get_in_or_equal($rubrics, SQL_PARAMS_NAMED);
         $lines = $DB->get_records_select(
             'ose_line',
             "campaignid = :campaignid AND id > :position AND rubric $insql",

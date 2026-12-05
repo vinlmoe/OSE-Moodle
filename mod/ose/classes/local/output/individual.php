@@ -21,6 +21,7 @@ use mod_ose\local\calc\decimal;
 use mod_ose\local\campaign_manager;
 use mod_ose\local\notification\mailer;
 use mod_ose\local\prefill\settings;
+use mod_ose\local\record\record_manager;
 use mod_ose\local\responsibility;
 use mod_ose\local\verification\verification_manager;
 use mod_ose\local\verification\vocabulary as verif;
@@ -79,6 +80,9 @@ class individual {
             }
             $rs->close();
         }
+        // Dossier permanent : entrées de chaque personne, hors campagne.
+        $store['records'] = \mod_ose\local\record\record_manager::for_agents($campaign, $agents);
+        $store['permanent'] = \mod_ose\local\record\record_manager::rubrics($settings);
         // Lignes validées (thèses), de cette campagne et de la précédente.
         [$previousid, $map] = bilan::previous($campaign, $agents);
         $store['previous'] = [$previousid, $map, $previousid ? $DB->get_record('ose_campaign', ['id' => $previousid]) : null];
@@ -442,13 +446,16 @@ class individual {
     }
 
     /**
-     * Lignes déclarées d'une rubrique hors OSE (formations, expertises, publications).
+     * Lignes déclarées d'une rubrique hors OSE (formations, expertises, publications) : celles
+     * de la déclaration de la campagne, puis, pour une rubrique du dossier permanent, les entrées
+     * du dossier de l'année (ou toutes les passées avec history).
      *
      * @param \stdClass $agent Agent.
      * @param string $rubric Rubrique.
+     * @param bool $history Entrées du dossier des années passées comprises.
      * @return array[] Valeurs de chaque ligne.
      */
-    public static function declared(\stdClass $agent, string $rubric): array {
+    public static function declared(\stdClass $agent, string $rubric, bool $history = false): array {
         global $DB;
 
         if ($rubric === '') {
@@ -456,12 +463,47 @@ class individual {
         }
         $store = self::preloaded((int) $agent->campaignid, (int) $agent->id);
         if ($store && isset($store['declared'][$rubric])) {
-            return $store['declared'][$rubric][(int) $agent->id] ?? [];
+            $lines = $store['declared'][$rubric][(int) $agent->id] ?? [];
+            if (in_array($rubric, $store['permanent'] ?? [], true)) {
+                $lines = self::merge_records($lines, record_manager::values(
+                    $agent,
+                    $rubric,
+                    $history,
+                    $store['records'][(int) $agent->id] ?? []
+                ));
+            }
+            return $lines;
         }
         $lines = [];
         $params = ['campaignid' => $agent->campaignid, 'agentid' => $agent->id, 'rubric' => $rubric];
         foreach ($DB->get_records('ose_line', $params, 'id') as $line) {
             $lines[] = (array) json_decode((string) $line->data, true);
+        }
+        if (record_manager::is_permanent(new settings((int) $agent->campaignid), $rubric)) {
+            $lines = self::merge_records($lines, record_manager::values($agent, $rubric, $history));
+        }
+        return $lines;
+    }
+
+    /**
+     * Ajoute aux lignes de la déclaration les entrées du dossier permanent qu'elles ne portent
+     * pas déjà (une ligne versée au dossier n'est pas comptée deux fois).
+     *
+     * @param array[] $lines Lignes de la déclaration.
+     * @param array[] $records Entrées du dossier.
+     * @return array[]
+     */
+    private static function merge_records(array $lines, array $records): array {
+        $seen = [];
+        foreach ($lines as $values) {
+            $seen[record_manager::fingerprint($values)] = true;
+        }
+        foreach ($records as $values) {
+            $key = record_manager::fingerprint($values);
+            if (!isset($seen[$key])) {
+                $seen[$key] = true;
+                $lines[] = $values;
+            }
         }
         return $lines;
     }
@@ -480,7 +522,8 @@ class individual {
         $titlefield = $settings->text('champ_formation');
         $donefield = $settings->text('champ_formation_realisee');
         $realised = $settings->text('realise_defaut');
-        $declared = self::declared($agent, $settings->text('rubrique_formations'));
+        // Une formation suivie une année précédente et gardée au dossier permanent compte encore.
+        $declared = self::declared($agent, $settings->text('rubrique_formations'), true);
         foreach ($settings->mandatory_trainings() as $mandatory) {
             $done[$mandatory] = false;
             foreach ($declared as $values) {

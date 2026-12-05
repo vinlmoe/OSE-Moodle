@@ -117,4 +117,12 @@ $capabilities = [
         'contextlevel' => CONTEXT_MODULE,
         'archetypes' => ['manager' => CAP_ALLOW],
     ],
+    'mod/ose:managerecords' => [
+        'riskbitmask' => RISK_PERSONAL,
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_MODULE,
+        'archetypes' => ['editingteacher' => CAP_ALLOW, 'manager' => CAP_ALLOW],
+        // Sur un site en place, ceux qui gèrent la campagne tiennent aussi le dossier permanent.
+        'clonepermissionsfrom' => 'mod/ose:managecampaign',
+    ],
 ];

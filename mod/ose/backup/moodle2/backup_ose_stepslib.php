@@ -204,6 +204,14 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $importmaps = new backup_nested_element('importmaps');
         $importmap = new backup_nested_element('importmap', ['id'], ['importtype', 'mapping', 'timemodified']);
 
+        // Dossier permanent : il appartient à l'activité, pas à une campagne.
+        $records = new backup_nested_element('records');
+        $record = new backup_nested_element('record', ['id'], ['userid', 'hrid', 'lastname', 'firstname', 'rubric', 'data',
+            'startdate', 'enddate', 'origin', 'state', 'createdby', 'timecreated', 'timemodified', 'usermodified']);
+        $recordhistories = new backup_nested_element('recordhistories');
+        $recordhistory = new backup_nested_element('recordhistory', ['id'], ['action', 'olddata', 'newdata', 'userid',
+            'timecreated']);
+
         $logs = new backup_nested_element('logs');
         $log = new backup_nested_element('log', ['id'], [
             'campaignid', 'userid', 'action', 'objecttype', 'objectid', 'detail', 'timecreated',
@@ -264,6 +272,10 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $importmaps->add_child($importmap);
         $ose->add_child($logs);
         $logs->add_child($log);
+        $ose->add_child($records);
+        $records->add_child($record);
+        $record->add_child($recordhistories);
+        $recordhistories->add_child($recordhistory);
 
         $ose->set_source_table('ose', ['id' => backup::VAR_ACTIVITYID]);
         // Dans l'ordre de création : une campagne est restaurée après celle qu'elle reprend.
@@ -320,6 +332,8 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
             $plan->set_source_table('ose_plan', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $planline->set_source_table('ose_plan_line', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $linechange->set_source_table('ose_line_change', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $record->set_source_table('ose_record', ['oseid' => backup::VAR_PARENTID], 'id ASC');
+            $recordhistory->set_source_table('ose_record_history', ['recordid' => backup::VAR_PARENTID], 'id ASC');
         }
 
         $campaign->annotate_ids('user', 'stateuser');
@@ -330,6 +344,10 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $planline->annotate_ids('user', 'decidedby');
         $planline->annotate_ids('user', 'usermodified');
         $linechange->annotate_ids('user', 'decidedby');
+        $record->annotate_ids('user', 'userid');
+        $record->annotate_ids('user', 'createdby');
+        $record->annotate_ids('user', 'usermodified');
+        $recordhistory->annotate_ids('user', 'userid');
         $campaign->annotate_ids('user', 'usermodified');
         $head->annotate_ids('user', 'userid');
         $sourcedef->annotate_ids('user', 'depositorid');
