@@ -6,9 +6,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
-## mod_ose 0.13.1 — 2026-12-14
+## mod_ose 0.14.1 — 2026-12-15
 
-Version 2026121400, alpha. Schéma : table `ose_line_change` (changements des sources sur les
+Version 2026121500, alpha. Schéma : table `ose_line_change` (changements des sources sur les
 lignes publiées).
 
 ### Ajouté
@@ -30,6 +30,34 @@ lignes publiées).
 
 - La suppression d'une activité efface aussi les tables du prévisionnel amont (`ose_plan`,
   `ose_plan_line`).
+
+## mod_ose 0.14.0 — 2026-12-14
+
+Version 2026121400, alpha. Pas de changement de schéma. Trois réglages du site s'ajoutent :
+`mod_ose/institution`, `mod_ose/extractlogo` et `mod_ose/watermarklogo`.
+
+### Ajouté
+
+- Extrait annuel HTML de l'OSE individuel (« Télécharger l'extrait annuel (HTML) ») : fichier
+  unique, autonome et sauvegardable, à l'en-tête de l'établissement (logo intégré), lisible sans
+  connexion ni JavaScript ; graphiques SVG dessinés par le serveur, doublés de leurs tableaux ;
+  impression et copie des tableaux pour Word.
+- Tableau CNECA de l'extrait en image conforme, sur le modèle du PDF : logo en en-tête et en
+  filigrane (logo de l'école seul, sans le bloc « République française », réglé à part),
+  filigrane de conformité en travers, mention
+  de conformité et code de vérification d'une édition (créée au besoin, une par version des
+  chiffres, une fois l'OSE mis à disposition) ; téléchargement en SVG, copie en PNG et
+  téléchargement en JPEG par le navigateur ; rappel du tableau de l'année précédente.
+- Export groupé « Extraits annuels HTML des enseignants-chercheurs (zip) ».
+- Réglages : nom de l'établissement, logo propre à l'extrait (PNG, JPEG, GIF, WebP ou SVG,
+  le logo des PDF étant repris à défaut) et logo de l'école pour le filigrane du tableau CNECA.
+
+### Corrigé
+
+- `db/install.xml` : six champs texte obligatoires (`objecttype`, `campus`, `treatment`, `mode`,
+  `item`, `answer`) déclaraient une valeur par défaut vide, que XMLDB retire en émettant un
+  message de débogage ; l'installation de la suite de tests échouait sur ce message. Le schéma
+  installé est inchangé.
 
 ## mod_ose 0.13.0 — 2026-12-13
 

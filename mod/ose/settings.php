@@ -145,4 +145,32 @@ if ($ADMIN->fulltree) {
         get_string('settings:pdfmentions_desc', 'mod_ose'),
         ''
     ));
+    // Extrait annuel HTML : le logo y est intégré au fichier, qui peut donc accepter le SVG,
+    // que le moteur PDF ne lit pas ; sans logo propre, celui des PDF est repris.
+    $settings->add(new admin_setting_configtext(
+        'mod_ose/institution',
+        get_string('settings:institution', 'mod_ose'),
+        get_string('settings:institution_desc', 'mod_ose'),
+        '',
+        PARAM_TEXT
+    ));
+    $settings->add(new admin_setting_configstoredfile(
+        'mod_ose/extractlogo',
+        get_string('settings:extractlogo', 'mod_ose'),
+        get_string('settings:extractlogo_desc', 'mod_ose'),
+        \mod_ose\local\output\annual_extract::LOGO_AREA,
+        0,
+        ['maxfiles' => 1, 'maxbytes' => \mod_ose\local\output\annual_extract::LOGO_MAXBYTES,
+            'accepted_types' => ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg']]
+    ));
+    // Filigrane du tableau CNECA : le logo de l'école seul, sans le bloc « République française ».
+    $settings->add(new admin_setting_configstoredfile(
+        'mod_ose/watermarklogo',
+        get_string('settings:watermarklogo', 'mod_ose'),
+        get_string('settings:watermarklogo_desc', 'mod_ose'),
+        \mod_ose\local\output\annual_extract::WATERMARK_AREA,
+        0,
+        ['maxfiles' => 1, 'maxbytes' => \mod_ose\local\output\annual_extract::LOGO_MAXBYTES,
+            'accepted_types' => ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg']]
+    ));
 }
