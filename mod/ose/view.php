@@ -122,6 +122,24 @@ if (has_capability('mod/ose:declare', $context)) {
         echo html_writer::alist($lines);
     }
 
+    // Cours mal attribués : l'enseignant propose, ses collègues confirment.
+    if (\mod_ose\local\source\line_reassigner::can_use($context, $campaign, (int) $USER->id)) {
+        $waiting = \mod_ose\local\source\line_reassigner::waiting_count($campaign, (int) $USER->id);
+        $content = html_writer::tag('p', get_string('reassignteacher_help', 'mod_ose'));
+        if ($waiting) {
+            $content .= $OUTPUT->notification(get_string('reassignwaiting', 'mod_ose', $waiting), 'warning', false);
+        }
+        $content .= html_writer::link(
+            new moodle_url('/mod/ose/reassign.php', ['id' => $cm->id, 'campaignid' => $campaign->id]),
+            get_string($waiting ? 'reassignanswerrequests' : 'reassignteacherbutton', 'mod_ose'),
+            ['class' => 'btn ' . ($waiting ? 'btn-primary' : 'btn-secondary')]
+        );
+        echo $OUTPUT->box(
+            $OUTPUT->heading(get_string('reassignteacher', 'mod_ose'), 3) . $content,
+            'generalbox ose-reassign-teacher'
+        );
+    }
+
     echo $OUTPUT->heading(get_string('mycampaigns', 'mod_ose'), 3);
     $table = new html_table();
     $table->attributes['class'] = 'generaltable';

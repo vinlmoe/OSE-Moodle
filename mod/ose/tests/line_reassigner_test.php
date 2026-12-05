@@ -55,6 +55,9 @@ final class line_reassigner_test extends \advanced_testcase {
     /** @var \stdClass[] Agents par nom de famille. */
     private $agents = [];
 
+    /** @var \stdClass[] Comptes des enseignants, par nom de famille (Lemoine n'en a pas). */
+    private $teachers = [];
+
     /** @var \stdClass Source des cours (S1), confiée au département A. */
     private $courses;
 
@@ -82,8 +85,13 @@ final class line_reassigner_test extends \advanced_testcase {
         $deptb = $this->generator->create_dept($campaign, ['name' => 'B']);
         $this->generator->create_dept_head($depta, $this->head->id);
         foreach ([['Hébrard', 'Élodie', $depta], ['Vasseur', 'Joséphine', $depta], ['Lemoine', 'Arthur', $deptb]] as $row) {
+            $userid = null;
+            if ($row[0] !== 'Lemoine') {
+                $this->teachers[$row[0]] = $this->getDataGenerator()->create_and_enrol($course, 'student');
+                $userid = $this->teachers[$row[0]]->id;
+            }
             $this->agents[$row[0]] = $this->generator->create_agent($campaign, ['lastname' => $row[0], 'firstname' => $row[1],
-                'deptid' => $row[2]->id]);
+                'deptid' => $row[2]->id, 'userid' => $userid]);
         }
         $this->courses = $this->generator->create_source_def($campaign, ['sourcetype' => 'S1', 'title' => 'Cours',
             'deptid' => $depta->id]);
@@ -122,8 +130,9 @@ final class line_reassigner_test extends \advanced_testcase {
     }
 
     /**
-     * Une ligne mal attribuée passe à la bonne personne ; la décision survit à un nouveau dépôt
-     * identique et à un lot accepté ; son annulation rend la ligne à la source.
+     * Une ligne mal attribuée passe à la bonne personne une fois que les deux collègues ont
+     * confirmé ; la décision survit à un nouveau dépôt identique et à un lot accepté ; son
+     * annulation rend la ligne à la source.
      */
     public function test_reassign_survives_redeposit_and_undo(): void {
         global $DB;
@@ -136,9 +145,30 @@ final class line_reassigner_test extends \advanced_testcase {
         $this->assertCount(1, $found);
 
         $this->setUser($this->head);
-        $count = line_reassigner::reassign($this->context, $this->campaign, array_keys($found), $vasseur, false, 'Erreur de nom');
-        $this->assertSame(1, $count);
+        $sink = $this->redirectMessages();
+        $proposal = line_reassigner::propose(
+            $this->context,
+            $this->campaign,
+            array_keys($found),
+            [$vasseur],
+            false,
+            'Erreur de nom'
+        );
+        $this->assertSame(line_reassigner::STATE_PENDING, $proposal->state);
+        // Les deux collègues concernés sont consultés ; rien ne change d'ici là.
+        $this->assertSame(2, $sink->count());
+        $this->assertSame([[$hebrard, 0, 0]], $this->lines((int) $batch->id)['Épidémiologie']);
+        $this->assertSame(1, line_reassigner::waiting_count($this->campaign, (int) $this->teachers['Vasseur']->id));
+
+        $this->setUser($this->teachers['Hébrard']);
+        line_reassigner::answer($this->context, $this->campaign, (int) $proposal->id, true, '');
+        $this->assertSame([[$hebrard, 0, 0]], $this->lines((int) $batch->id)['Épidémiologie']);
+        $this->setUser($this->teachers['Vasseur']);
+        line_reassigner::answer($this->context, $this->campaign, (int) $proposal->id, true, 'Oui, c\'est mon cours');
+        $state = line_reassigner::get_proposal($this->campaign, (int) $proposal->id)->state;
+        $this->assertSame(line_reassigner::STATE_ACCEPTED, $state);
         $this->assertSame([[$vasseur, 1, 0]], $this->lines((int) $batch->id)['Épidémiologie']);
+        $sink->close();
         $this->assertSame([[$hebrard, 0, 0]], $this->lines((int) $batch->id)['Biostatistique']);
         $this->assertTrue($DB->record_exists('ose_log', ['action' => 'lines_reassigned']));
 
@@ -157,8 +187,9 @@ final class line_reassigner_test extends \advanced_testcase {
     }
 
     /**
-     * Co-intervention : la ligne reste à la personne d'origine et s'ajoute à l'autre. Une ligne
-     * dont le nom n'est pas reconnu peut être attribuée.
+     * Décisions du gestionnaire, appliquées tout de suite. Co-intervention : la ligne reste à la
+     * personne d'origine et s'ajoute à l'autre. Une ligne dont le nom n'est pas reconnu peut
+     * être attribuée à plusieurs enseignants, chacun en co-intervention.
      */
     public function test_keepboth_and_unmatched(): void {
         global $DB;
@@ -169,12 +200,21 @@ final class line_reassigner_test extends \advanced_testcase {
             $this->course('Inconnu Total', 'Séminaire')], ['userid' => $this->head->id]);
         [$total, $found] = line_reassigner::search($this->context, $this->campaign, (int) get_admin()->id, ['agentid' => -1]);
         $this->assertSame(1, $total);
-        line_reassigner::reassign($this->context, $this->campaign, array_keys($found), $vasseur, false, 'Nom mal écrit');
+        $lemoine = (int) $this->agents['Lemoine']->id;
+        $proposal = line_reassigner::propose(
+            $this->context,
+            $this->campaign,
+            array_keys($found),
+            [$vasseur, $lemoine],
+            false,
+            'Nom mal écrit'
+        );
+        $this->assertSame(line_reassigner::STATE_ACCEPTED, $proposal->state);
         [, $found] = line_reassigner::search($this->context, $this->campaign, (int) get_admin()->id, ['q' => 'TP commun']);
-        line_reassigner::reassign($this->context, $this->campaign, array_keys($found), $vasseur, true, 'Cours à deux');
+        line_reassigner::propose($this->context, $this->campaign, array_keys($found), [$vasseur], true, 'Cours à deux');
 
         $lines = $this->lines((int) $batch->id);
-        $this->assertSame([[$vasseur, 1, 0]], $lines['Séminaire']);
+        $this->assertSame([[$vasseur, 1, 1], [$lemoine, 1, 1]], $lines['Séminaire']);
         $this->assertSame([[$hebrard, 0, 1], [$vasseur, 1, 1]], $lines['TP commun']);
         $report = json_decode($DB->get_field('ose_source_batch', 'report', ['id' => $batch->id]), true);
         $this->assertSame(0, $report[analyser::STATUS_UNMATCHED]);
@@ -206,21 +246,181 @@ final class line_reassigner_test extends \advanced_testcase {
 
         $this->setUser($this->other);
         $courselineid = (int) $DB->get_field('ose_source_line', 'id', ['batchid' => $courses->id]);
-        $count = line_reassigner::reassign(
+        $proposal = line_reassigner::propose(
             $this->context,
             $this->campaign,
             [$courselineid],
-            (int) $this->agents['Vasseur']->id,
+            [(int) $this->agents['Vasseur']->id],
             false,
             'Hors de mon périmètre'
         );
-        $this->assertSame(0, $count);
+        $this->assertNull($proposal);
         $this->assertSame([[$lemoine, 0, 0]], $this->lines((int) $courses->id)['Anatomie']);
 
         // Campagne fermée à la collecte : plus de réattribution pour les déposants.
         $campaign = $this->generator->transition($this->campaign, campaign_manager::STATE_CONTROLE);
         $this->assertFalse(line_reassigner::can_use($this->context, $campaign, (int) $this->head->id));
         $this->assertTrue(line_reassigner::can_use($this->context, $campaign, (int) get_admin()->id));
+    }
+
+    /**
+     * Un enseignant voit ses lignes et les noms non reconnus ; les lignes de ses collègues
+     * seulement en cherchant des mots précis. Il ne propose que ce qui le concerne. Un collègue
+     * conteste : le gestionnaire arbitre, et son refus laisse les lignes à la source.
+     */
+    public function test_teacher_proposal_contest_and_arbitration(): void {
+        global $DB;
+
+        $hebrard = (int) $this->agents['Hébrard']->id;
+        $vasseur = (int) $this->agents['Vasseur']->id;
+        $batch = $this->generator->create_batch(
+            $this->courses,
+            [$this->course('Hébrard Élodie', 'Physiologie'),
+            $this->course('Vasseur Joséphine', 'Histologie'), $this->course('Lemoine Arthur', 'Anatomie')],
+            ['userid' => $this->head->id]
+        );
+        $teacher = (int) $this->teachers['Vasseur']->id;
+        $this->assertTrue(line_reassigner::can_use($this->context, $this->campaign, $teacher));
+        [$total] = line_reassigner::search($this->context, $this->campaign, $teacher, []);
+        $this->assertSame(1, $total);
+        [$total] = line_reassigner::search($this->context, $this->campaign, $teacher, ['q' => 'io']);
+        $this->assertSame(0, $total);
+        [$total, $found] = line_reassigner::search($this->context, $this->campaign, $teacher, ['q' => 'physio']);
+        $this->assertSame(1, $total);
+
+        // Une ligne de Lemoine attribuée à Hébrard : ne concerne pas Joséphine Vasseur.
+        $this->setUser($this->teachers['Vasseur']);
+        [, $anatomy] = line_reassigner::search($this->context, $this->campaign, $teacher, ['q' => 'anatomie']);
+        $this->assertNull(line_reassigner::propose(
+            $this->context,
+            $this->campaign,
+            array_keys($anatomy),
+            [$hebrard],
+            false,
+            'Pas à moi de le dire'
+        ));
+
+        $proposal = line_reassigner::propose(
+            $this->context,
+            $this->campaign,
+            array_keys($found),
+            [$vasseur],
+            true,
+            'Nous faisons ce cours à deux'
+        );
+        $this->assertSame(line_reassigner::STATE_PENDING, $proposal->state);
+        $this->assertSame(1, $DB->count_records('ose_reassign_ask', ['proposalid' => $proposal->id]));
+
+        $this->setUser($this->teachers['Hébrard']);
+        try {
+            line_reassigner::answer($this->context, $this->campaign, (int) $proposal->id, false, '');
+            $this->fail('Une contestation sans motif est refusée.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:reasonrequired', $e->errorcode);
+        }
+        line_reassigner::answer($this->context, $this->campaign, (int) $proposal->id, false, 'Je le fais seule');
+        $this->assertSame(
+            line_reassigner::STATE_ARBITRATION,
+            line_reassigner::get_proposal($this->campaign, (int) $proposal->id)->state
+        );
+        $this->assertSame(1, line_reassigner::arbitration_count($this->campaign));
+        $this->assertTrue($DB->record_exists('ose_log', ['action' => 'reassign_contested']));
+
+        $this->setAdminUser();
+        line_reassigner::arbitrate($this->context, $this->campaign, (int) $proposal->id, false, 'Fiche de service : seule');
+        $state = line_reassigner::get_proposal($this->campaign, (int) $proposal->id)->state;
+        $this->assertSame(line_reassigner::STATE_REFUSED, $state);
+        $this->assertSame([[$hebrard, 0, 0]], $this->lines((int) $batch->id)['Physiologie']);
+
+        // Le gestionnaire peut aussi trancher pour : la ligne est alors partagée.
+        $this->setUser($this->teachers['Vasseur']);
+        $again = line_reassigner::propose($this->context, $this->campaign, array_keys($found), [$vasseur], true, 'Cours partagé');
+        $this->setAdminUser();
+        line_reassigner::arbitrate($this->context, $this->campaign, (int) $again->id, true, '');
+        $this->assertSame([[$hebrard, 0, 1], [$vasseur, 1, 1]], $this->lines((int) $batch->id)['Physiologie']);
+    }
+
+    /**
+     * Collègue sans compte : la proposition va directement au gestionnaire. L'auteur peut retirer
+     * une proposition qui n'est pas tranchée.
+     */
+    public function test_unreachable_colleague_and_cancel(): void {
+        $vasseur = (int) $this->agents['Vasseur']->id;
+        $this->generator->create_batch(
+            $this->courses,
+            [$this->course('Lemoine Arthur', 'Embryologie')],
+            ['userid' => $this->head->id]
+        );
+        $this->setUser($this->teachers['Vasseur']);
+        [, $found] = line_reassigner::search(
+            $this->context,
+            $this->campaign,
+            (int) $this->teachers['Vasseur']->id,
+            ['q' => 'embryo']
+        );
+        $proposal = line_reassigner::propose(
+            $this->context,
+            $this->campaign,
+            array_keys($found),
+            [$vasseur],
+            false,
+            'C\'est mon cours'
+        );
+        $this->assertSame(line_reassigner::STATE_ARBITRATION, $proposal->state);
+
+        line_reassigner::cancel($this->context, $this->campaign, (int) $proposal->id);
+        $this->assertSame(
+            line_reassigner::STATE_CANCELLED,
+            line_reassigner::get_proposal($this->campaign, (int) $proposal->id)->state
+        );
+        $this->expectException(\moodle_exception::class);
+        line_reassigner::cancel($this->context, $this->campaign, (int) $proposal->id);
+    }
+
+    /**
+     * Aides à la saisie de la grille : sélecteur de date quand la date se lit (une date illisible
+     * reste en texte pour que l'erreur se voie), oui/non en liste, valeurs déjà saisies proposées,
+     * plusieurs noms séparés par des virgules, pas de suggestion dans le commentaire.
+     */
+    public function test_grid_context_aids(): void {
+        $find = static function (array $context, int $row, string $field): array {
+            foreach ($context['rows'][$row]['cells'] as $cell) {
+                if (strpos($cell['name'], 'f_' . $field . '[') === 0) {
+                    return $cell;
+                }
+            }
+            return [];
+        };
+        $type = source_type::create('S1', config_manager::content($this->campaign->id), (int) $this->campaign->id);
+        $rows = [
+            ['sheet' => '', 'data' => ['agent' => 'Hébrard Élodie', 'cursus' => 'Master 1', 'date' => '12/11/2025',
+                'comment' => 'À revoir']],
+            ['sheet' => '', 'data' => ['agent' => 'Vasseur Joséphine', 'cursus' => 'Licence', 'date' => 'pas une date']],
+        ];
+        $context = grid::context($type, $rows, 0, 2, 1, [], ['Hébrard Élodie', 'Vasseur Joséphine']);
+        $this->assertSame(['date', '2025-11-12'], [$find($context, 0, 'date')['inputtype'], $find($context, 0, 'date')['value']]);
+        $this->assertSame(['text', 'pas une date'], [$find($context, 1, 'date')['inputtype'], $find($context, 1, 'date')['value']]);
+        $this->assertSame('date', $find($context, 2, 'date')['inputtype']);
+        $this->assertSame([',', 'ose-grid-names'], [$find($context, 0, 'agent')['separator'], $find($context, 0, 'agent')['list']]);
+        $this->assertSame('ose-grid-cursus', $find($context, 0, 'cursus')['list']);
+        $this->assertSame('', $find($context, 0, 'comment')['list']);
+        $lists = array_column($context['datalists'], 'values', 'id');
+        $this->assertSame(['Master 1', 'Licence'], array_column($lists['ose-grid-cursus'], 'value'));
+        $this->assertSame('/', $find($context, 0, 'hourtype')['separator']);
+
+        $type = source_type::create('S3', config_manager::content($this->campaign->id), (int) $this->campaign->id);
+        $context = grid::context($type, [['sheet' => '', 'data' => ['paidelsewhere' => 'Oui']],
+            ['sheet' => '', 'data' => ['paidelsewhere' => 'peut-être']]], 0, 2, 0, [], []);
+        $cell = $find($context, 0, 'paidelsewhere');
+        $this->assertTrue($cell['isselect']);
+        $selected = array_values(array_filter($cell['options'], static fn($option) => $option['selected']));
+        $this->assertSame([get_string('yes')], array_column($selected, 'label'));
+        $this->assertNotNull(\mod_ose\local\source\analyser::parse_bool($selected[0]['value']));
+        $selected = array_values(array_filter(
+            $find($context, 1, 'paidelsewhere')['options'],
+            static fn($option) => $option['selected']
+        ));
+        $this->assertSame(['peut-être'], array_column($selected, 'value'));
     }
 
     /**

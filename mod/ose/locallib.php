@@ -113,6 +113,22 @@ function ose_render_actions(array $links, string $class = 'btn btn-sm btn-second
 }
 
 /**
+ * Classe du badge d'état d'une proposition de réattribution.
+ *
+ * @param string $state État.
+ * @return string
+ */
+function ose_reassign_state_class(string $state): string {
+    return [
+        'pending' => 'badge-warning',
+        'arbitration' => 'badge-danger',
+        'accepted' => 'badge-success',
+        'refused' => 'badge-dark',
+        'cancelled' => 'badge-secondary',
+    ][$state] ?? 'badge-secondary';
+}
+
+/**
  * Badge d'état (gabarit mod_ose/status_badge). Le libellé dit l'état : la couleur ne fait que
  * l'appuyer.
  *
@@ -165,12 +181,16 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
     $children = [
         'deposits.php' => ['deposit.php', 'deposit_grid.php'],
         'sources.php' => ['batch.php', 'batch_decide.php', 'source_definitions.php', 'sourcedef_edit.php', 'names.php',
-            'name_resolve.php', 'reassign.php'],
+            'name_resolve.php', 'reassign.php', 'reassign_proposal.php'],
     ];
     $current = $PAGE->has_set_url() ? basename((string) $PAGE->url->get_path()) : '';
     if (!$destinations['navsources'][1]) {
         // Sans la page des sources, le rapport d'un dépôt et la réattribution relèvent de « Mes dépôts ».
-        $children['deposits.php'] = array_merge($children['deposits.php'], ['batch.php', 'reassign.php']);
+        $children['deposits.php'] = array_merge($children['deposits.php'], ['batch.php', 'reassign.php', 'reassign_proposal.php']);
+        if (!$destinations['navdeposits'][1]) {
+            // Un enseignant y vient depuis sa déclaration.
+            $children['view.php'] = ['reassign.php', 'reassign_proposal.php'];
+        }
     }
     $actions = [];
     foreach ($destinations as $key => [$script, $visible]) {

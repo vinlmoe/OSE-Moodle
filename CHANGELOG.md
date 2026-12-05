@@ -6,6 +6,38 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+## mod_ose 0.4.2 — 2026-12-05
+
+Version 2026120405, alpha. La mise à niveau depuis 0.4.1 crée les tables
+`ose_reassign_proposal` et `ose_reassign_ask`, ajoute `proposalid` et `coagentids` à
+`ose_line_reassign`, dont l'index sur l'empreinte n'est plus unique ; chaque réattribution déjà
+faite devient une proposition acceptée.
+
+### Ajouté
+
+- Circuit de validation des réattributions (`reassign_proposal.php`, `reassign_notifier`) :
+  hors gestionnaire des sources, une réattribution est une proposition ; les collègues concernés
+  reçoivent un message, confirment ou contestent avec un motif ; une contestation, ou un
+  collègue sans compte, la renvoie au gestionnaire des sources qui applique ou refuse. L'auteur
+  peut la retirer tant qu'elle n'est pas tranchée. Deux fournisseurs de messages :
+  `reassignrequest` et `reassignarbitration`.
+- Un enseignant propose depuis sa page de déclaration (« Un cours mal attribué ? ») : il voit
+  ses lignes et les noms non reconnus, les lignes de ses collègues par une recherche précise, et
+  ne propose que ce qui le concerne. Les demandes qui l'attendent y sont signalées.
+- Une ligne peut revenir à plusieurs enseignants, chacun en co-intervention.
+- Grille de saisie : listes filtrées au clavier (module AMD `mod_ose/combobox`) pour les noms
+  (plusieurs, séparés par des virgules), les types d'heure (« CM/TD ») et les champs de texte
+  (liste du paramétrage nommée par `suggest`, valeurs déjà saisies) ; sélecteur de date ;
+  oui/non en liste. Les listes de données HTML restent l'aide sans JavaScript.
+- Réattribution : choix des personnes dans une liste où l'on tape le nom, nombre de lignes
+  cochées, option « toutes les lignes trouvées » sur toutes les pages.
+
+### Modifié
+
+- « Garder aussi la ligne pour la personne d'origine » devient « Enseignement partagé ».
+- Le bas de la page de réattribution liste les propositions (en attente d'abord) puis les
+  décisions appliquées.
+
 ## mod_ose 0.4.1 — 2026-12-05
 
 Version 2026120404, alpha. La mise à niveau depuis 0.4.0 crée la table `ose_line_reassign` et

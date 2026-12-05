@@ -254,9 +254,23 @@ final class privacy_provider_test extends \advanced_testcase {
             'toagentid' => $sheet->id] + $reassign));
         $otherid = $DB->insert_record('ose_line_reassign', (object) (['linekey' => sha1('b'), 'fromagentid' => null,
             'toagentid' => $vasseur] + $reassign));
+        // Une proposition de l'agent, sur laquelle on l'a aussi consulté : exportée, puis dissociée.
+        $proposalid = $DB->insert_record('ose_reassign_proposal', (object) ['campaignid' => $campaign->id,
+            'toagentid' => $vasseur, 'coagentids' => '', 'keepboth' => 0, 'reason' => 'Mon cours', 'state' => 'pending',
+            'proposerid' => $this->agent->id, 'arbiterid' => $this->manager->id, 'arbitercomment' => 'Vu',
+            'timecreated' => time(), 'timemodified' => time()]);
+        $DB->insert_record('ose_reassign_ask', (object) ['proposalid' => $proposalid, 'agentid' => $sheet->id,
+            'userid' => $this->agent->id, 'answer' => 'no', 'comment' => 'Pas d\'accord', 'timeanswered' => time()]);
+        provider::export_user_data(new approved_contextlist($this->agent, 'mod_ose', [$this->context->id]));
+        $exported = writer::with_context($this->context)->get_data([get_string('privacy:path:reassignments', 'mod_ose')]);
+        $this->assertSame('Mon cours', $exported->proposals[0]['reason']);
+        $this->assertSame('Pas d\'accord', $exported->proposals[0]['mycomment']);
+        writer::reset();
 
         provider::delete_data_for_user(new approved_contextlist($this->agent, 'mod_ose', [$this->context->id]));
         $this->assertSame([(int) $otherid], array_map('intval', array_keys($DB->get_records('ose_line_reassign'))));
+        $this->assertEquals(0, $DB->get_field('ose_reassign_proposal', 'proposerid', ['id' => $proposalid]));
+        $this->assertSame(0, $DB->count_records('ose_reassign_ask', ['proposalid' => $proposalid]));
         $kept = $DB->get_record('ose_source_batch', ['id' => $batch->id], '*', MUST_EXIST);
         $this->assertEquals(0, $kept->userid);
         $this->assertEquals($this->manager->id, $kept->decidedby);
@@ -278,6 +292,7 @@ final class privacy_provider_test extends \advanced_testcase {
         $this->assertEquals(0, $DB->get_field('ose_source_batch', 'decidedby', ['id' => $batch->id]));
         $this->assertEquals(0, $DB->get_field('ose_hp_rule', 'usermodified', ['id' => $ruleid]));
         $this->assertEquals(0, $DB->get_field('ose_line_reassign', 'usermodified', ['id' => $otherid]));
+        $this->assertEquals(0, $DB->get_field('ose_reassign_proposal', 'arbiterid', ['id' => $proposalid]));
         $this->assertSame('Règle', $DB->get_field('ose_hp_rule', 'name', ['id' => $ruleid]));
     }
 }

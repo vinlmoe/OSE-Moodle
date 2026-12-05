@@ -66,6 +66,8 @@ class provider implements
             'ose_mail_template' => ['usermodified', 'timemodified'],
             'ose_hp_rule' => ['usermodified', 'timemodified'],
             'ose_line_reassign' => ['fromagentid', 'toagentid', 'rawname', 'summary', 'reason', 'usermodified'],
+            'ose_reassign_proposal' => ['proposerid', 'arbiterid', 'arbitercomment', 'reason'],
+            'ose_reassign_ask' => ['userid', 'answer', 'comment', 'timeanswered'],
         ];
         foreach ($tables as $table => $fields) {
             $privacyfields = [];
@@ -111,6 +113,10 @@ class provider implements
             "SELECT t.oseid, t.usermodified AS userid FROM {ose_mail_template} t",
             "SELECT c.oseid, r.usermodified AS userid FROM {ose_hp_rule} r JOIN {ose_campaign} c ON c.id = r.campaignid",
             "SELECT c.oseid, r.usermodified AS userid FROM {ose_line_reassign} r JOIN {ose_campaign} c ON c.id = r.campaignid",
+            "SELECT c.oseid, p.proposerid AS userid FROM {ose_reassign_proposal} p JOIN {ose_campaign} c ON c.id = p.campaignid",
+            "SELECT c.oseid, p.arbiterid AS userid FROM {ose_reassign_proposal} p JOIN {ose_campaign} c ON c.id = p.campaignid",
+            "SELECT c.oseid, a.userid FROM {ose_reassign_ask} a JOIN {ose_reassign_proposal} p ON p.id = a.proposalid
+               JOIN {ose_campaign} c ON c.id = p.campaignid",
         ];
     }
 
@@ -302,6 +308,33 @@ class provider implements
                 $writer->export_data([get_string('privacy:path:notifications', 'mod_ose')], (object) ['notifications' => $notices]);
             }
 
+            // Propositions de réattribution : celles qu'il a faites, tranchées, ou sur lesquelles on l'a consulté.
+            $sql = "SELECT p.id, c.label, p.reason, p.state, p.proposerid, p.arbiterid, p.arbitercomment, p.timecreated,
+                           a.answer, a.comment, a.timeanswered
+                      FROM {ose_reassign_proposal} p
+                      JOIN {ose_campaign} c ON c.id = p.campaignid
+                 LEFT JOIN {ose_reassign_ask} a ON a.proposalid = p.id AND a.userid = :askuser
+                     WHERE c.oseid = :oseid AND (p.proposerid = :proposer OR p.arbiterid = :arbiter OR a.id IS NOT NULL)
+                  ORDER BY p.id";
+            $proposals = [];
+            $params = ['oseid' => $oseid, 'askuser' => $user->id, 'proposer' => $user->id, 'arbiter' => $user->id];
+            foreach ($DB->get_records_sql($sql, $params) as $row) {
+                $proposals[] = [
+                    'campaign' => $row->label,
+                    'date' => transform::datetime($row->timecreated),
+                    'state' => $row->state,
+                    'reason' => $row->proposerid == $user->id ? $row->reason : '',
+                    'proposedbyme' => transform::yesno($row->proposerid == $user->id),
+                    'decision' => $row->arbiterid == $user->id ? (string) $row->arbitercomment : '',
+                    'myanswer' => (string) $row->answer,
+                    'mycomment' => (string) $row->comment,
+                    'answered' => $row->timeanswered ? transform::datetime($row->timeanswered) : '',
+                ];
+            }
+            if ($proposals) {
+                $writer->export_data([get_string('privacy:path:reassignments', 'mod_ose')], (object) ['proposals' => $proposals]);
+            }
+
             $entries = [];
             foreach ($DB->get_records('ose_log', ['oseid' => $oseid, 'userid' => $user->id], 'timecreated, id') as $row) {
                 $entries[] = [
@@ -407,6 +440,12 @@ class provider implements
         $DB->set_field_select('ose_mail_template', 'usermodified', 0, "oseid = :oseid AND $sql", ['oseid' => $oseid] + $params);
         $DB->set_field_select('ose_hp_rule', 'usermodified', 0, "campaignid $campsql AND $sql", $campparams + $params);
         $DB->set_field_select('ose_line_reassign', 'usermodified', 0, "campaignid $campsql AND $sql", $campparams + $params);
+        foreach (['proposerid', 'arbiterid'] as $field) {
+            [$sql, $params] = $who($field);
+            $DB->set_field_select('ose_reassign_proposal', $field, 0, "campaignid $campsql AND $sql", $campparams + $params);
+        }
+        $proposalsql = "proposalid IN (SELECT p.id FROM {ose_reassign_proposal} p WHERE p.campaignid $campsql)";
+        $DB->delete_records_select('ose_reassign_ask', "$proposalsql AND $usersql", $campparams + $userparams);
 
         // Sa fiche d'agent, avec les alias et les lignes de source qui la désignent, ses brouillons et ses imports.
         $agentsql = "campaignid $campsql AND $usersql";
@@ -428,6 +467,11 @@ class provider implements
                 $campparams + $userparams
             );
         }
+        $DB->delete_records_select(
+            'ose_reassign_ask',
+            "agentid IN (SELECT a.id FROM {ose_agent} a WHERE a.$agentsql)",
+            $campparams + $userparams
+        );
         $DB->delete_records_select('ose_agent', $agentsql, $campparams + $userparams);
         $DB->delete_records_select('ose_config_draft', $agentsql, $campparams + $userparams);
         $DB->delete_records_select('ose_import', "oseid = :oseid AND $usersql", ['oseid' => $oseid] + $userparams);

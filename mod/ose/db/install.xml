@@ -468,6 +468,8 @@
         <FIELD NAME="reason" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false"/>
         <FIELD NAME="usermodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="proposalid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="Proposition dont vient la decision : appliquee seulement une fois acceptee."/>
+        <FIELD NAME="coagentids" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false" COMMENT="Autres enseignants de la ligne, separes par des virgules."/>
       </FIELDS>
       <KEYS>
         <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
@@ -475,9 +477,55 @@
         <KEY NAME="sourcedefid" TYPE="foreign" FIELDS="sourcedefid" REFTABLE="ose_source_def" REFFIELDS="id"/>
         <KEY NAME="toagentid" TYPE="foreign" FIELDS="toagentid" REFTABLE="ose_agent" REFFIELDS="id"/>
         <KEY NAME="usermodified" TYPE="foreign" FIELDS="usermodified" REFTABLE="user" REFFIELDS="id"/>
+        <KEY NAME="proposalid" TYPE="foreign" FIELDS="proposalid" REFTABLE="ose_reassign_proposal" REFFIELDS="id"/>
       </KEYS>
       <INDEXES>
-        <INDEX NAME="sourcedefid-linekey" UNIQUE="true" FIELDS="sourcedefid, linekey"/>
+        <INDEX NAME="sourcedefid-linekey" UNIQUE="false" FIELDS="sourcedefid, linekey"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="ose_reassign_proposal" COMMENT="Propositions de reattribution : confirmees par les collegues concernes, arbitrees par le gestionnaire en cas de refus.">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="campaignid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="toagentid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="coagentids" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false" COMMENT="Autres enseignants, separes par des virgules."/>
+        <FIELD NAME="keepboth" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="reason" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="state" TYPE="char" LENGTH="20" NOTNULL="true" DEFAULT="pending" SEQUENCE="false" COMMENT="pending, arbitration, accepted, refused ou cancelled."/>
+        <FIELD NAME="proposerid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="arbiterid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="arbitercomment" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="campaignid" TYPE="foreign" FIELDS="campaignid" REFTABLE="ose_campaign" REFFIELDS="id"/>
+        <KEY NAME="toagentid" TYPE="foreign" FIELDS="toagentid" REFTABLE="ose_agent" REFFIELDS="id"/>
+        <KEY NAME="proposerid" TYPE="foreign" FIELDS="proposerid" REFTABLE="user" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="campaignid-state" UNIQUE="false" FIELDS="campaignid, state"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="ose_reassign_ask" COMMENT="Demandes de confirmation d une proposition aux collegues concernes.">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="proposalid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="agentid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="answer" TYPE="char" LENGTH="10" NOTNULL="true" SEQUENCE="false" COMMENT="Vide en attente, yes ou no."/>
+        <FIELD NAME="comment" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="timeanswered" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="proposalid" TYPE="foreign" FIELDS="proposalid" REFTABLE="ose_reassign_proposal" REFFIELDS="id"/>
+        <KEY NAME="agentid" TYPE="foreign" FIELDS="agentid" REFTABLE="ose_agent" REFFIELDS="id"/>
+        <KEY NAME="userid" TYPE="foreign" FIELDS="userid" REFTABLE="user" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="proposalid-agentid" UNIQUE="true" FIELDS="proposalid, agentid"/>
       </INDEXES>
     </TABLE>
   </TABLES>

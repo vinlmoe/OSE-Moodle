@@ -32,7 +32,7 @@ class s11 extends source_type {
     protected function definition(): array {
         return [
             'agent' => ['type' => self::NAMES, 'required' => true],
-            'cursus' => [],
+            'cursus' => ['suggest' => 'cursus'],
             'module' => [],
             'title' => [],
             'date' => ['type' => self::DATE, 'required' => true],

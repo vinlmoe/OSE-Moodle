@@ -163,13 +163,14 @@ abstract class source_type {
     /**
      * Champs du type, complétés.
      *
-     * @return array Champ => ['type' => string, 'required' => bool, 'list' => string].
+     * @return array Champ => ['type' => string, 'required' => bool, 'list' => string, 'suggest' => string] ;
+     *               « suggest » nomme une liste du paramétrage proposée à la saisie, sans la rendre obligatoire.
      */
     public function fields(): array {
         if ($this->fields === null) {
             $this->fields = [];
             foreach ($this->definition() as $field => $spec) {
-                $this->fields[$field] = $spec + ['type' => self::TEXT, 'required' => false, 'list' => ''];
+                $this->fields[$field] = $spec + ['type' => self::TEXT, 'required' => false, 'list' => '', 'suggest' => ''];
             }
         }
         return $this->fields;

@@ -53,6 +53,8 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
             $paths[] = new restore_path_element('ose_agent', '/activity/ose/campaigns/campaign/agents/agent');
             $paths[] = new restore_path_element('ose_alias', '/activity/ose/campaigns/campaign/aliases/alias');
             $paths[] = new restore_path_element('ose_unmatched', '/activity/ose/campaigns/campaign/unmatcheds/unmatched');
+            $paths[] = new restore_path_element('ose_reassign_proposal', '/activity/ose/campaigns/campaign/proposals/proposal');
+            $paths[] = new restore_path_element('ose_reassign_ask', '/activity/ose/campaigns/campaign/proposals/proposal/asks/ask');
             $paths[] = new restore_path_element('ose_line_reassign', '/activity/ose/campaigns/campaign/reassigns/reassign');
             $paths[] = new restore_path_element('ose_dept_head', '/activity/ose/campaigns/campaign/depts/dept/heads/head');
             $paths[] = new restore_path_element('ose_reopening', '/activity/ose/campaigns/campaign/reopenings/reopening');
@@ -257,6 +259,61 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
     }
 
     /**
+     * Agents d'une liste « 1,2,3 », restaurés ; ceux qui ne le sont pas disparaissent.
+     *
+     * @param string $ids Liste sauvegardée.
+     * @return string
+     */
+    private function mapped_agents(string $ids): string {
+        $mapped = [];
+        foreach (array_filter(array_map('intval', explode(',', $ids))) as $id) {
+            $new = (int) $this->get_mappingid('ose_agent', $id, 0);
+            if ($new) {
+                $mapped[] = $new;
+            }
+        }
+        return implode(',', $mapped);
+    }
+
+    /**
+     * Proposition de réattribution ; sans l'agent désigné, elle n'a plus d'objet.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_reassign_proposal($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->toagentid = (int) $this->get_mappingid('ose_agent', $data->toagentid, 0);
+        $data->coagentids = $this->mapped_agents((string) ($data->coagentids ?? ''));
+        $data->proposerid = $this->mapped_user($data->proposerid);
+        $data->arbiterid = $this->mapped_user($data->arbiterid);
+        if (!$data->toagentid) {
+            return;
+        }
+        $this->set_mapping('ose_reassign_proposal', $oldid, $DB->insert_record('ose_reassign_proposal', $data));
+    }
+
+    /**
+     * Demande de confirmation à un collègue.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_reassign_ask($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->proposalid = (int) $this->get_new_parentid('ose_reassign_proposal');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->userid = $this->mapped_user($data->userid);
+        if ($data->proposalid && $data->agentid) {
+            $DB->insert_record('ose_reassign_ask', $data);
+        }
+    }
+
+    /**
      * Réattribution d'une ligne. Les sources attendues et les agents sont restaurés avant elle ;
      * sans son agent, elle n'a plus d'objet et n'est pas restaurée.
      *
@@ -272,7 +329,10 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $data->toagentid = (int) $this->get_mappingid('ose_agent', $data->toagentid, 0);
         $data->fromagentid = $data->fromagentid ? ($this->get_mappingid('ose_agent', $data->fromagentid, null) ?: null) : null;
         $data->usermodified = $this->mapped_user($data->usermodified);
-        if (!$data->sourcedefid || !$data->toagentid) {
+        $data->coagentids = $this->mapped_agents((string) ($data->coagentids ?? ''));
+        $data->proposalid = !empty($data->proposalid)
+            ? ($this->get_mappingid('ose_reassign_proposal', $data->proposalid, null) ?: null) : null;
+        if (!$data->sourcedefid || !$data->toagentid || !$data->proposalid) {
             return;
         }
         $this->set_mapping('ose_line_reassign', $oldid, $DB->insert_record('ose_line_reassign', $data));

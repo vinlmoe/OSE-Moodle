@@ -26,7 +26,10 @@ ou grille en ligne, analyse, lots acceptés ou rejetés, courriels aux déposant
 ajoute les connecteurs : emploi du temps (fichier d'extraction et règles de classement),
 publications, point d'extension pour l'annuaire. La version 0.4.1 refait la grille en ligne
 (correction et ajout de lignes sur le dépôt en vigueur, vérification avant dépôt) et ajoute la
-réattribution des lignes attribuées à tort. Le préremplissage, la déclaration, le moteur de
+réattribution des lignes attribuées à tort. La version 0.4.2 ajoute les listes filtrées au
+clavier dans la grille et fait de la réattribution une proposition : l'enseignant propose, le
+collègue concerné confirme, le gestionnaire arbitre en cas de désaccord ; un cours peut revenir
+à plusieurs enseignants. Le préremplissage, la déclaration, le moteur de
 calcul complet, la vérification et les sorties viennent avec les prompts 5 à 10.
 
 ## Le circuit

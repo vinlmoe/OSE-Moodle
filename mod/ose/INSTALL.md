@@ -353,7 +353,7 @@ dans le paramétrage.
    correspondance manuelle ;
 2. déposer son propre fichier xlsx, xls ou csv : si les intitulés ne sont pas reconnus, l'écran
    de correspondance des colonnes s'affiche, et le choix est mémorisé pour cette source ;
-3. saisir ou corriger dans la grille en ligne (`deposit_grid.php`), sans JavaScript.
+3. saisir ou corriger dans la grille en ligne (`deposit_grid.php`), utilisable sans JavaScript.
 
 Les trois passent par le même parcours que les imports des référentiels (aperçu, erreurs ligne
 par ligne, confirmation) et par la même analyse. Les cellules fusionnées d'un classeur sont
@@ -369,9 +369,21 @@ retirer une ligne, on remplit les lignes vides (« Ajouter des lignes » en ajou
 ajouter. Le dépôt suivant porte exactement ce que la grille montre ; le dépôt précédent reste
 consultable. Ajouter un cours ne remplace donc rien à l'insu du déposant.
 
-Aides à la saisie : listes déroulantes pour les champs à valeurs fixées par le paramétrage,
-suggestions pour les noms d'agents et les types d'heure (une cellule peut porter « CM/TD »),
-format de date indiqué. « Enregistrer et vérifier » garde un brouillon et affiche sous chaque
+Aides à la saisie :
+
+- listes déroulantes pour les champs à valeurs fixées par le paramétrage et pour les champs
+  oui/non ;
+- sélecteur de date du navigateur dès que la date se lit (JJ/MM/AAAA ou AAAA-MM-JJ) ; une date
+  illisible reste en texte pour que l'erreur se voie ;
+- listes filtrées au clavier (module AMD `mod_ose/combobox`, rôle ARIA combobox) : noms des
+  agents, plusieurs noms séparés par des virgules ; types d'heure, plusieurs types séparés par
+  « / » (« CM/TD ») ; pour les autres champs de texte (cursus, module, intitulé…), les valeurs
+  de la liste nommée par la clé `suggest` de la définition du champ, puis les valeurs déjà
+  saisies dans ce dépôt. Pas de suggestion pour le commentaire et les heures. La saisie filtre
+  sans tenir compte des accents ni de la casse ; flèches, Entrée et Échap au clavier. Sans
+  JavaScript, des listes de données HTML jouent le même rôle.
+
+Le format de date reste indiqué. « Enregistrer et vérifier » garde un brouillon et affiche sous chaque
 ligne les remarques de l'analyse (valeur illisible, champ obligatoire vide, nom non reconnu,
 date hors de l'année), sans rien déposer ni inscrire de nom dans la file des noms à rapprocher.
 On peut déposer malgré des remarques : le gestionnaire les voit dans le rapport.
@@ -383,22 +395,45 @@ revient au dépôt en vigueur.
 
 ### Réattribuer des lignes attribuées à tort
 
-« Réattribuer des lignes » (`reassign.php`), depuis « Mes dépôts », « Sources » ou le rapport
-d'un dépôt : recherche par mots (intitulé, module, nom lu…), par personne (dont « nom non
-reconnu »), par source et par dates ; cases à cocher, avec « tout cocher » ; choix de l'agent à
-qui les lignes reviennent et motif obligatoire ; page de confirmation. Une case « Garder aussi
-la ligne pour la personne d'origine » ajoute la ligne en co-intervention au lieu de la déplacer.
+« Réattribuer des lignes » (`reassign.php`), depuis « Mes dépôts », « Sources », le rapport d'un
+dépôt ou, pour un enseignant, l'encadré « Un cours mal attribué ? » de sa page de déclaration :
+recherche par mots (intitulé, module, nom lu…), par personne (dont « nom non reconnu »), par
+source et par dates ; cases à cocher, avec « tout cocher » et le nombre de lignes cochées ; ou
+« toutes les lignes trouvées » sur toutes les pages (au plus 2 000). On choisit une ou plusieurs
+personnes dans une liste où l'on tape le nom ; à plusieurs, chacune compte la ligne en
+co-intervention. « Enseignement partagé » garde aussi la ligne pour la personne d'origine. Motif
+obligatoire, puis page de confirmation.
 
-La décision (`ose_line_reassign`) vise l'empreinte de la ligne, c'est-à-dire ses champs et le
-nom lu : elle est réappliquée à chaque nouvelle analyse, après un nouveau dépôt ou une
-synchronisation de l'emploi du temps, tant que la ligne ne change pas. Elle ne change pas l'état
-du dépôt (un dépôt accepté le reste), elle est inscrite au journal, et elle s'annule en bas de
-la page.
+Circuit de validation (`ose_reassign_proposal`, `ose_reassign_ask`) :
+
+1. Hors gestionnaire des sources, la réattribution est une **proposition** : rien ne change
+   tant qu'elle n'est pas acceptée.
+2. Les collègues concernés (la personne qui perd la ligne, celles qui la reçoivent, sauf
+   l'auteur) reçoivent un message (fournisseur `reassignrequest`) qui mène à la page de la
+   proposition (`reassign_proposal.php`). Ils confirment, ou contestent en disant pourquoi.
+3. Tous confirment : la proposition est appliquée. Un collègue conteste, ou un collègue concerné
+   n'a pas de compte : elle passe **à arbitrer** et les gestionnaires des sources sont prévenus
+   (fournisseur `reassignarbitration`).
+4. Le gestionnaire des sources applique ou refuse, à tout moment, avec un commentaire transmis à
+   l'auteur et aux collègues consultés. L'auteur peut retirer sa proposition tant qu'elle n'est
+   pas tranchée.
+
+Le gestionnaire des sources applique directement ses propres décisions ; les collègues concernés
+en sont informés. Une proposition qui ne concerne personne d'autre que son auteur (une ligne sans
+nom reconnu qu'il dit sienne) est appliquée directement.
+
+La décision appliquée (`ose_line_reassign`) vise l'empreinte de la ligne, c'est-à-dire ses
+champs et le nom lu : elle est réappliquée à chaque nouvelle analyse, après un nouveau dépôt ou
+une synchronisation de l'emploi du temps, tant que la ligne ne change pas. Une décision plus
+récente sur la même ligne remplace la précédente. Elle ne change pas l'état du dépôt (un dépôt
+accepté le reste), elle est inscrite au journal, et elle s'annule en bas de la page.
 
 Qui voit quoi : le gestionnaire des sources cherche dans toute la campagne ; un déposant dans
 les sources qui lui sont confiées ; un responsable de département dans les lignes des agents de
-son département. Personne ne lit par ce biais ce qu'il ne lit pas ailleurs. Hors du gestionnaire,
-la réattribution n'est ouverte que pendant la collecte.
+son département. Un enseignant voit ses lignes et les lignes dont le nom n'est pas reconnu ; il
+ne voit celles de ses collègues qu'en cherchant des mots précis (au moins trois caractères), et
+ne peut proposer que ce qui le concerne : une ligne à son nom, ou une ligne qu'il dit sienne.
+Hors du gestionnaire, la réattribution n'est ouverte que pendant la collecte.
 
 ### Analyse et états d'un lot
 
@@ -629,8 +664,8 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/campaign_seeder_test.php` | Options de reprise par étape de l'assistant ; reprise des départements et des sources attendues ; option annoncée mais pas encore disponible |
 | `tests/responsibility_test.php` | Un agent sans responsabilité ne dépose ni ne lit ; désigné, il le peut dans son seul périmètre ; la responsabilité retirée, il ne le peut plus |
 | `tests/navigation_test.php` | Barre de navigation par rôle et par responsabilité, page courante mise en évidence ; frise des états ; filtres de liste ; boutons d'action et badges |
-| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, réattributions et règles de classement compris ; suppression de l'instance |
-| `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant ; auteur d'une règle de classement ; réattributions d'un agent et de leur auteur |
+| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions et règles de classement compris ; suppression de l'instance |
+| `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant ; auteur d'une règle de classement ; réattributions d'un agent et de leur auteur ; propositions et réponses d'un agent exportées puis dissociées |
 | `tests/name_matcher_test.php` | Normalisation ; accents, noms composés, particules, ordre inversé, civilités ; nom d'usage court ; nom de famille seul, ambigu ou non ; alias ; co-intervention ; file et propositions ; décision du gestionnaire ; reprise des alias |
 | `tests/formula_evaluator_test.php` | Opérateurs, fonctions et tables ; chaque erreur de formule et son message ; validation ; détail du calcul ; aucun code exécuté |
 | `tests/config_test.php` | Jeu livré et fixture valides ; formule invalide et référence circulaire refusées avec un message précis ; export JSON puis import identiques ; versions ; enregistrement concurrent refusé ; motif exigé à partir de la déclaration ; campagne clôturée ; brouillon ; reprise ; synthèse et simulation |
@@ -647,8 +682,8 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/behat/campaign.feature` | Un gestionnaire crée une campagne, l'ouvre en collecte puis la ramène en préparation ; chaque rôle arrive sur sa page et ne voit que ce qui le concerne |
 | `tests/behat/parameters.feature` | Un gestionnaire modifie un coefficient et une formule (une formule fautive est refusée), utilise le banc d'essai, lance la simulation, enregistre ; la version précédente reste consultable ; chargement du jeu livré et import JSON ; un agent voit sa situation et pas le paramétrage |
 | `tests/behat/referentials.feature` | Département et affectation d'un agent ; import du SLE et rapprochement ; correspondance des colonnes saisie puis mémorisée ; rapprochement d'un nom et alias ; import sans fichier refusé ; le responsable d'un département lit ses collègues et eux seuls |
-| `tests/line_reassigner_test.php` | Réattribution d'une ligne, réappliquée après un nouveau dépôt identique, annulée sur un lot accepté qui le reste ; co-intervention ; attribution d'un nom non reconnu ; périmètre du responsable et du déposant, identifiant hors périmètre ignoré, fin de la collecte ; grille : fusion d'une page avec suppression, correction et ajout, renumérotation, vérification à blanc sans file de noms ; résumé lisible d'une ligne |
-| `tests/behat/grid_reassign.feature` | Un responsable dépose un fichier puis le corrige en ligne : une cellule corrigée, une ligne supprimée, une ligne ajoutée avec un nom inconnu signalé puis corrigé ; un responsable cherche un cours, le réattribue à une collègue après confirmation, puis annule |
+| `tests/line_reassigner_test.php` | Proposition d'un responsable confirmée par les deux collègues puis appliquée, réappliquée après un nouveau dépôt identique, annulée sur un lot accepté qui le reste ; décisions directes du gestionnaire, co-intervention, nom non reconnu attribué à deux enseignants ; périmètre du responsable et du déposant, identifiant hors périmètre ignoré, fin de la collecte ; enseignant : ses lignes, celles des collègues par recherche précise, proposition limitée à ce qui le concerne, contestation motivée, arbitrage refusé puis accepté ; collègue sans compte, retrait d'une proposition ; grille : sélecteur de date, oui/non, suggestions, plusieurs noms ; fusion d'une page avec suppression, correction et ajout, renumérotation, vérification à blanc sans file de noms ; résumé lisible d'une ligne |
+| `tests/behat/grid_reassign.feature` | Un responsable dépose un fichier puis le corrige en ligne : une cellule corrigée, une ligne supprimée, une ligne ajoutée avec un nom inconnu signalé puis corrigé ; un responsable propose de rendre un cours à une collègue, le collègue concerné confirme, le gestionnaire applique puis annule ; un enseignant déclare un cours partagé, le collègue conteste avec un motif, le gestionnaire refuse |
 | `tests/behat/deposits.feature` | Un chef de service dépose une source S8, le gestionnaire la rejette avec un motif, le chef redépose, le gestionnaire accepte ; saisie dans la grille en ligne, brouillon puis dépôt ; un agent non désigné n'a pas de page de dépôt ; le gestionnaire ajoute une source attendue, relance un retardataire et personnalise un courriel |
 | `tests/behat/connectors.feature` | Page des connecteurs et réglages des publications ; chargement du jeu de règles, dépôt du fichier d'extraction, compteurs, simulation puis application d'une règle, déplacement et désactivation, contrôles, acceptation du lot ; un agent n'atteint pas les connecteurs |
 

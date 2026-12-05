@@ -237,13 +237,13 @@ class analyser {
     }
 
     /**
-     * Applique la réattribution décidée pour une ligne, s'il y en a une : la ligne passe à
-     * l'agent désigné, ou lui est ajoutée en co-intervention si elle reste aussi à la personne
-     * d'origine. Une ligne fautive le reste.
+     * Applique la réattribution décidée pour une ligne, s'il y en a une : la ligne passe aux
+     * enseignants désignés, ou leur est ajoutée si elle reste aussi à la personne d'origine. À
+     * plusieurs, chacun la compte en co-intervention. Une ligne fautive le reste.
      *
      * @param array $line Ligne analysée.
      * @param string $key Son empreinte.
-     * @return array Une ou deux lignes.
+     * @return array Une ligne ou plus.
      */
     private function reassigned(array $line, string $key): array {
         $line['reassignid'] = null;
@@ -251,16 +251,28 @@ class analyser {
         if (!$reassign) {
             return [$line];
         }
-        $moved = ['agentid' => (int) $reassign->toagentid, 'reassignid' => (int) $reassign->id] + $line;
-        if ($moved['status'] !== self::STATUS_ANOMALY) {
-            $moved['status'] = self::STATUS_OK;
+        $targets = line_reassigner::targets($reassign);
+        $from = (int) ($line['agentid'] ?? 0);
+        $result = [];
+        if ($reassign->keepboth) {
+            $result[] = $line;
+            $targets = array_values(array_diff($targets, [$from]));
         }
-        if (!$reassign->keepboth) {
-            return [$moved];
+        foreach ($targets as $agentid) {
+            $moved = ['agentid' => $agentid, 'reassignid' => (int) $reassign->id] + $line;
+            if ($moved['status'] !== self::STATUS_ANOMALY) {
+                $moved['status'] = self::STATUS_OK;
+            }
+            $result[] = $moved;
         }
-        $line['cointervention'] = 1;
-        $moved['cointervention'] = 1;
-        return [$line, $moved];
+        if (count($result) > 1) {
+            // Plusieurs enseignants pour la même ligne : co-intervention pour chacun.
+            foreach ($result as &$item) {
+                $item['cointervention'] = 1;
+            }
+            unset($item);
+        }
+        return $result;
     }
 
     /**

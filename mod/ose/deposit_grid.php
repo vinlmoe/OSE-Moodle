@@ -101,6 +101,11 @@ $count = max(0, min($perpage, $total - $start));
 $blank = max(0, min($perpage - $count, $total + $extra - $start - $count));
 
 $messages = grid::check($campaign, $type, $rows);
+// Listes filtrées au clavier dans les cellules ; sans JavaScript, les listes de données suffisent.
+$PAGE->requires->js_call_amd('mod_ose/combobox', 'init', [[
+    'count' => get_string('gridsuggestions', 'mod_ose'),
+    'none' => get_string('gridnosuggestion', 'mod_ose'),
+]]);
 $table = $OUTPUT->render_from_template('mod_ose/deposit_grid', grid::context(
     $type,
     $rows,

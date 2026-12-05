@@ -18,12 +18,15 @@
     @template mod_ose/deposit_grid
 
     Grille de saisie d'une source : une ligne du tableau par élément, une colonne par champ.
-    Les remarques de la vérification s'affichent sous la ligne concernée. Sans JavaScript.
+    Les remarques de la vérification s'affichent sous la ligne concernée. Sans JavaScript, les valeurs
+    suggérées passent par des listes de données ; avec, le module mod_ose/combobox les remplace par une
+    liste filtrée au clavier.
 
     Context variables required for this template:
     * columns - Liste de {label, required}.
     * rows - Liste de {index, number, sheet, isnew, deletelabel, hasmessages, messages,
-      cells: [{name, value, label, list, placeholder, inputmode, isselect, options: [{value, label, selected}]}]}.
+      cells: [{name, value, label, list, separator, placeholder, inputmode, inputtype, isselect,
+      options: [{value, label, selected}]}]}.
     * datalists - Liste de {id, values: [{value}]} : valeurs suggérées.
     * colspan - Nombre de colonnes du tableau.
 
@@ -33,15 +36,15 @@
         "rows": [{"index": 0, "number": 1, "sheet": "", "isnew": false, "deletelabel": "Delete row 1",
             "hasmessages": true, "messages": ["Hours: \"two\" is not a number."],
             "cells": [{"name": "f_agent[0]", "value": "Bernard Luc", "label": "Agent, row 1", "list": "ose-grid-names",
-                "placeholder": "", "inputmode": "text", "isselect": false, "options": []},
-                {"name": "f_hours[0]", "value": "two", "label": "Hours, row 1", "list": "", "placeholder": "",
-                "inputmode": "decimal", "isselect": false, "options": []}]}],
+                "separator": ",", "placeholder": "", "inputmode": "text", "inputtype": "text", "isselect": false, "options": []},
+                {"name": "f_hours[0]", "value": "two", "label": "Hours, row 1", "list": "", "separator": "", "placeholder": "",
+                "inputmode": "decimal", "inputtype": "text", "isselect": false, "options": []}]}],
         "datalists": [{"id": "ose-grid-names", "values": [{"value": "Bernard Luc"}]}],
         "colspan": 4
     }
 }}
 <div class="table-responsive mb-3">
-    <table class="table table-sm table-bordered ose-grid">
+    <table class="table table-sm table-bordered ose-grid" data-ose-combo-scope>
         <thead>
             <tr>
                 <th scope="col" class="text-nowrap">{{#str}} gridrowshort, mod_ose {{/str}}</th>
@@ -63,8 +66,8 @@
                     </select>
                     {{/isselect}}
                     {{^isselect}}
-                    <input type="text" name="{{name}}" value="{{value}}" class="form-control form-control-sm" style="min-width: 7rem"
-                        aria-label="{{label}}" inputmode="{{inputmode}}"{{#list}} list="{{list}}"{{/list}}{{#placeholder}} placeholder="{{placeholder}}"{{/placeholder}}>
+                    <input type="{{inputtype}}" name="{{name}}" value="{{value}}" class="form-control form-control-sm" style="min-width: 7rem"
+                        aria-label="{{label}}" inputmode="{{inputmode}}" autocomplete="off"{{#list}} list="{{list}}" data-ose-combo="{{list}}"{{/list}}{{#separator}} data-ose-separator="{{separator}}"{{/separator}}{{#placeholder}} placeholder="{{placeholder}}"{{/placeholder}}>
                     {{/isselect}}
                 </td>
                 {{/cells}}

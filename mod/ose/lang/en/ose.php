@@ -1291,7 +1291,7 @@ $string['gridissues'] = '{$a} row(s) have remarks, in red under the row. Fix the
 $string['depositeditgrid'] = 'Correct or complete online';
 $string['linereassigned'] = 'Line reassigned.';
 $string['reassigntitle'] = 'Reassign lines';
-$string['reassign_help'] = 'For a course or a session attributed to the wrong person: search for the lines, tick them, choose who they belong to. The decision is kept and applied again when the source is deposited or synchronised again, as long as the line does not change. It can be undone at the bottom of the page.';
+$string['reassign_help'] = 'For a course or session assigned to the wrong person: search for the lines, tick them, choose who they belong to (one or several people). The decision is kept and applied again when the source is redeposited or synchronised, as long as the line does not change.';
 $string['reassignsearch'] = 'Search';
 $string['reassignwords'] = 'Search words';
 $string['reassignsearch_placeholder'] = 'Title, module, name…';
@@ -1305,14 +1305,14 @@ $string['reassignedbadge'] = 'Reassigned';
 $string['reassignchoice'] = 'Assign the selected lines';
 $string['reassigntarget'] = 'Who do they belong to?';
 $string['reassignreason'] = 'Reason';
-$string['reassignkeepboth'] = 'Also keep the line for the original person (co-teaching)';
+$string['reassignkeepboth'] = 'Shared teaching: the line also stays with the original person (co-teaching)';
 $string['reassignsubmit'] = 'Reassign…';
 $string['reassignselectline'] = 'Select line: {$a}';
 $string['reassigneveryone'] = 'Everyone';
 $string['reassignnoagent'] = 'Name not recognised';
 $string['reassignallsources'] = 'All sources';
 $string['reassignnothing'] = 'No line matches the search.';
-$string['reassigndecisions'] = 'Reassignments made';
+$string['reassigndecisions'] = 'Applied decisions, line by line';
 $string['reassignfromto'] = 'Change';
 $string['reassignfromtovalue'] = '{$a->from} → {$a->to}';
 $string['reassignfromtoboth'] = '{$a->from} → {$a->from} and {$a->to}';
@@ -1320,10 +1320,10 @@ $string['reassignby'] = 'By';
 $string['reassignundo'] = 'Undo';
 $string['reassignundone'] = 'Reassignment undone: the line goes back to what the source says.';
 $string['reassigndone'] = '{$a->count} line(s) assigned to {$a->agent}.';
-$string['reassignconfirm'] = 'Assign {$a->count} line(s) to {$a->agent}? They will no longer count for the original person. Reason: {$a->reason}';
+$string['reassignconfirm'] = 'Assign {$a->count} line(s) to {$a->agent}? They will no longer count for the original person. With several people, each counts them as co-teaching. Reason: {$a->reason}';
 $string['reassignconfirmboth'] = 'Add {$a->count} line(s) to {$a->agent}, as co-teaching with the original person? Reason: {$a->reason}';
 $string['error:reassignnone'] = 'Select at least one line.';
-$string['error:reassignnoagent'] = 'Choose who the lines belong to.';
+$string['error:reassignnoagent'] = 'Choose at least one person the lines belong to.';
 $string['action_lines_reassigned'] = 'Lines reassigned';
 $string['action_line_reassign_undone'] = 'Reassignment undone';
 $string['privacy:metadata:ose_line_reassign'] = 'Reassignments of source lines.';
@@ -1333,3 +1333,120 @@ $string['privacy:metadata:ose_line_reassign:rawname'] = 'Name as written in the 
 $string['privacy:metadata:ose_line_reassign:summary'] = 'Summary of the line.';
 $string['privacy:metadata:ose_line_reassign:reason'] = 'Reason for the reassignment.';
 $string['privacy:metadata:ose_line_reassign:usermodified'] = 'Author of the reassignment.';
+
+// Aides à la saisie et propositions de réattribution.
+$string['gridsuggestions'] = '{$a} suggestion(s)';
+$string['gridnosuggestion'] = 'No suggestion';
+$string['reassignpersonsearch'] = 'Search for a person';
+$string['reassigntarget_help'] = 'Type a name to filter. Several people: the line counts as co-teaching for each of them.';
+$string['reassignselected'] = '{$a} line(s) ticked';
+$string['reassignscope'] = 'Lines concerned';
+$string['reassignscopechecked'] = 'The lines ticked on this page';
+$string['reassignscopeall'] = 'All the lines found ({$a}), on every page';
+$string['error:reassigntoomany'] = 'Too many lines found: narrow the search (at most {$a} lines at a time).';
+$string['reassignnochange'] = 'Nothing to change: the chosen lines are already assigned this way, or do not concern you.';
+$string['reassignproposed'] = 'Proposal sent for {$a->count} line(s) ({$a->agent}). The colleagues concerned will confirm it; nothing changes until then.';
+$string['reassignproposedarbitration'] = 'Proposal sent for {$a->count} line(s) ({$a->agent}). A colleague concerned has no account: the source manager will decide.';
+$string['reassignconfirmproposal'] = 'This is a proposal: the colleagues concerned receive a message to confirm or contest it. If they disagree, the source manager decides.';
+$string['reassignproposal_help'] = 'You see your lines and the lines whose name is not recognised. To find a course assigned to a colleague, search for precise words (at least three characters): title, module…';
+$string['reassignproposals'] = 'Proposals';
+$string['reassignproposal'] = 'Reassignment proposal';
+$string['reassignproposer'] = 'Proposed by';
+$string['reassigntargets'] = 'Belongs to';
+$string['reassignlines'] = 'Lines';
+$string['reassignshared'] = 'shared';
+$string['reassignstate_pending'] = 'Waiting for colleagues';
+$string['reassignstate_arbitration'] = 'To be decided';
+$string['reassignstate_accepted'] = 'Applied';
+$string['reassignstate_refused'] = 'Refused';
+$string['reassignstate_cancelled'] = 'Withdrawn';
+$string['reassignstate_pending_help'] = 'Not all the colleagues concerned have answered. Nothing changes until then.';
+$string['reassignstate_arbitration_help'] = 'Contested, or a colleague concerned has no account: the source manager decides.';
+$string['reassignstate_accepted_help'] = 'The lines now count for the people chosen.';
+$string['reassignstate_refused_help'] = 'The source manager refused: the lines stay as the source gives them.';
+$string['reassignstate_cancelled_help'] = 'Withdrawn by its author.';
+$string['reassignanswer'] = 'Answer';
+$string['reassignwaiting'] = '{$a} reassignment proposal(s) are waiting for your answer.';
+$string['reassigntoarbitrate'] = '{$a} contested proposal(s) to decide.';
+$string['reassignseeproposals'] = 'See the proposals';
+$string['reassignbacktolist'] = '← Back to reassignments';
+$string['reassignarbitercomment'] = 'Manager\'s decision';
+$string['reassignfromnow'] = 'Assigned by the source to';
+$string['reassignnolines'] = 'The lines have since been replaced by another decision.';
+$string['reassignasks'] = 'Answers from the colleagues concerned';
+$string['reassigncolleague'] = 'Colleague';
+$string['reassignanswerlabel'] = 'Answer';
+$string['reassigncomment'] = 'Comment';
+$string['reassignanswer_waiting'] = 'Waiting';
+$string['reassignanswer_yes'] = 'Confirmed';
+$string['reassignanswer_no'] = 'Contested';
+$string['reassignanswer_noaccount'] = 'No account';
+$string['reassignyouranswer'] = 'Your answer';
+$string['reassignyouranswer_help'] = 'Confirm if the proposal is right. If you contest it, say why: the source manager will decide.';
+$string['reassignagree'] = 'I confirm';
+$string['reassigncontest'] = 'I contest';
+$string['reassignarbitrate'] = 'Decision';
+$string['reassignarbitrate_help'] = 'Your decision applies at once, even if some colleagues have not answered. The comment is sent to the people concerned; it is required for a refusal.';
+$string['reassignaccept'] = 'Apply';
+$string['reassignrefuse'] = 'Refuse';
+$string['reassigncancel'] = 'Withdraw the proposal';
+$string['reassigncancel_help'] = 'Until it is decided, you can withdraw your proposal.';
+$string['reassignanswered'] = 'Thank you, your confirmation is recorded.';
+$string['reassigncontested'] = 'Contest recorded: the source manager will decide.';
+$string['reassignarbitrated'] = 'Decision recorded and sent to the people concerned.';
+$string['reassigncancelled'] = 'Proposal withdrawn.';
+$string['error:commentrequired'] = 'Say why in the comment.';
+$string['error:reassignnotpending'] = 'This proposal is no longer waiting for an answer.';
+$string['reassignteacher'] = 'A course assigned to the wrong person?';
+$string['reassignteacher_help'] = 'If a course of yours is assigned to a colleague, or the other way round, propose the correction: the colleague concerned confirms it, the manager decides if you disagree. A course taught by several people is declared the same way.';
+$string['reassignteacherbutton'] = 'Propose a correction';
+$string['reassignanswerrequests'] = 'Answer the requests';
+$string['reassignmsg_ask_subject'] = 'Confirm a course reassignment';
+$string['reassignmsg_ask_body'] = '{$a->proposer} proposes to assign {$a->count} line(s) to {$a->targets} ({$a->campaign}).
+Reason: {$a->reason}
+
+You are concerned: confirm or contest the proposal on this page:
+{$a->url}';
+$string['reassignmsg_arbitration_subject'] = 'Reassignment to decide';
+$string['reassignmsg_arbitration_body'] = 'The proposal by {$a->proposer} to assign {$a->count} line(s) to {$a->targets} ({$a->campaign}) is contested, or a colleague concerned has no account.
+Reason: {$a->reason}
+
+Read the answers and decide:
+{$a->url}';
+$string['reassignmsg_contested_subject'] = 'Your reassignment proposal is contested';
+$string['reassignmsg_contested_body'] = 'Your proposal to assign {$a->count} line(s) to {$a->targets} ({$a->campaign}) is contested by a colleague, or a colleague concerned has no account. The source manager will decide.
+
+{$a->url}';
+$string['reassignmsg_accepted_subject'] = 'Reassignment applied';
+$string['reassignmsg_accepted_body'] = 'The proposal to assign {$a->count} line(s) to {$a->targets} ({$a->campaign}) is applied.
+{$a->comment}
+
+{$a->url}';
+$string['reassignmsg_refused_subject'] = 'Reassignment refused';
+$string['reassignmsg_refused_body'] = 'The source manager refused the proposal to assign {$a->count} line(s) to {$a->targets} ({$a->campaign}).
+{$a->comment}
+
+{$a->url}';
+$string['reassignmsg_applied_subject'] = 'Lines of your sources were reassigned';
+$string['reassignmsg_applied_body'] = '{$a->proposer} assigned {$a->count} line(s) to {$a->targets} ({$a->campaign}).
+Reason: {$a->reason}
+
+{$a->url}';
+$string['messageprovider:reassignrequest'] = 'Course reassignment: confirmation requests and decisions';
+$string['messageprovider:reassignarbitration'] = 'Course reassignment: proposals to decide';
+$string['action_reassign_proposed'] = 'Reassignment proposed';
+$string['action_reassign_confirmed'] = 'Reassignment confirmed by a colleague';
+$string['action_reassign_contested'] = 'Reassignment contested';
+$string['action_reassign_arbitrated'] = 'Reassignment decided';
+$string['action_reassign_cancelled'] = 'Reassignment withdrawn';
+$string['privacy:metadata:ose_reassign_proposal'] = 'Line reassignment proposals.';
+$string['privacy:metadata:ose_reassign_proposal:proposerid'] = 'Author of the proposal.';
+$string['privacy:metadata:ose_reassign_proposal:arbiterid'] = 'Manager who decided.';
+$string['privacy:metadata:ose_reassign_proposal:arbitercomment'] = 'Manager\'s comment.';
+$string['privacy:metadata:ose_reassign_proposal:reason'] = 'Reason for the proposal.';
+$string['privacy:metadata:ose_reassign_ask'] = 'Confirmation requests to the colleagues concerned.';
+$string['privacy:metadata:ose_reassign_ask:userid'] = 'Colleague asked.';
+$string['privacy:metadata:ose_reassign_ask:answer'] = 'Their answer.';
+$string['privacy:metadata:ose_reassign_ask:comment'] = 'Their comment.';
+$string['privacy:metadata:ose_reassign_ask:timeanswered'] = 'Date of the answer.';
+$string['privacy:path:reassignments'] = 'Reassignments';

@@ -105,9 +105,11 @@ function ose_delete_instance($id) {
         $DB->delete_records_select('ose_dept', "campaignid $insql", $params);
         $DB->delete_records_select('ose_source_def', "campaignid $insql", $params);
         $DB->delete_records_select('ose_reopening', "campaignid $insql", $params);
+        $DB->delete_records_select('ose_reassign_ask', "proposalid IN (SELECT id FROM {ose_reassign_proposal}
+            WHERE campaignid $insql)", $params);
         $tables = ['ose_alias', 'ose_agent', 'ose_unmatched', 'ose_config', 'ose_config_draft', 'ose_import', 'ose_source_line',
             'ose_source_batch', 'ose_notification', 'ose_hp_rule', 'ose_connector_state',
-            'ose_line_reassign'];
+            'ose_line_reassign', 'ose_reassign_proposal'];
         foreach ($tables as $table) {
             $DB->delete_records_select($table, "campaignid $insql", $params);
         }

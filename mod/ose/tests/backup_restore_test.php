@@ -299,13 +299,14 @@ final class backup_restore_test extends \advanced_testcase {
         $first = $generator->create_batch($sourcedef, $rows, ['userid' => $agent->id]);
         \mod_ose\local\source\batch_manager::reject($first->id, 'Durée à vérifier');
         $second = $generator->create_batch($sourcedef, $rows, ['userid' => $agent->id]);
-        // Une réattribution, ici en co-intervention avec la même personne : elle suit avec ses lignes.
+        // Une réattribution, ici une co-animation avec une collègue : elle suit avec ses lignes.
         $lineid = (int) $DB->get_field('ose_source_line', 'id', ['batchid' => $second->id]);
-        \mod_ose\local\source\line_reassigner::reassign(
+        $colleague = $generator->create_agent($campaign, ['lastname' => 'Vasseur', 'firstname' => 'Joséphine']);
+        \mod_ose\local\source\line_reassigner::propose(
             \context_module::instance($ose->cmid),
             $campaign,
             [$lineid],
-            (int) $DB->get_field('ose_source_line', 'agentid', ['id' => $lineid]),
+            [(int) $colleague->id],
             true,
             'Co-animation'
         );
@@ -342,14 +343,19 @@ final class backup_restore_test extends \advanced_testcase {
         $this->assertEquals($batches[1]->id, $batches[0]->replacedby);
         $this->assertSame('Durée à vérifier', $batches[0]->rejectreason);
 
-        $sheet = $DB->get_record('ose_agent', ['campaignid' => $campaign->id], '*', MUST_EXIST);
+        $sheet = $DB->get_record('ose_agent', ['campaignid' => $campaign->id, 'lastname' => 'Hébrard'], '*', MUST_EXIST);
+        $colleague = $DB->get_record('ose_agent', ['campaignid' => $campaign->id, 'lastname' => 'Vasseur'], '*', MUST_EXIST);
         $lines = array_values($DB->get_records('ose_source_line', ['batchid' => $batches[1]->id], 'id'));
         $this->assertCount(2, $lines);
         $this->assertEquals($sheet->id, $lines[0]->agentid);
         $this->assertEquals($campaign->id, $lines[0]->campaignid);
         $reassign = $DB->get_record('ose_line_reassign', ['campaignid' => $campaign->id], '*', MUST_EXIST);
-        $this->assertEquals([$newdef->id, $sheet->id], [$reassign->sourcedefid, $reassign->toagentid]);
+        $this->assertEquals([$newdef->id, $colleague->id], [$reassign->sourcedefid, $reassign->toagentid]);
         $this->assertEquals([null, $reassign->id], array_column($lines, 'reassignid'));
+        $this->assertEquals([$sheet->id, $colleague->id], array_column($lines, 'agentid'));
+        $proposal = $DB->get_record('ose_reassign_proposal', ['id' => $reassign->proposalid], '*', MUST_EXIST);
+        $this->assertEquals([$campaign->id, 'accepted', $colleague->id], [$proposal->campaignid, $proposal->state,
+            $proposal->toagentid]);
 
         $cm = get_coursemodule_from_instance('ose', $copy->id);
         $files = get_file_storage()->get_area_files(
@@ -389,7 +395,8 @@ final class backup_restore_test extends \advanced_testcase {
 
         $copy = $DB->get_record('ose', ['course' => $newcourseid], '*', MUST_EXIST);
         $campaign = $DB->get_record('ose_campaign', ['oseid' => $copy->id, 'label' => '2025-2026'], '*', MUST_EXIST);
-        foreach (['ose_source_batch', 'ose_source_line', 'ose_notification', 'ose_line_reassign'] as $table) {
+        $tables = ['ose_source_batch', 'ose_source_line', 'ose_notification', 'ose_line_reassign', 'ose_reassign_proposal'];
+        foreach ($tables as $table) {
             $this->assertSame(0, $DB->count_records($table, ['campaignid' => $campaign->id]), $table);
         }
         $newdef = $DB->get_record('ose_source_def', ['campaignid' => $campaign->id, 'title' => 'Missions'], '*', MUST_EXIST);
@@ -418,7 +425,8 @@ final class backup_restore_test extends \advanced_testcase {
         $this->add_deposits($ose, $agent);
         $tables = ['ose', 'ose_campaign', 'ose_dept', 'ose_dept_head', 'ose_source_def', 'ose_reopening', 'ose_log', 'ose_agent',
             'ose_alias', 'ose_unmatched', 'ose_config', 'ose_config_draft', 'ose_import', 'ose_import_map', 'ose_source_batch',
-            'ose_source_line', 'ose_notification', 'ose_mail_template', 'ose_hp_rule', 'ose_connector_state', 'ose_line_reassign'];
+            'ose_source_line', 'ose_notification', 'ose_mail_template', 'ose_hp_rule', 'ose_connector_state', 'ose_line_reassign',
+            'ose_reassign_proposal'];
         foreach ($tables as $table) {
             $this->assertGreaterThan(0, $DB->count_records($table), $table);
         }

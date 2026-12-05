@@ -16,7 +16,8 @@
 
 /**
  * Réattribuer des lignes attribuées à tort : chercher (texte, personne, source, dates), cocher
- * une ou plusieurs lignes, choisir l'agent à qui elles reviennent, confirmer. Les décisions
+ * une ou plusieurs lignes, choisir les enseignants à qui elles reviennent, confirmer. Hors gestionnaire
+ * des sources, c'est une proposition que les collègues concernés confirment. Les décisions
  * prises se relisent et s'annulent en bas de page.
  *
  * @package   mod_ose
@@ -71,6 +72,11 @@ $agentname = static function (int $agentid) use ($agents): string {
     return isset($agents[$agentid]) ? trim($agents[$agentid]->lastname . ' ' . $agents[$agentid]->firstname) : '';
 };
 $returnurl = ose_get_returnurl($pageurl);
+$searchfilters = ['q' => $q, 'agentid' => $agentfilter, 'sourcedefid' => $sourcedefid];
+foreach (['from' => $from, 'to' => $to] as $key => $value) {
+    $searchfilters[$key] = preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $match)
+        ? make_timestamp((int) $match[1], (int) $match[2], (int) $match[3]) : 0;
+}
 
 // Annulation d'une décision : le bouton est un envoi POST.
 if ($action === 'undo' && confirm_sesskey()) {
@@ -78,28 +84,51 @@ if ($action === 'undo' && confirm_sesskey()) {
     redirect($returnurl, get_string('reassignundone', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
 }
 
-// Application après confirmation.
+// Application après confirmation : proposition, appliquée tout de suite si personne d'autre n'a à confirmer.
 if ($action === 'apply' && confirm_sesskey()) {
-    $lineids = array_map('intval', explode(',', required_param('lineids', PARAM_SEQUENCE)));
-    $count = line_reassigner::reassign(
+    $toagentids = array_map('intval', explode(',', required_param('toagentids', PARAM_SEQUENCE)));
+    $proposal = line_reassigner::propose(
         $context,
         $campaign,
-        $lineids,
-        required_param('toagentid', PARAM_INT),
+        array_map('intval', explode(',', required_param('lineids', PARAM_SEQUENCE))),
+        $toagentids,
         (bool) optional_param('keepboth', 0, PARAM_BOOL),
         required_param('reason', PARAM_TEXT)
     );
-    redirect($returnurl, get_string('reassigndone', 'mod_ose', (object) ['count' => $count,
-        'agent' => $agentname(required_param('toagentid', PARAM_INT))]), null, \core\output\notification::NOTIFY_SUCCESS);
+    if (!$proposal) {
+        redirect($returnurl, get_string('reassignnochange', 'mod_ose'), null, \core\output\notification::NOTIFY_WARNING);
+    }
+    $a = (object) ['count' => $DB->count_records('ose_line_reassign', ['proposalid' => $proposal->id]),
+        'agent' => implode(', ', array_map($agentname, $toagentids))];
+    $done = ['accepted' => 'reassigndone', 'pending' => 'reassignproposed', 'arbitration' => 'reassignproposedarbitration'];
+    redirect(
+        $returnurl,
+        get_string($done[$proposal->state] ?? 'reassigndone', 'mod_ose', $a),
+        null,
+        \core\output\notification::NOTIFY_SUCCESS
+    );
 }
 
 // Confirmation : ce qui va changer, avant de rien écrire.
 if ($action === 'confirm' && confirm_sesskey()) {
     $lineids = optional_param_array('lineids', [], PARAM_INT);
-    $toagentid = optional_param('toagentid', 0, PARAM_INT);
+    if (optional_param('scope', '', PARAM_ALPHA) === 'all') {
+        // Toutes les lignes trouvées, sur toutes les pages, recalculées avec les mêmes filtres.
+        $lineids = line_reassigner::search_ids($context, $campaign, (int) $USER->id, $searchfilters);
+        if ($lineids === null) {
+            redirect(
+                $returnurl,
+                get_string('error:reassigntoomany', 'mod_ose', line_reassigner::MAXLINES),
+                null,
+                \core\output\notification::NOTIFY_ERROR
+            );
+        }
+    }
+    $toagentids = array_values(array_unique(array_filter(optional_param_array('toagentids', [], PARAM_INT))));
     $reason = trim(optional_param('reason', '', PARAM_TEXT));
     $keepboth = optional_param('keepboth', 0, PARAM_BOOL);
-    $error = !$lineids ? 'error:reassignnone' : (!isset($agents[$toagentid]) ? 'error:reassignnoagent'
+    $unknown = array_filter($toagentids, static fn($agentid) => empty($agents[$agentid]->included));
+    $error = !$lineids ? 'error:reassignnone' : (!$toagentids || $unknown ? 'error:reassignnoagent'
         : ($reason === '' ? 'error:reasonrequired' : ''));
     if ($error) {
         redirect($returnurl, get_string($error, 'mod_ose'), null, \core\output\notification::NOTIFY_ERROR);
@@ -107,13 +136,17 @@ if ($action === 'confirm' && confirm_sesskey()) {
     echo ose_page_header($cm, $context, $title);
     $message = get_string($keepboth ? 'reassignconfirmboth' : 'reassignconfirm', 'mod_ose', (object) [
         'count' => count($lineids),
-        'agent' => s($agentname($toagentid)),
+        'agent' => s(implode(', ', array_map($agentname, $toagentids))),
         'reason' => s($reason),
     ]);
+    if (!has_capability('mod/ose:managesources', $context)) {
+        // Les collègues concernés confirment avant que rien ne change.
+        $message .= html_writer::tag('p', get_string('reassignconfirmproposal', 'mod_ose'), ['class' => 'mt-2 mb-0']);
+    }
     $continue = new single_button(new moodle_url('/mod/ose/reassign.php', $params + [
         'action' => 'apply',
         'lineids' => implode(',', array_map('intval', $lineids)),
-        'toagentid' => $toagentid,
+        'toagentids' => implode(',', $toagentids),
         'keepboth' => (int) $keepboth,
         'reason' => $reason,
         'returnurl' => $returnurl->out_as_local_url(false),
@@ -124,18 +157,7 @@ if ($action === 'confirm' && confirm_sesskey()) {
 }
 
 // Recherche.
-$dates = [];
-foreach (['from' => $from, 'to' => $to] as $key => $value) {
-    $dates[$key] = preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $match)
-        ? make_timestamp((int) $match[1], (int) $match[2], (int) $match[3]) : 0;
-}
-[$total, $lines] = line_reassigner::search($context, $campaign, (int) $USER->id, [
-    'q' => $q,
-    'agentid' => $agentfilter,
-    'sourcedefid' => $sourcedefid,
-    'from' => $dates['from'],
-    'to' => $dates['to'],
-], $page);
+[$total, $lines] = line_reassigner::search($context, $campaign, (int) $USER->id, $searchfilters, $page);
 
 $classes = [analyser::STATUS_OK => 'badge-success', analyser::STATUS_ANOMALY => 'badge-danger',
     analyser::STATUS_UNMATCHED => 'badge-warning', analyser::STATUS_EXTERNAL => 'badge-secondary',
@@ -176,6 +198,10 @@ $hidden = [];
 foreach ($params as $name => $value) {
     $hidden[] = ['name' => $name, 'value' => $value];
 }
+$filterhidden = [];
+foreach (array_filter($filters) as $name => $value) {
+    $filterhidden[] = ['name' => $name, 'value' => $value];
+}
 $agentoptions = [['value' => 0, 'label' => get_string('reassigneveryone', 'mod_ose'), 'selected' => $agentfilter === 0],
     ['value' => -1, 'label' => get_string('reassignnoagent', 'mod_ose'), 'selected' => $agentfilter === -1]];
 $targets = [];
@@ -193,8 +219,30 @@ foreach ($DB->get_records('ose_source_def', ['campaignid' => $campaign->id], 'so
 }
 
 $PAGE->requires->js_call_amd('core/checkbox-toggleall', 'init');
+// Choix des enseignants : champ de recherche dans la liste, plusieurs noms possibles.
+$PAGE->requires->js_call_amd('core/form-autocomplete', 'enhance', ['#ose-reassign-targets', false, false,
+    get_string('reassignpersonsearch', 'mod_ose'), false, true, get_string('noselection', 'form')]);
+$PAGE->requires->js_call_amd('mod_ose/reassign', 'init');
 echo ose_page_header($cm, $context, $title);
 echo html_writer::tag('p', get_string('reassign_help', 'mod_ose'));
+$waiting = line_reassigner::waiting_count($campaign, (int) $USER->id);
+$toarbitrate = has_capability('mod/ose:managesources', $context) ? line_reassigner::arbitration_count($campaign) : 0;
+if ($waiting || $toarbitrate) {
+    $text = [];
+    if ($waiting) {
+        $text[] = get_string('reassignwaiting', 'mod_ose', $waiting);
+    }
+    if ($toarbitrate) {
+        $text[] = get_string('reassigntoarbitrate', 'mod_ose', $toarbitrate);
+    }
+    echo $OUTPUT->notification(implode(' ', $text) . ' ' . html_writer::link(
+        '#ose-proposals',
+        get_string('reassignseeproposals', 'mod_ose')
+    ), 'warning', false);
+}
+if (!has_capability('mod/ose:managesources', $context)) {
+    echo html_writer::tag('p', get_string('reassignproposal_help', 'mod_ose'), ['class' => 'text-muted']);
+}
 echo $OUTPUT->render_from_template('mod_ose/reassign_search', [
     'formurl' => (new moodle_url('/mod/ose/reassign.php'))->out(false),
     'hidden' => $hidden,
@@ -206,6 +254,8 @@ echo $OUTPUT->render_from_template('mod_ose/reassign_search', [
     'reseturl' => (new moodle_url('/mod/ose/reassign.php', $params))->out(false),
     'hasresults' => (bool) $rows,
     'total' => $total,
+    'multipage' => $total > count($rows),
+    'filterhidden' => $filterhidden,
     'lines' => $rows,
     'targets' => $targets,
     'sesskey' => sesskey(),
@@ -216,11 +266,47 @@ if (!$rows) {
 }
 echo $OUTPUT->paging_bar($total, $page, line_reassigner::PERPAGE, $pageurl);
 
+// Propositions : celles qui attendent une réponse d'abord.
+$proposals = line_reassigner::proposals($context, $campaign, (int) $USER->id);
+if ($proposals) {
+    echo $OUTPUT->heading(get_string('reassignproposals', 'mod_ose'), 3, null, 'ose-proposals');
+    $users = ose_user_menu($context);
+    $table = new html_table();
+    $table->attributes['class'] = 'generaltable';
+    $table->head = [get_string('date'), get_string('reassignproposer', 'mod_ose'), get_string('reassigntargets', 'mod_ose'),
+        get_string('reassignlines', 'mod_ose'), get_string('reassignreason', 'mod_ose'), get_string('state', 'mod_ose'),
+        get_string('actions')];
+    foreach ($proposals as $proposal) {
+        $link = new moodle_url('/mod/ose/reassign_proposal.php', $params + ['proposalid' => $proposal->id]);
+        $todo = ($proposal->myanswer === '' && $proposal->state === line_reassigner::STATE_PENDING)
+            || ($proposal->state === line_reassigner::STATE_ARBITRATION && has_capability('mod/ose:managesources', $context));
+        $table->data[] = [
+            userdate($proposal->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
+            s($users[$proposal->proposerid] ?? fullname(core_user::get_user($proposal->proposerid))),
+            s(implode(', ', array_map($agentname, line_reassigner::targets($proposal))))
+                . ($proposal->keepboth ? ' ' . html_writer::span(get_string('reassignshared', 'mod_ose'), 'badge badge-info') : ''),
+            (int) $proposal->linecount,
+            s($proposal->reason),
+            ose_render_status_badge(
+                get_string('reassignstate_' . $proposal->state, 'mod_ose'),
+                ose_reassign_state_class($proposal->state)
+            ),
+            html_writer::link(
+                $link,
+                $todo ? get_string('reassignanswer', 'mod_ose') : get_string('view'),
+                ['class' => 'btn btn-sm ' . ($todo ? 'btn-primary' : 'btn-secondary')]
+            ),
+        ];
+    }
+    echo html_writer::table($table);
+}
+
+// Décisions appliquées, ligne par ligne.
 // Décisions déjà prises.
 $decisions = line_reassigner::decisions($context, $campaign, (int) $USER->id);
 if ($decisions) {
     echo $OUTPUT->heading(get_string('reassigndecisions', 'mod_ose'), 3);
-    $users = ose_user_menu($context);
+    $users ??= ose_user_menu($context);
     $table = new html_table();
     $table->attributes['class'] = 'generaltable';
     $table->head = [get_string('date'), get_string('source', 'mod_ose'), get_string('reassignline', 'mod_ose'),
@@ -228,7 +314,7 @@ if ($decisions) {
         get_string('actions')];
     foreach ($decisions as $decision) {
         $fromname = $decision->fromagentid ? trim($decision->fromlastname . ' ' . $decision->fromfirstname) : $decision->rawname;
-        $toname = trim($decision->tolastname . ' ' . $decision->tofirstname);
+        $toname = implode(', ', array_map($agentname, line_reassigner::targets($decision)));
         $undo = new single_button(new moodle_url('/mod/ose/reassign.php', $params + [
             'action' => 'undo',
             'reassignid' => $decision->id,

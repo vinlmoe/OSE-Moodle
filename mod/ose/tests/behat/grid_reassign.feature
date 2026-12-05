@@ -79,7 +79,7 @@ Feature: Correct a deposit online and reassign lines attributed to the wrong per
     And I should see "Petit Nina" in the "Statistics" "table_row"
     And I should not see "Seminar"
 
-  Scenario: A department head gives a course back to the right colleague, then undoes it
+  Scenario: A department head proposes to give a course back, the colleague confirms and the manager decides
     Given I am on the "Service statements" "mod_ose > My deposits" page logged in as head1
     And I click on "Deposit" "link" in the "Partner courses" "table_row"
     And I set the field "Or pasted content" to multiline:
@@ -100,11 +100,80 @@ Feature: Correct a deposit online and reassign lines attributed to the wrong per
     And I set the field "Reason" to "Taught by Nina Petit"
     And I press "Reassign…"
     Then I should see "Assign 1 line(s) to Petit Nina?"
+    And I should see "This is a proposal"
     When I press "Continue"
-    Then I should see "1 line(s) assigned to Petit Nina."
-    And I should see "Petit Nina" in the "Biostatistics" "table_row"
+    Then I should see "Proposal sent for 1 line(s) (Petit Nina)."
+    And I should see "Waiting for colleagues" in the "Taught by Nina Petit" "table_row"
+    And I should see "Bernard Luc" in the "Biostatistics" "table_row"
+    # Luc Bernard, who loses the line, is asked first.
+    When I am on the "Service statements" "mod_ose > Activity" page logged in as agent1
+    Then I should see "1 reassignment proposal(s) are waiting for your answer."
+    When I follow "Answer the requests"
+    And I click on "Answer" "link" in the "Taught by Nina Petit" "table_row"
+    Then I should see "Biostatistics"
+    When I press "I confirm"
+    Then I should see "Thank you, your confirmation is recorded."
+    # Nina Petit has no account: the manager decides.
+    And I should see "To be decided"
+    When I am on the "Service statements" "mod_ose > Reassign" page logged in as manager1
+    Then I should see "1 contested proposal(s) to decide."
+    When I click on "Answer" "link" in the "Taught by Nina Petit" "table_row"
+    And I set the field "Comment" to "Checked with the timetable"
+    And I press "Apply"
+    Then I should see "Decision recorded and sent to the people concerned."
+    And I should see "Applied"
+    When I follow "← Back to reassignments"
+    And I set the field "Search words" to "biostat"
+    And I press "Search"
+    Then I should see "Petit Nina" in the "Biostatistics" "table_row"
     And I should see "Bernard Luc → Petit Nina"
     When I press "Undo"
     Then I should see "Reassignment undone"
     And I should see "Bernard Luc" in the "Biostatistics" "table_row"
-    And I should not see "Reassignments made"
+    And I should not see "Applied decisions, line by line"
+
+  Scenario: A teacher declares a course taught with a colleague; the colleague contests and the manager refuses
+    Given the following "mod_ose > agents" exist:
+      | ose  | campaign  | lastname | firstname | status | user  |
+      | ose1 | 2025-2026 | Marin    | Hugo      | EC     | head1 |
+    And I am on the "Service statements" "mod_ose > My deposits" page logged in as head1
+    And I click on "Deposit" "link" in the "Partner courses" "table_row"
+    And I set the field "Or pasted content" to multiline:
+      """
+      Agent;Title;Date;Hours;Hour type
+      Bernard Luc;Pharmacology;12/11/2025;4;Magistral
+      Petit Nina;Physiology;13/11/2025;2;Magistral
+      """
+    And I press "Read the file"
+    And I press "Deposit this file"
+    When I am on the "Service statements" "mod_ose > Activity" page logged in as agent1
+    Then I should see "A course assigned to the wrong person?"
+    When I follow "Propose a correction"
+    # The teacher sees his own lines; a colleague's line only by searching precise words.
+    Then I should see "1 line(s) found."
+    And I should see "Pharmacology"
+    And I should not see "Physiology"
+    When I set the field "Select line: Title : Pharmacology · Hours : 4 · Hour type : Magistral" to "1"
+    And I set the field "Who do they belong to?" to "Marin Hugo"
+    And I set the field "Shared teaching: the line also stays with the original person (co-teaching)" to "1"
+    And I set the field "Reason" to "Taught together"
+    And I press "Reassign…"
+    Then I should see "Add 1 line(s) to Marin Hugo, as co-teaching with the original person?"
+    When I press "Continue"
+    Then I should see "Proposal sent for 1 line(s) (Marin Hugo)."
+    When I am on the "Service statements" "mod_ose > Reassign" page logged in as head1
+    Then I should see "1 reassignment proposal(s) are waiting for your answer."
+    When I click on "Answer" "link" in the "Taught together" "table_row"
+    And I press "I contest"
+    Then I should see "Say why in the comment."
+    When I set the field "Comment" to "I did not teach it"
+    And I press "I contest"
+    Then I should see "Contest recorded: the source manager will decide."
+    When I am on the "Service statements" "mod_ose > Reassign" page logged in as manager1
+    And I click on "Answer" "link" in the "Taught together" "table_row"
+    Then I should see "I did not teach it"
+    When I set the field "Comment" to "Service sheet: Luc Bernard only"
+    And I press "Refuse"
+    Then I should see "Decision recorded and sent to the people concerned."
+    And I should see "Refused"
+    And I should see "Service sheet: Luc Bernard only"

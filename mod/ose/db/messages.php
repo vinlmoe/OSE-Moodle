@@ -33,4 +33,20 @@ $messageproviders = [
             'email' => MESSAGE_PERMITTED + MESSAGE_DEFAULT_ENABLED,
         ],
     ],
+    // Réattribution de lignes : demande de confirmation, contestation et issue d'une proposition.
+    'reassignrequest' => [
+        'capability' => 'mod/ose:view',
+        'defaults' => [
+            'popup' => MESSAGE_PERMITTED + MESSAGE_DEFAULT_ENABLED,
+            'email' => MESSAGE_PERMITTED + MESSAGE_DEFAULT_ENABLED,
+        ],
+    ],
+    // Proposition de réattribution contestée : le gestionnaire des sources arbitre.
+    'reassignarbitration' => [
+        'capability' => 'mod/ose:managesources',
+        'defaults' => [
+            'popup' => MESSAGE_PERMITTED + MESSAGE_DEFAULT_ENABLED,
+            'email' => MESSAGE_PERMITTED + MESSAGE_DEFAULT_ENABLED,
+        ],
+    ],
 ];

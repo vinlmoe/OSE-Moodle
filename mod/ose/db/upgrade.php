@@ -78,5 +78,54 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026120404, 'ose');
     }
 
+    if ($oldversion < 2026120405) {
+        // Réattributions proposées : confirmées par les collègues concernés, arbitrées en cas de refus.
+        foreach (['ose_reassign_proposal', 'ose_reassign_ask'] as $name) {
+            if (!$dbman->table_exists($name)) {
+                $dbman->install_one_table_from_xmldb_file($CFG->dirroot . '/mod/ose/db/install.xml', $name);
+            }
+        }
+        $table = new xmldb_table('ose_line_reassign');
+        $fields = [
+            new xmldb_field('proposalid', XMLDB_TYPE_INTEGER, '10', null, null, null, null, 'timecreated'),
+            new xmldb_field('coagentids', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, '', 'proposalid'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        $key = new xmldb_key('proposalid', XMLDB_KEY_FOREIGN, ['proposalid'], 'ose_reassign_proposal', ['id']);
+        $dbman->add_key($table, $key);
+        // Plusieurs propositions peuvent viser la même ligne : l'index n'est plus unique.
+        $index = new xmldb_index('sourcedefid-linekey', XMLDB_INDEX_UNIQUE, ['sourcedefid', 'linekey']);
+        if ($dbman->index_exists($table, $index)) {
+            $dbman->drop_index($table, $index);
+        }
+        $index = new xmldb_index('sourcedefid-linekey', XMLDB_INDEX_NOTUNIQUE, ['sourcedefid', 'linekey']);
+        if (!$dbman->index_exists($table, $index)) {
+            $dbman->add_index($table, $index);
+        }
+        // Les décisions déjà prises deviennent des propositions acceptées.
+        $records = $DB->get_recordset_select('ose_line_reassign', 'proposalid IS NULL');
+        foreach ($records as $record) {
+            $record->proposalid = $DB->insert_record('ose_reassign_proposal', (object) [
+                'campaignid' => $record->campaignid,
+                'toagentid' => $record->toagentid,
+                'coagentids' => '',
+                'keepboth' => $record->keepboth,
+                'reason' => $record->reason,
+                'state' => 'accepted',
+                'proposerid' => $record->usermodified,
+                'arbiterid' => 0,
+                'timecreated' => $record->timecreated,
+                'timemodified' => $record->timecreated,
+            ]);
+            $DB->update_record('ose_line_reassign', $record);
+        }
+        $records->close();
+        upgrade_mod_savepoint(true, 2026120405, 'ose');
+    }
+
     return true;
 }

@@ -122,7 +122,8 @@ final class hal_connector_test extends \advanced_testcase {
     private function batches(): array {
         global $DB;
 
-        return array_map('intval', $DB->get_records_sql_menu('SELECT state, COUNT(1) FROM {ose_source_batch} GROUP BY state'));
+        $sql = 'SELECT state, COUNT(1) FROM {ose_source_batch} GROUP BY state ORDER BY state';
+        return array_map('intval', $DB->get_records_sql_menu($sql));
     }
 
     /**

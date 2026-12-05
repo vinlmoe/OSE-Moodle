@@ -16,6 +16,8 @@
 
 namespace mod_ose\local\source;
 
+use mod_ose\local\import\table_reader;
+
 /**
  * Grille de saisie en ligne d'une source. Elle reprend les lignes du dépôt en vigueur, qu'il
  * vienne d'un fichier ou de la grille : on y corrige, supprime et ajoute des lignes, et le
@@ -34,6 +36,12 @@ class grid {
     const STEP = 5;
     /** Lignes par page, au plus. */
     const MAXPERPAGE = 50;
+
+    /** @var int Nombre maximal de valeurs suggérées pour une colonne. */
+    const MAXSUGGEST = 200;
+
+    /** @var string[] Champs de texte libre, sans suggestion. */
+    const FREETEXT = ['comment', 'hours'];
 
     /**
      * Lignes par page pour un type : assez peu pour rester sous la limite de variables de PHP.
@@ -158,18 +166,41 @@ class grid {
         $fields = $type->fields();
         $datalists = [];
         $columns = [];
+        $hourtypes = defined(get_class($type) . '::HOURTYPES') ? constant(get_class($type) . '::HOURTYPES')
+            : hours_splitter::HOURTYPES;
         foreach ($fields as $field => $spec) {
             $column = ['field' => $field, 'label' => $type->label($field), 'required' => $spec['required'],
-                'options' => null, 'list' => '', 'placeholder' => '', 'inputmode' => 'text'];
+                'type' => $spec['type'], 'options' => null, 'list' => '', 'separator' => '', 'placeholder' => '',
+                'inputmode' => 'text'];
             if ($spec['type'] === source_type::CHOICE && ($values = $type->list_values($spec['list'])) !== null) {
                 $column['options'] = $values;
-            } else if ($spec['type'] === source_type::NAMES && $names) {
+            } else if ($spec['type'] === source_type::BOOL) {
+                $column['options'] = [self::bool_word('yes') => get_string('yes'), self::bool_word('no') => get_string('no')];
+            } else if ($spec['type'] === source_type::NAMES) {
+                // Plusieurs intervenants possibles, séparés par des virgules.
                 $column['list'] = 'ose-grid-names';
+                $column['separator'] = ',';
                 $datalists['ose-grid-names'] = $names;
-            } else if ($field === 'hourtype' && ($values = $type->list_values(hours_splitter::HOURTYPES)) !== null) {
+                if (!$names) {
+                    $column['list'] = '';
+                    unset($datalists['ose-grid-names']);
+                }
+            } else if ($field === 'hourtype' && ($values = $type->list_values($hourtypes)) !== null) {
                 // Texte suggéré plutôt que liste fermée : une cellule peut porter « CM/TD ».
                 $column['list'] = 'ose-grid-hourtypes';
+                $column['separator'] = '/';
                 $datalists['ose-grid-hourtypes'] = $values;
+            } else if ($spec['type'] === source_type::TEXT && !in_array($field, self::FREETEXT, true)) {
+                // Valeurs du paramétrage suggérées, puis valeurs déjà saisies dans ce dépôt.
+                $values = ($spec['suggest'] !== '' ? $type->list_values($spec['suggest']) : null) ?? [];
+                foreach ($rows as $row) {
+                    $values[] = trim((string) ($row['data'][$field] ?? ''));
+                }
+                $values = array_slice(array_values(array_unique(array_filter($values, 'strlen'))), 0, self::MAXSUGGEST);
+                if ($values) {
+                    $column['list'] = 'ose-grid-' . $field;
+                    $datalists[$column['list']] = $values;
+                }
             }
             if ($spec['type'] === source_type::DATE) {
                 $column['placeholder'] = get_string('griddateplaceholder', 'mod_ose');
@@ -198,19 +229,24 @@ class grid {
                 $value = (string) ($row['data'][$column['field']] ?? '');
                 $cell = ['name' => 'f_' . $column['field'] . '[' . $index . ']', 'value' => $value,
                     'label' => get_string('gridcelllabel', 'mod_ose', (object) ['field' => $column['label'], 'row' => $number]),
-                    'list' => $column['list'], 'placeholder' => $column['placeholder'], 'inputmode' => $column['inputmode'],
-                    'isselect' => $column['options'] !== null, 'options' => []];
-                if ($column['options'] !== null) {
+                    'list' => $column['list'], 'separator' => $column['separator'], 'placeholder' => $column['placeholder'],
+                    'inputmode' => $column['inputmode'], 'inputtype' => 'text', 'isselect' => $column['options'] !== null,
+                    'options' => []];
+                if ($column['type'] === source_type::DATE) {
+                    $time = table_reader::parse_date($value);
+                    if ($time !== null) {
+                        // Date lisible : sélecteur de date du navigateur, valeur au format AAAA-MM-JJ.
+                        $cell['inputtype'] = 'date';
+                        $cell['value'] = $time ? userdate($time, '%Y-%m-%d', 99, false) : '';
+                    }
+                }
+                if ($column['type'] === source_type::BOOL) {
+                    $bool = analyser::parse_bool($value);
+                    $known = $bool === null ? null : self::bool_word($bool ? 'yes' : 'no');
+                    $cell['options'] = self::options($value, $known, $column['options']);
+                } else if ($column['options'] !== null) {
                     $known = analyser::find_in_list($value, $column['options']);
-                    $cell['options'][] = ['value' => '', 'label' => '', 'selected' => $value === ''];
-                    if ($value !== '' && $known === null) {
-                        // Valeur déposée hors liste : gardée telle quelle, l'analyse la signale.
-                        $cell['options'][] = ['value' => $value, 'label' => $value, 'selected' => true];
-                    }
-                    foreach ($column['options'] as $option) {
-                        $cell['options'][] = ['value' => (string) $option, 'label' => (string) $option,
-                            'selected' => $known !== null && (string) $option === $known];
-                    }
+                    $cell['options'] = self::options($value, $known, array_combine($column['options'], $column['options']));
                 }
                 $cells[] = $cell;
             }
@@ -220,6 +256,37 @@ class grid {
                 'deletelabel' => get_string('griddeleterow', 'mod_ose', $number)];
         }
         return $context;
+    }
+
+    /**
+     * Options d'une liste déroulante de la grille.
+     *
+     * @param string $value Valeur de la cellule.
+     * @param string|null $known Option correspondant à la valeur, nulle si aucune.
+     * @param array $choices Valeur envoyée => libellé.
+     * @return array Liste de {value, label, selected}.
+     */
+    private static function options(string $value, ?string $known, array $choices): array {
+        $options = [['value' => '', 'label' => '', 'selected' => $value === '']];
+        if ($value !== '' && $known === null) {
+            // Valeur déposée hors liste : gardée telle quelle, l'analyse la signale.
+            $options[] = ['value' => $value, 'label' => $value, 'selected' => true];
+        }
+        foreach ($choices as $choice => $label) {
+            $options[] = ['value' => (string) $choice, 'label' => (string) $label,
+                'selected' => $known !== null && (string) $choice === $known];
+        }
+        return $options;
+    }
+
+    /**
+     * Mot envoyé pour oui ou non : le premier mot reconnu par l'analyse.
+     *
+     * @param string $word « yes » ou « no ».
+     * @return string
+     */
+    private static function bool_word(string $word): string {
+        return explode('|', get_string('sourcebool:' . $word, 'mod_ose'))[0];
     }
 
     /**
