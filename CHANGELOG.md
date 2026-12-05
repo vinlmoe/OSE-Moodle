@@ -6,6 +6,27 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+## mod_ose 0.12.0 — 2026-12-12
+
+Version 2026121200, alpha. Pas de changement de schéma. Trois réglages du site s'ajoutent :
+`mod_ose/institution`, `mod_ose/extractlogo` et `mod_ose/watermarklogo`.
+
+### Ajouté
+
+- Extrait annuel HTML de l'OSE individuel (« Télécharger l'extrait annuel (HTML) ») : fichier
+  unique, autonome et sauvegardable, à l'en-tête de l'établissement (logo intégré), lisible sans
+  connexion ni JavaScript ; graphiques SVG dessinés par le serveur, doublés de leurs tableaux ;
+  impression et copie des tableaux pour Word.
+- Tableau CNECA de l'extrait en image conforme, sur le modèle du PDF : logo en en-tête et en
+  filigrane (logo de l'école seul, sans le bloc « République française », réglé à part),
+  filigrane de conformité en travers, mention
+  de conformité et code de vérification d'une édition (créée au besoin, une par version des
+  chiffres, une fois l'OSE mis à disposition) ; téléchargement en SVG, copie en PNG et
+  téléchargement en JPEG par le navigateur ; rappel du tableau de l'année précédente.
+- Export groupé « Extraits annuels HTML des enseignants-chercheurs (zip) ».
+- Réglages : nom de l'établissement, logo propre à l'extrait (PNG, JPEG, GIF, WebP ou SVG,
+  le logo des PDF étant repris à défaut) et logo de l'école pour le filigrane du tableau CNECA.
+
 ## mod_ose 0.11.0 — 2026-12-11
 
 Version 2026121100, alpha. La mise à niveau depuis 0.10.0 ajoute à `ose_mission` les colonnes

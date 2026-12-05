@@ -20,7 +20,8 @@ use mod_ose\local\campaign_manager;
 use mod_ose\local\prefill\settings;
 
 /**
- * Exports des sorties : bilan de paiement, extrait CNECA, archive des tableaux CNECA.
+ * Exports des sorties : bilan de paiement, extrait CNECA, archive des tableaux CNECA, extraits
+ * annuels HTML des enseignants-chercheurs.
  *
  * Chaque export est un fichier horodaté de la zone « export », rattaché à son enregistrement
  * (ose_export) ; il n'est jamais écrasé. Au-delà d'un nombre d'agents (variable
@@ -43,8 +44,11 @@ class export_manager {
     /** Archive des tableaux CNECA individuels (zip de PDF). */
     const KIND_ARCHIVE = 'cnecaarchive';
 
+    /** Extraits annuels HTML des enseignants-chercheurs (zip). */
+    const KIND_EXTRACTS = 'extracts';
+
     /** Sortes d'export. */
-    const KINDS = [self::KIND_BILAN, self::KIND_CNECA, self::KIND_ARCHIVE];
+    const KINDS = [self::KIND_BILAN, self::KIND_CNECA, self::KIND_ARCHIVE, self::KIND_EXTRACTS];
 
     /** En attente de la tâche de fond. */
     const STATE_PENDING = 'pending';
@@ -107,7 +111,7 @@ class export_manager {
         $DB->update_record('ose_export', (object) ['id' => $export->id, 'state' => self::STATE_RUNNING]);
         $dir = make_request_directory();
         try {
-            $extension = $export->kind === self::KIND_ARCHIVE ? 'zip' : 'xlsx';
+            $extension = in_array($export->kind, [self::KIND_ARCHIVE, self::KIND_EXTRACTS], true) ? 'zip' : 'xlsx';
             $path = $dir . '/export.' . $extension;
             switch ($export->kind) {
                 case self::KIND_BILAN:
@@ -117,6 +121,9 @@ class export_manager {
                     break;
                 case self::KIND_CNECA:
                     $count = cneca_export::xlsx($campaign, (int) $export->deptid, $path);
+                    break;
+                case self::KIND_EXTRACTS:
+                    $count = annual_extract::archive($campaign, (int) $export->deptid, $path, (int) $export->userid);
                     break;
                 default:
                     $count = cneca_export::archive($campaign, (int) $export->deptid, $path, (int) $export->userid);
