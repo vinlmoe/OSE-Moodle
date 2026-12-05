@@ -35,8 +35,8 @@ créé.**
 | Rôle Moodle | Rôle fonctionnel | Droits |
 |---|---|---|
 | Étudiant (`student`) | Agent | Consulte et corrige sa propre déclaration. Dépose les sources dont il est le déposant désigné ; lit les déclarations du département dont il est responsable. |
-| Enseignant non éditeur (`teacher`) | Direction | Tableaux de bord, lecture de toutes les déclarations, exports. |
-| Enseignant (`editingteacher`) | Gestionnaire, validateur, RH | Campagnes, sources, préremplissage, vérification, exports, données RH, administration du module. |
+| Enseignant non éditeur (`teacher`) | Lecture | Tableaux de bord, lecture de toutes les déclarations, exports. Ne modifie rien. |
+| Enseignant (`editingteacher`) | Gestionnaire et direction (la même personne), validateur, RH | Campagnes, sources, préremplissage, vérification, exports, données RH, administration du module ; validation du prévisionnel amont, dossier permanent de chaque agent, appels. |
 | Gestionnaire (`manager`) | Administration | Toutes les capacités. |
 
 Chef de service et responsable de département ne sont pas des rôles. Un enseignant-chercheur est
@@ -63,7 +63,13 @@ l'accès sans toucher aux rôles.
 | `mod/ose:export` | Exports de paiement, tableau détaillé, extraits | `teacher`, `editingteacher`, `manager` |
 | `mod/ose:viewdashboard` | Tableaux de bord agrégés | `teacher`, `editingteacher`, `manager` |
 | `mod/ose:viewall` | Lire toutes les déclarations | `teacher`, `editingteacher`, `manager` |
-| `mod/ose:validateplan` | Valider le prévisionnel amont (direction) | `manager` |
+| `mod/ose:validateplan` | Valider le prévisionnel amont (direction) | `editingteacher`, `manager` |
+| `mod/ose:managerecords` | Tenir le dossier permanent de chaque agent : saisir, modifier, valider | `editingteacher`, `manager` |
+| `mod/ose:manageappeals` | Appels : décider, déposer pour le compte d'un agent, prolonger un délai | `editingteacher`, `manager` |
+
+Gestionnaire et direction sont la même personne : le rôle Enseignant porte aussi les gestes de la
+direction (prévisionnel amont, dossier permanent, appels). Sur un site déjà installé, la mise à
+jour les donne aux rôles qui ont `mod/ose:managecampaign`.
 
 ### Si la RH ne doit pas avoir les droits du gestionnaire
 
@@ -71,8 +77,8 @@ Gestionnaire et RH partagent le rôle Enseignant. Pour qu'une personne de la RH 
 sur les données RH, lui poser une dérogation de permissions dans l'activité (*Activité OSE →
 Plus → Permissions*, ou une affectation de rôle limitée à l'activité) :
 
-- **interdire** `mod/ose:managecampaign`, `mod/ose:managesources`, `mod/ose:prefill` et
-  `mod/ose:verify` ;
+- **interdire** `mod/ose:managecampaign`, `mod/ose:managesources`, `mod/ose:prefill`,
+  `mod/ose:verify`, `mod/ose:validateplan`, `mod/ose:managerecords` et `mod/ose:manageappeals` ;
 - **laisser** `mod/ose:managehr` et, selon le besoin, `mod/ose:viewall` et `mod/ose:export`.
 
 Le plus simple, si plusieurs personnes sont concernées, est de dupliquer le rôle Enseignant dans
@@ -90,27 +96,33 @@ qu'elles n'existent pas.
 |---|---|---|
 | Suivi de la campagne | `campaign.php` | `mod/ose:managecampaign` |
 | Ma déclaration | `view.php` | `mod/ose:declare` |
+| Mon prévisionnel | `plan.php` | `mod/ose:declare`, fiche d'agent et prévisionnel amont ouvert |
+| Dossier permanent | `record.php` | `mod/ose:managerecords`, ou `mod/ose:declare` et fiche d'agent |
 | Mes dépôts | `deposits.php` | `mod/ose:deposit` et déposant désigné d'au moins une source |
 | Mon département | `department.php` | `mod/ose:viewdepartment` et responsable d'au moins un département |
 | Sources | `sources.php` | `mod/ose:managesources` |
 | Préremplissage | `prefill.php` | `mod/ose:prefill` |
+| Prévisionnel amont | `plan_admin.php` | `mod/ose:validateplan` ou `mod/ose:managecampaign` |
 | Vérification | `verification.php` | `mod/ose:verify` |
 | Mon OSE | `individual.php` | `mod/ose:declare` et fiche d'agent dans la campagne |
 | Bilan et sorties | `bilan.php` | `mod/ose:export` ou `mod/ose:verify` |
+| Appels | `claims.php` | `mod/ose:manageappeals` ou `mod/ose:verify` |
 | Tableaux de bord | `dashboard.php` | `mod/ose:viewdashboard`, ou responsable d'au moins un département |
 | Exports | `exports.php` | `mod/ose:export` |
 | Administration | `administration.php` | `mod/ose:managecampaign` ou `mod/ose:managehr` |
 
 À l'ouverture de l'activité, chacun arrive sur sa page : le gestionnaire sur le suivi de la
-campagne, la direction sur les tableaux de bord, l'agent sur sa déclaration. Pendant la
+campagne (il y retrouve les gestes de la direction), la personne en lecture sur les tableaux de
+bord, l'agent sur sa déclaration. Pendant la
 vérification et jusqu'à la clôture, le validateur (`mod/ose:verify`) qui n'a pas de
 déclaration arrive sur la page de la vérification.
 
 ## 3. Mise en place
 
 1. **Cours.** Créer un cours réservé aux OSE, non visible des étudiants de l'établissement.
-2. **Inscriptions.** Inscrire les agents avec le rôle Étudiant, la direction avec le rôle
-   Enseignant non éditeur, les gestionnaires et la RH avec le rôle Enseignant.
+2. **Inscriptions.** Inscrire les agents avec le rôle Étudiant ; le gestionnaire, qui est aussi
+   la direction, et la RH avec le rôle Enseignant ; ceux qui consultent seulement (tableaux de
+   bord, exports) avec le rôle Enseignant non éditeur.
 3. **Activité.** Ajouter une activité « OSE » au cours. Une seule instance suffit pour
    l'établissement : elle contient toutes les campagnes successives, et les reprises d'une année
    sur l'autre exigent qu'elles partagent le même espace. Ne pas créer une instance par année.

@@ -115,7 +115,8 @@ $capabilities = [
         'riskbitmask' => RISK_PERSONAL,
         'captype' => 'write',
         'contextlevel' => CONTEXT_MODULE,
-        'archetypes' => ['manager' => CAP_ALLOW],
+        // Gestionnaire et direction sont la même personne : le rôle qui gère la campagne valide aussi.
+        'archetypes' => ['editingteacher' => CAP_ALLOW, 'manager' => CAP_ALLOW],
     ],
     'mod/ose:managerecords' => [
         'riskbitmask' => RISK_PERSONAL,

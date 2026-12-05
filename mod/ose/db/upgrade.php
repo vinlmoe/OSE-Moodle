@@ -344,5 +344,25 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026121800, 'ose');
     }
 
+    if ($oldversion < 2026121900) {
+        // Gestionnaire et direction sont la même personne : chaque rôle qui gère la campagne
+        // valide aussi le prévisionnel amont, sauf réglage déjà posé sur ce rôle.
+        $system = context_system::instance();
+        $roles = $DB->get_fieldset_select(
+            'role_capabilities',
+            'roleid',
+            'contextid = :contextid AND capability = :capability AND permission = :permission',
+            ['contextid' => $system->id, 'capability' => 'mod/ose:managecampaign', 'permission' => CAP_ALLOW]
+        );
+        foreach (array_unique($roles) as $roleid) {
+            $set = $DB->record_exists('role_capabilities', ['contextid' => $system->id, 'roleid' => $roleid,
+                'capability' => 'mod/ose:validateplan']);
+            if (!$set) {
+                assign_capability('mod/ose:validateplan', CAP_ALLOW, (int) $roleid, $system->id);
+            }
+        }
+        upgrade_mod_savepoint(true, 2026121900, 'ose');
+    }
+
     return true;
 }

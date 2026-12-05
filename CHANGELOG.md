@@ -6,6 +6,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+## mod_ose 0.16.1 — 2026-12-19
+
+Version 2026121900, alpha.
+
+### Modifié
+
+- Gestionnaire et direction sont la même personne : `mod/ose:validateplan` (valider le
+  prévisionnel amont) est donnée au rôle Enseignant comme au Gestionnaire ; la mise à jour la
+  donne aux rôles qui ont `mod/ose:managecampaign`. Le guide d'installation présente le rôle
+  Enseignant comme « gestionnaire et direction » et l'Enseignant non éditeur comme rôle de
+  lecture ; le tableau des capacités et celui de la navigation sont complétés.
+
 ## mod_ose 0.16.0 — 2026-12-18
 
 Version 2026121800, alpha. Schéma : champ `filedby` de `ose_claim`. Nouvelle capacité

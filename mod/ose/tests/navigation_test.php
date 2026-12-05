@@ -113,6 +113,13 @@ final class navigation_test extends \advanced_testcase {
         $this->assertStringContainsString('dashboard.php', $manager);
         $this->assertStringContainsString('administration.php', $manager);
         $this->assertStringNotContainsString('view.php', $manager);
+        // Gestionnaire et direction sont la même personne : le rôle a aussi les gestes de la direction.
+        foreach (['validateplan', 'managerecords', 'manageappeals', 'managecampaign', 'verify'] as $capability) {
+            $this->assertTrue(has_capability('mod/ose:' . $capability, $this->context), $capability);
+        }
+        $this->assertStringContainsString('plan_admin.php', $manager);
+        $this->assertStringContainsString('record.php', $manager);
+        $this->assertStringContainsString('claims.php', $manager);
     }
 
     /**
