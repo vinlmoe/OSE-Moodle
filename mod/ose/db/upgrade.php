@@ -198,5 +198,20 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026120700, 'ose');
     }
 
+    if ($oldversion < 2026120800) {
+        // Vérification : lignes en vérification, décisions, agents, demandes de confirmation,
+        // arbitrages manuels.
+        foreach (['ose_verif_line', 'ose_verif_decision', 'ose_verif_agent', 'ose_confirm_request', 'ose_arbitration'] as $name) {
+            if (!$dbman->table_exists($name)) {
+                $dbman->install_one_table_from_xmldb_file($CFG->dirroot . '/mod/ose/db/install.xml', $name);
+            }
+        }
+        // Une campagne déjà en vérification reçoit sa validation d'office en tâche de fond.
+        foreach ($DB->get_fieldset_select('ose_campaign', 'id', 'state = :state', ['state' => 'verification']) as $campaignid) {
+            \mod_ose\local\verification\verification_manager::queue((int) $campaignid);
+        }
+        upgrade_mod_savepoint(true, 2026120800, 'ose');
+    }
+
     return true;
 }

@@ -101,6 +101,12 @@ class behat_mod_ose_generator extends behat_generator_base {
                 'required' => ['ose', 'campaign', 'agent', 'data'],
                 'switchids' => ['ose' => 'oseid'],
             ],
+            'submitted declarations' => [
+                'singular' => 'submitted declaration',
+                'datagenerator' => 'submitted_declaration',
+                'required' => ['ose', 'campaign', 'agent'],
+                'switchids' => ['ose' => 'oseid'],
+            ],
         ];
     }
 
@@ -319,7 +325,8 @@ class behat_mod_ose_generator extends behat_generator_base {
     /**
      * Ligne d'une déclaration publiée ; la déclaration de l'agent est ouverte au passage.
      * Colonnes : ose, campaign, agent (nom), data (objet JSON), rubric (enseignement par défaut),
-     * origin (prefill par défaut).
+     * origin (prefill par défaut), initial (objet JSON de la ligne initiale, « same » pour une
+     * ligne initiale identique ; sans initiale par défaut).
      *
      * @param array $data Ligne du tableau.
      */
@@ -334,12 +341,38 @@ class behat_mod_ose_generator extends behat_generator_base {
         $campaign = $DB->get_record('ose_campaign', ['id' => $campaignid], '*', MUST_EXIST);
         $agent = $DB->get_record('ose_agent', ['campaignid' => $campaignid, 'lastname' => $data['agent']], '*', MUST_EXIST);
         $this->set_user_if_needed();
-        $this->get_data_generator()->create_declaration_line(
+        $rubric = $data['rubric'] ?? 'enseignement';
+        $line = $this->get_data_generator()->create_declaration_line(
             $campaign,
             $agent,
             $fields,
-            $data['rubric'] ?? 'enseignement',
+            $rubric,
             $data['origin'] ?? 'prefill'
         );
+        $initial = trim((string) ($data['initial'] ?? ''));
+        if ($initial !== '') {
+            $values = $initial === 'same' ? $fields : json_decode($initial, true);
+            if (!is_array($values)) {
+                throw new Exception('The "initial" column must hold a JSON object or "same".');
+            }
+            $record = $this->get_data_generator()->create_initial_line($campaign, $agent, $values, $rubric);
+            $DB->set_field('ose_line', 'initialid', $record->id, ['id' => $line->id]);
+        }
+    }
+
+    /**
+     * Déclaration déposée ; la validation d'office de l'agent est lancée aussitôt.
+     * Colonnes : ose, campaign, agent (nom).
+     *
+     * @param array $data Ligne du tableau.
+     */
+    protected function process_submitted_declaration(array $data): void {
+        global $DB;
+
+        $campaignid = $this->campaign_id($data['oseid'], $data['campaign']);
+        $campaign = $DB->get_record('ose_campaign', ['id' => $campaignid], '*', MUST_EXIST);
+        $agent = $DB->get_record('ose_agent', ['campaignid' => $campaignid, 'lastname' => $data['agent']], '*', MUST_EXIST);
+        $this->set_user_if_needed();
+        $this->get_data_generator()->submit_declaration($campaign, $agent);
     }
 }

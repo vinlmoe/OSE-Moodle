@@ -74,9 +74,12 @@ final class no_hardcoded_values_test extends \advanced_testcase {
 
         $labels = [];
         $numbers = [];
-        $collect = static function ($value) use (&$labels, &$numbers): void {
+        $ids = [];
+        // Un identifiant de rubrique, de champ ou d'indicateur peut être nommé par le code, même
+        // quand il sert de clé dans une table (clé d'appariement par rubrique, par exemple).
+        $collect = static function ($value) use (&$labels, &$numbers, &$ids): void {
             if (is_string($value) && !is_numeric($value)) {
-                if (\core_text::strlen($value) >= self::MIN_LABEL_LENGTH) {
+                if (\core_text::strlen($value) >= self::MIN_LABEL_LENGTH && !in_array($value, $ids, true)) {
                     $labels[$value] = true;
                 }
             } else if ((is_int($value) || is_float($value) || is_numeric($value)) && !is_bool($value)) {

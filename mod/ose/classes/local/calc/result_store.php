@@ -72,6 +72,8 @@ class result_store {
                     return null;
                 }
                 return $DB->get_records('ose_line', $params, 'id', 'id, ref, rubric, data');
+            case campaign_calculator::KIND_VALIDATED:
+                return \mod_ose\local\verification\verification_manager::validated_lines($campaignid, $agentid);
         }
         return null;
     }
@@ -91,7 +93,10 @@ class result_store {
             if ($lines === null) {
                 continue;
             }
-            $results[$kind] = campaign_calculator::results($calculator->agent($agent, $calculator->prepare($lines, $agent)));
+            // Le jeu validé ne compte le congé que si le validateur l'a fixé (P1).
+            $seen = $kind === campaign_calculator::KIND_VALIDATED
+                ? \mod_ose\local\verification\verification_manager::validated_agent($agent) : $agent;
+            $results[$kind] = campaign_calculator::results($calculator->agent($seen, $calculator->prepare($lines, $seen)));
         }
         return $results;
     }

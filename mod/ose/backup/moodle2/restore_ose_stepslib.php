@@ -70,6 +70,11 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
                 'ose_line' => 'worklines/workline',
                 'ose_line_history' => 'linehistories/linehistory',
                 'ose_declaration' => 'declarations/declaration',
+                'ose_verif_agent' => 'verifagents/verifagent',
+                'ose_arbitration' => 'arbitrations/arbitration',
+                'ose_verif_line' => 'veriflines/verifline',
+                'ose_verif_decision' => 'verifdecisions/verifdecision',
+                'ose_confirm_request' => 'confirmrequests/confirmrequest',
             ];
             foreach ($prefill as $name => $path) {
                 $paths[] = new restore_path_element($name, '/activity/ose/campaigns/campaign/' . $path);
@@ -661,6 +666,107 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
     }
 
     /**
+     * Vérification d'un agent.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_verif_agent($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->userid = $this->mapped_user($data->userid);
+        $data->reopenedby = $this->mapped_user($data->reopenedby);
+        if ($data->agentid) {
+            $DB->insert_record('ose_verif_agent', $data);
+        }
+    }
+
+    /**
+     * Arbitrage manuel. Les lignes qu'il désigne sont rétablies après la restauration.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_arbitration($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->userid = $this->mapped_user($data->userid);
+        $data->revokedby = $this->mapped_user($data->revokedby);
+        if ($data->agentid) {
+            $this->set_mapping('ose_arbitration', $oldid, $DB->insert_record('ose_arbitration', $data));
+        }
+    }
+
+    /**
+     * Ligne en vérification. La ligne qui la remplace et la décision en vigueur sont rétablies
+     * après la restauration.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_verif_line($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->lineid = $data->lineid ? (int) $this->get_mappingid('ose_line', $data->lineid, 0) : 0;
+        $data->initialid = $data->initialid ? (int) $this->get_mappingid('ose_line_initial', $data->initialid, 0) : 0;
+        $data->arbitrationid = $data->arbitrationid ? (int) $this->get_mappingid('ose_arbitration', $data->arbitrationid, 0) : 0;
+        $data->usermodified = $this->mapped_user($data->usermodified);
+        if ($data->agentid) {
+            $this->set_mapping('ose_verif_line', $oldid, $DB->insert_record('ose_verif_line', $data));
+        }
+    }
+
+    /**
+     * Décision du validateur.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_verif_decision($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->verifid = $data->verifid ? (int) $this->get_mappingid('ose_verif_line', $data->verifid, 0) : 0;
+        $data->arbitrationid = $data->arbitrationid ? (int) $this->get_mappingid('ose_arbitration', $data->arbitrationid, 0) : 0;
+        $data->userid = $this->mapped_user($data->userid);
+        $data->revokedby = $this->mapped_user($data->revokedby);
+        if ($data->agentid) {
+            $this->set_mapping('ose_verif_decision', $oldid, $DB->insert_record('ose_verif_decision', $data));
+        }
+    }
+
+    /**
+     * Demande de confirmation.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_confirm_request($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->verifid = (int) $this->get_mappingid('ose_verif_line', $data->verifid, 0);
+        $data->decisionid = (int) $this->get_mappingid('ose_verif_decision', $data->decisionid, 0);
+        $data->userid = $this->mapped_user($data->userid);
+        $data->askedby = $this->mapped_user($data->askedby);
+        if ($data->agentid && $data->verifid) {
+            $this->set_mapping('ose_confirm_request', $oldid, $DB->insert_record('ose_confirm_request', $data));
+        }
+    }
+
+    /**
      * Envoi déjà inscrit : restauré, il n'est pas refait.
      *
      * @param array $data Données sauvegardées.
@@ -677,6 +783,8 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
             $data->refkey = (int) $this->get_mappingid('ose_source_batch', $data->refkey, 0);
         } else if (in_array($data->type, ['published', 'publishedcopy', 'declremindercopy'], true)) {
             $data->refkey = (int) $this->get_mappingid('ose_agent', $data->refkey, 0);
+        } else if (in_array($data->type, ['confirmrequest', 'confirmreminder'], true)) {
+            $data->refkey = (int) $this->get_mappingid('ose_confirm_request', $data->refkey, 0);
         } else if ($data->type === 'complement') {
             $data->refkey = (int) $this->get_mappingid('ose_prefill_run', $data->refkey, 0);
         }
@@ -702,6 +810,27 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         foreach ($DB->get_records_sql($sql, ['oseid' => $this->task->get_activityid()]) as $batch) {
             $newid = $this->get_mappingid('ose_source_batch', $batch->replacedby, null);
             $DB->set_field('ose_source_batch', 'replacedby', $newid ?: null, ['id' => $batch->id]);
+        }
+
+        // Vérification : lignes remplaçantes, décisions en vigueur et lignes des arbitrages.
+        $sql = "SELECT v.id, v.replacedby, v.decisionid
+                  FROM {ose_verif_line} v
+                  JOIN {ose_campaign} c ON c.id = v.campaignid
+                 WHERE c.oseid = :oseid AND (v.replacedby <> 0 OR v.decisionid <> 0)";
+        foreach ($DB->get_records_sql($sql, ['oseid' => $this->task->get_activityid()]) as $row) {
+            $DB->update_record('ose_verif_line', (object) ['id' => $row->id,
+                'replacedby' => $row->replacedby ? (int) $this->get_mappingid('ose_verif_line', $row->replacedby, 0) : 0,
+                'decisionid' => $row->decisionid ? (int) $this->get_mappingid('ose_verif_decision', $row->decisionid, 0) : 0]);
+        }
+        $sql = "SELECT r.id, r.lines
+                  FROM {ose_arbitration} r
+                  JOIN {ose_campaign} c ON c.id = r.campaignid
+                 WHERE c.oseid = :oseid";
+        foreach ($DB->get_records_sql($sql, ['oseid' => $this->task->get_activityid()]) as $row) {
+            $lines = array_values(array_filter(array_map(function ($id) {
+                return (int) $this->get_mappingid('ose_verif_line', $id, 0);
+            }, (array) json_decode((string) $row->lines, true))));
+            $DB->set_field('ose_arbitration', 'lines', json_encode($lines), ['id' => $row->id]);
         }
 
         // Les résultats calculés ne sont pas sauvegardés : un recalcul les reconstitue.

@@ -36,7 +36,7 @@ class config_manager {
     const SECTIONS = ['lists', 'variables', 'tables', 'rubrics', 'synthesis', 'circuits', 'rules', 'cneca', 'hints'];
 
     /** Sections faites d'une suite ordonnée de formules nommées. */
-    const FORMULA_SECTIONS = ['synthesis', 'circuits', 'rules', 'cneca', 'hints'];
+    const FORMULA_SECTIONS = ['synthesis', 'circuits', 'cneca', 'hints'];
 
     /** Séparateur des colonnes dans les zones de texte à plusieurs colonnes. */
     const COLUMN_SEPARATOR = '|';
@@ -129,6 +129,31 @@ class config_manager {
                     'direct' => !empty($item['direct']),
                     'formula' => $text($item['formula'] ?? ''),
                     'caps' => $caps,
+                ];
+            case 'circuits':
+                return $base + [
+                    'formula' => $text($item['formula'] ?? ''),
+                    'description' => $text($item['description'] ?? ''),
+                    'column' => $text($item['column'] ?? ''),
+                    'role' => $text($item['role'] ?? \mod_ose\local\verification\vocabulary::ROLE_SERVICE),
+                ];
+            case 'rules':
+                $words = static function ($value) use ($text): array {
+                    $list = is_array($value) ? $value : explode(',', (string) $value);
+                    return array_values(array_filter(array_map($text, $list), 'strlen'));
+                };
+                return $base + [
+                    'rubric' => $text($item['rubric'] ?? ''),
+                    'category' => $text($item['category'] ?? ''),
+                    'enabled' => !isset($item['enabled']) || !empty($item['enabled']),
+                    'scope' => $text($item['scope'] ?? \mod_ose\local\verification\vocabulary::SCOPE_NEVER),
+                    'groupby' => $words($item['groupby'] ?? []),
+                    'compare' => $text($item['compare'] ?? \mod_ose\local\verification\vocabulary::COMPARE_LINE_EQTD),
+                    'initialcategories' => $words($item['initialcategories'] ?? []),
+                    'tolerance' => self::scalar($item['tolerance'] ?? 0),
+                    'circuit' => $text($item['circuit'] ?? ''),
+                    'fallback' => $text($item['fallback'] ?? \mod_ose\local\verification\vocabulary::FALLBACK_NONE),
+                    'description' => $text($item['description'] ?? ''),
                 ];
         }
         return $base + ['formula' => $text($item['formula'] ?? ''), 'description' => $text($item['description'] ?? '')];

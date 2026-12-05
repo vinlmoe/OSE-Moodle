@@ -186,6 +186,8 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
         'sources.php' => ['batch.php', 'batch_decide.php', 'source_definitions.php', 'sourcedef_edit.php', 'names.php',
             'name_resolve.php', 'reassign.php', 'reassign_proposal.php'],
         'prefill.php' => ['prefill_cases.php', 'prefill_proposals.php', 'prefill_publish.php', 'prefill_agent.php'],
+        'verification.php' => ['verify_queue.php', 'verify_agent.php', 'verify_decide.php', 'verify_bulk.php',
+            'verify_agent_state.php', 'verify_requests.php', 'verify_history.php', 'arbitrations.php', 'arbitration_edit.php'],
     ];
     $current = $PAGE->has_set_url() ? basename((string) $PAGE->url->get_path()) : '';
     if (!$destinations['navsources'][1]) {
@@ -225,7 +227,32 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
 function ose_page_header(stdClass $cm, context $context, string $heading): string {
     global $OUTPUT;
 
-    return $OUTPUT->header() . $OUTPUT->heading($heading) . ose_render_navlinks($cm, $context);
+    return $OUTPUT->header() . $OUTPUT->heading($heading) . ose_render_navlinks($cm, $context) . ose_render_requests_notice($cm);
+}
+
+/**
+ * Avis des demandes de confirmation qui attendent la réponse de l'utilisateur : il les trouve
+ * dès sa page d'arrivée, et sur toutes les pages de l'activité.
+ *
+ * @param stdClass $cm Module de cours.
+ * @return string HTML
+ */
+function ose_render_requests_notice(stdClass $cm): string {
+    global $USER, $OUTPUT, $PAGE;
+
+    $campaign = campaign_manager::get_current($cm->instance);
+    if (!$campaign || ($PAGE->has_set_url() && basename((string) $PAGE->url->get_path()) === 'confirm_answer.php')) {
+        return '';
+    }
+    $count = count(\mod_ose\local\verification\request_manager::for_user((int) $campaign->id, (int) $USER->id));
+    if (!$count) {
+        return '';
+    }
+    $link = html_writer::link(
+        new moodle_url('/mod/ose/confirm_answer.php', ['id' => $cm->id, 'campaignid' => $campaign->id]),
+        get_string('verifmyrequestsopen', 'mod_ose')
+    );
+    return $OUTPUT->notification(get_string('verifmyrequestscount', 'mod_ose', $count) . ' ' . $link, 'warning', false);
 }
 
 /**

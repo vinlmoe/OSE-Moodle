@@ -292,6 +292,18 @@
                 "CHELS"
             ],
             "realised": []
+        },
+        {
+            "id": "rubriques_destination",
+            "label": "Rubriques vers lesquelles une ligne peut être déplacée",
+            "values": [
+                "encadrement",
+                "visites",
+                "reunions",
+                "coordination",
+                "innovation"
+            ],
+            "realised": []
         }
     ],
     "variables": [
@@ -616,6 +628,62 @@
             "value": "obligation_service",
             "unit": "",
             "description": "Prévisionnel"
+        },
+        {
+            "id": "seuil_alerte_verification",
+            "label": "Seuil d'alerte de la vérification (déclaré au-delà de l'initial)",
+            "value": 10,
+            "unit": "%",
+            "description": "Vérification : les agents dont le déclaré dépasse l'initial de plus que ce pourcentage passent en tête de file"
+        },
+        {
+            "id": "rubriques_hors_etablissement",
+            "label": "Rubriques où un autre contexte que celui de l'établissement est « hors établissement »",
+            "value": "enseignement",
+            "unit": "",
+            "description": "Vérification, classement des lignes de cours"
+        },
+        {
+            "id": "circuit_defaut",
+            "label": "Circuit proposé par défaut au validateur",
+            "value": "ssp",
+            "unit": "",
+            "description": "Vérification"
+        },
+        {
+            "id": "circuit_refus",
+            "label": "Circuit d'une ligne refusée",
+            "value": "non_valid",
+            "unit": "",
+            "description": "Vérification : « NonValid »"
+        },
+        {
+            "id": "circuit_tc_ete",
+            "label": "Circuit du TC d'été",
+            "value": "tc_ete",
+            "unit": "",
+            "description": "Vérification, arbitrage P3"
+        },
+        {
+            "id": "circuit_surcharge",
+            "label": "Circuit de la surcharge RH",
+            "value": "surcharge_rh",
+            "unit": "",
+            "description": "Vérification, arbitrage P2"
+        },
+        {
+            "id": "rubrique_ajustement",
+            "label": "Rubrique des lignes d'ajustement",
+            "value": "missions",
+            "unit": "",
+            "description": "Vérification : rubrique à saisie directe de l'eqTD qui reçoit les lignes d'ajustement arbitrées"
+        },
+        {
+            "id": "champs_type_activite",
+            "label": "Champs qui donnent le type d'une ligne d'activité",
+            "value": "type_encadrement,type_innovation,statut_reunion",
+            "unit": "",
+            "description": "Vérification : type saisi quand une ligne est déplacée vers une rubrique d'activité"
         }
     ],
     "tables": [
@@ -946,6 +1014,45 @@
                         "Licence Pro"
                     ],
                     "value": "FC"
+                }
+            ]
+        },
+        {
+            "id": "cle_appariement",
+            "label": "Clé de secours de l'appariement initial ↔ déclaré, par rubrique",
+            "keys": [
+                "rubrique"
+            ],
+            "rows": [
+                {
+                    "keys": [
+                        "enseignement"
+                    ],
+                    "value": "module,intitule,date"
+                },
+                {
+                    "keys": [
+                        "fc_chels"
+                    ],
+                    "value": "formation,intitule,date"
+                },
+                {
+                    "keys": [
+                        "encadrement"
+                    ],
+                    "value": "etudiant,titre"
+                },
+                {
+                    "keys": [
+                        "reunions"
+                    ],
+                    "value": "instance,date"
+                },
+                {
+                    "keys": [
+                        "*"
+                    ],
+                    "value": "intitule,date"
                 }
             ]
         }
@@ -1809,8 +1916,301 @@
             "description": "B8"
         }
     ],
-    "circuits": [],
-    "rules": [],
+    "circuits": [
+        {
+            "id": "ssp",
+            "label": "SSP",
+            "formula": "",
+            "description": "",
+            "column": "Service sous plafond",
+            "role": "service"
+        },
+        {
+            "id": "tc_ete",
+            "label": "TCété",
+            "formula": "",
+            "description": "",
+            "column": "TC d'été",
+            "role": "paid"
+        },
+        {
+            "id": "surcharge_rh",
+            "label": "SurchargeRH",
+            "formula": "",
+            "description": "",
+            "column": "Surcharge RH",
+            "role": "paid"
+        },
+        {
+            "id": "conge_special",
+            "label": "Cong Spé",
+            "formula": "",
+            "description": "",
+            "column": "Congés spéciaux",
+            "role": "service"
+        },
+        {
+            "id": "fc",
+            "label": "FC",
+            "formula": "contexte = \"FC\"",
+            "description": "[À CONFIRMER] reconnaissance par le contexte de la ligne",
+            "column": "Formation continue",
+            "role": "paid"
+        },
+        {
+            "id": "chels",
+            "label": "CHELS",
+            "formula": "contexte = \"CHELS\"",
+            "description": "[À CONFIRMER] reconnaissance par le contexte de la ligne",
+            "column": "CHELS",
+            "role": "paid"
+        },
+        {
+            "id": "rapc",
+            "label": "RAPC",
+            "formula": "",
+            "description": "[À CONFIRMER] règle de reconnaissance à fixer : attribué par le validateur",
+            "column": "RAPC",
+            "role": "paid"
+        },
+        {
+            "id": "ensv",
+            "label": "ENSV",
+            "formula": "contexte = \"FC ENSV\"",
+            "description": "[À CONFIRMER] reconnaissance par le contexte de la ligne",
+            "column": "FC ENSV",
+            "role": "paid"
+        },
+        {
+            "id": "maeva",
+            "label": "MAEVA",
+            "formula": "",
+            "description": "[À CONFIRMER] attribué par le validateur",
+            "column": "MAEVA",
+            "role": "paid"
+        },
+        {
+            "id": "bea",
+            "label": "BEA",
+            "formula": "",
+            "description": "[À CONFIRMER] attribué par le validateur",
+            "column": "BEA",
+            "role": "paid"
+        },
+        {
+            "id": "master_cancer",
+            "label": "MASTER CANCER",
+            "formula": "",
+            "description": "[À CONFIRMER] attribué par le validateur",
+            "column": "Master Cancer",
+            "role": "paid"
+        },
+        {
+            "id": "ioh",
+            "label": "IOH",
+            "formula": "",
+            "description": "[À CONFIRMER] attribué par le validateur",
+            "column": "IOH",
+            "role": "paid"
+        },
+        {
+            "id": "licence_but",
+            "label": "Licence/BUT animal de labo",
+            "formula": "",
+            "description": "[À CONFIRMER] attribué par le validateur",
+            "column": "Licence/BUT animal de labo",
+            "role": "paid"
+        },
+        {
+            "id": "non_verif",
+            "label": "NonVerif",
+            "formula": "",
+            "description": "",
+            "column": "Hors établissement (information)",
+            "role": "info"
+        },
+        {
+            "id": "non_valid",
+            "label": "NonValid",
+            "formula": "",
+            "description": "",
+            "column": "Non validé",
+            "role": "info"
+        }
+    ],
+    "rules": [
+        {
+            "id": "enseignement_ssp",
+            "label": "Heures d'enseignement sous plafond",
+            "rubric": "enseignement",
+            "category": "ssp",
+            "enabled": true,
+            "scope": "agent",
+            "groupby": [],
+            "compare": "eqtd_ligne",
+            "initialcategories": [
+                "ssp",
+                "outside",
+                "surcharge"
+            ],
+            "tolerance": 0,
+            "circuit": "ssp",
+            "fallback": "identical",
+            "description": "Total SSP déclaré ≤ total initial hors TC été : toutes les lignes SSP ; sinon les seules lignes identiques"
+        },
+        {
+            "id": "enseignement_hors",
+            "label": "Heures hors établissement",
+            "rubric": "enseignement",
+            "category": "outside",
+            "enabled": true,
+            "scope": "fixed",
+            "groupby": [],
+            "compare": "eqtd_ligne",
+            "initialcategories": [],
+            "tolerance": 0,
+            "circuit": "non_verif",
+            "fallback": "none",
+            "description": "Conservées pour information, hors paiement"
+        },
+        {
+            "id": "enseignement_tc_ete",
+            "label": "TC d'été",
+            "rubric": "enseignement",
+            "category": "summer",
+            "enabled": true,
+            "scope": "never",
+            "groupby": [],
+            "compare": "eqtd_ligne",
+            "initialcategories": [],
+            "tolerance": 0,
+            "circuit": "",
+            "fallback": "none",
+            "description": "P3 : décision du validateur"
+        },
+        {
+            "id": "enseignement_surcharge",
+            "label": "Surcharge RH",
+            "rubric": "enseignement",
+            "category": "surcharge",
+            "enabled": true,
+            "scope": "never",
+            "groupby": [],
+            "compare": "eqtd_ligne",
+            "initialcategories": [],
+            "tolerance": 0,
+            "circuit": "",
+            "fallback": "none",
+            "description": "P2 : décision du validateur"
+        },
+        {
+            "id": "fc_chels",
+            "label": "FC / CHELS",
+            "rubric": "fc_chels",
+            "category": "",
+            "enabled": true,
+            "scope": "group",
+            "groupby": [
+                "formation"
+            ],
+            "compare": "eqtd_ligne",
+            "initialcategories": [],
+            "tolerance": 0,
+            "circuit": "@ligne",
+            "fallback": "none",
+            "description": "[À CONFIRMER] groupe agent + formation (la rubrique n'a pas de champ cursus) ; circuit de financement reconnu par les circuits"
+        },
+        {
+            "id": "reunions",
+            "label": "Réunions",
+            "rubric": "reunions",
+            "category": "",
+            "enabled": true,
+            "scope": "line",
+            "groupby": [],
+            "compare": "base",
+            "initialcategories": [],
+            "tolerance": 0,
+            "circuit": "ssp",
+            "fallback": "none",
+            "description": "Présente dans l'initiale avec une durée non supérieure"
+        },
+        {
+            "id": "encadrement",
+            "label": "Encadrement",
+            "rubric": "encadrement",
+            "category": "",
+            "enabled": true,
+            "scope": "line",
+            "groupby": [],
+            "compare": "base",
+            "initialcategories": [],
+            "tolerance": 0,
+            "circuit": "ssp",
+            "fallback": "none",
+            "description": "Présente dans l'initiale avec un nombre non supérieur"
+        },
+        {
+            "id": "coordination",
+            "label": "Coordination",
+            "rubric": "coordination",
+            "category": "",
+            "enabled": true,
+            "scope": "line",
+            "groupby": [],
+            "compare": "base",
+            "initialcategories": [],
+            "tolerance": 0,
+            "circuit": "ssp",
+            "fallback": "none",
+            "description": "Présente dans l'initiale avec des heures étudiantes non supérieures"
+        },
+        {
+            "id": "visites",
+            "label": "Visites",
+            "rubric": "visites",
+            "category": "",
+            "enabled": true,
+            "scope": "line",
+            "groupby": [],
+            "compare": "base",
+            "initialcategories": [],
+            "tolerance": 0,
+            "circuit": "ssp",
+            "fallback": "none",
+            "description": "Présente dans l'initiale avec un nombre de demi-journées non supérieur"
+        },
+        {
+            "id": "missions",
+            "label": "Missions",
+            "rubric": "missions",
+            "category": "",
+            "enabled": true,
+            "scope": "line",
+            "groupby": [],
+            "compare": "base",
+            "initialcategories": [],
+            "tolerance": 0,
+            "circuit": "ssp",
+            "fallback": "none",
+            "description": "Présente dans l'initiale avec un eqTD non supérieur"
+        },
+        {
+            "id": "innovation",
+            "label": "Innovation pédagogique",
+            "rubric": "innovation",
+            "category": "",
+            "enabled": true,
+            "scope": "agent",
+            "groupby": [],
+            "compare": "eqtd",
+            "initialcategories": [],
+            "tolerance": 0,
+            "circuit": "ssp",
+            "fallback": "identical",
+            "description": "Comparaison sur le total plafonné de l'agent"
+        }
+    ],
     "cneca": [],
     "hints": []
 }

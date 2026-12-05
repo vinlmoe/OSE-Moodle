@@ -166,6 +166,31 @@ if ($tab === declaration_view::TAB_SUMMARY) {
     $detail = new moodle_url('/mod/ose/declaration_calc.php', ['id' => $cm->id, 'campaignid' => $campaign->id]
         + ($access->own ? [] : ['agentid' => $agent->id]));
     echo $OUTPUT->render_from_template('mod_ose/declaration_summary', declaration_view::summary($access, $sensitive, $detail));
+    // Arbitrages du validateur, dans l'OSE individuel de l'agent.
+    $arbitrations = array_filter(
+        \mod_ose\local\verification\arbitration_manager::register((int) $campaign->id, (int) $agent->id),
+        static function ($arbitration) {
+            return !$arbitration->revoked;
+        }
+    );
+    if ($arbitrations) {
+        $vtools = \mod_ose\local\verification\verification_manager::tools((int) $campaign->id);
+        $table = new html_table();
+        $table->attributes['class'] = 'generaltable ose-agent-arbitrations';
+        $table->caption = get_string('arbitrationsofagent', 'mod_ose');
+        $table->head = [get_string('verifref', 'mod_ose'), get_string('arbitrationtype', 'mod_ose'),
+            get_string('arbitrationmodule', 'mod_ose'), get_string('arbitrationtitle', 'mod_ose'),
+            get_string('verifeqtd', 'mod_ose'), get_string('verifcircuit', 'mod_ose'), get_string('verifreason', 'mod_ose'),
+            get_string('date')];
+        foreach ($arbitrations as $arbitration) {
+            $table->data[] = [s($arbitration->ref), get_string('arbitrationtype_' . $arbitration->type, 'mod_ose'),
+                s($arbitration->module), s($arbitration->title),
+                \mod_ose\local\verification\verification_view::number($arbitration->eqtd),
+                \mod_ose\local\verification\verification_view::circuit_label($vtools, (string) $arbitration->circuit),
+                s($arbitration->reason), userdate($arbitration->timecreated)];
+        }
+        echo html_writer::table($table);
+    }
     echo $OUTPUT->footer();
     die();
 }

@@ -59,6 +59,13 @@ class mailer {
     const TYPE_DECLREMINDER = 'declreminder';
     /** Rappel de la veille : copie aux responsables du département de l'agent. */
     const TYPE_DECLREMINDERCOPY = 'declremindercopy';
+    /** Demande de confirmation d'une ligne, pendant la vérification. */
+    const TYPE_CONFIRMREQUEST = 'confirmrequest';
+    /** Relance d'une demande de confirmation. */
+    const TYPE_CONFIRMREMINDER = 'confirmreminder';
+
+    /** Courriels des demandes de confirmation : refkey désigne la demande, sourcedefid le numéro de relance. */
+    const CONFIRM_TYPES = [self::TYPE_CONFIRMREQUEST, self::TYPE_CONFIRMREMINDER];
 
     /** Courriels de la déclaration, envoyés au nom de la déclaration et non du dépôt des sources. */
     const DECLARATION_TYPES = [self::TYPE_PUBLISHED, self::TYPE_PUBLISHEDCOPY, self::TYPE_COMPLEMENT, self::TYPE_SUBMITTED,
@@ -70,11 +77,11 @@ class mailer {
     /** Textes personnalisables. */
     const TEMPLATES = [self::TYPE_OPENING, self::TYPE_REMINDER, self::TYPE_REJECTED, self::TYPE_ACCEPTED,
         self::TYPE_PUBLISHED, self::TYPE_PUBLISHEDCOPY, self::TYPE_COMPLEMENT, self::TYPE_SUBMITTED, self::TYPE_DECLREMINDER,
-        self::TYPE_DECLREMINDERCOPY];
+        self::TYPE_DECLREMINDERCOPY, self::TYPE_CONFIRMREQUEST, self::TYPE_CONFIRMREMINDER];
 
     /** Variables remplacées dans les textes. */
     const PLACEHOLDERS = ['firstname', 'lastname', 'campaign', 'source', 'sources', 'duedate', 'reason', 'url', 'agent',
-        'count'];
+        'count', 'question'];
 
     /** En attente d'expédition. */
     const STATUS_PENDING = 'pending';
@@ -383,6 +390,9 @@ class mailer {
         $message = new \core\message\message();
         $message->component = 'mod_ose';
         $message->name = in_array($notification->type, self::DECLARATION_TYPES, true) ? 'declarationnotice' : 'depositnotice';
+        if (in_array($notification->type, self::CONFIRM_TYPES, true)) {
+            $message->name = 'confirmrequest';
+        }
         $message->userfrom = \core_user::get_noreply_user();
         $message->userto = $user;
         $message->subject = $subject;
@@ -415,9 +425,24 @@ class mailer {
         $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
         $url = new \moodle_url('/mod/ose/deposits.php', $params);
         $values = ['firstname' => $user->firstname, 'lastname' => $user->lastname, 'campaign' => $campaign->label,
-            'source' => '', 'sources' => '', 'duedate' => '', 'reason' => '', 'agent' => '', 'count' => ''];
+            'source' => '', 'sources' => '', 'duedate' => '', 'reason' => '', 'agent' => '', 'count' => '', 'question' => ''];
         if (in_array($notification->type, self::DECLARATION_TYPES, true)) {
             return self::render_declaration($notification, $campaign, $user, $cm, $values);
+        }
+        if (in_array($notification->type, self::CONFIRM_TYPES, true)) {
+            $request = $DB->get_record('ose_confirm_request', ['id' => $notification->refkey]);
+            $agent = $request ? $DB->get_record('ose_agent', ['id' => $request->agentid]) : null;
+            $values['agent'] = $agent ? trim($agent->firstname . ' ' . $agent->lastname) : '';
+            $values['question'] = $request ? (string) $request->question : '';
+            $values['count'] = (string) $notification->sourcedefid;
+            $url = new \moodle_url('/mod/ose/confirm_answer.php', ['id' => $cm->id, 'requestid' => $notification->refkey]);
+            $values['url'] = $url->out(false);
+            $template = self::template((int) $notification->oseid, $notification->type, $user->lang);
+            $replace = [];
+            foreach ($values as $name => $value) {
+                $replace['{' . $name . '}'] = $value;
+            }
+            return [strtr($template->subject, $replace), strtr($template->body, $replace), $url];
         }
         $line = static function (\stdClass $sourcedef) use ($user): string {
             if (!$sourcedef->duedate) {

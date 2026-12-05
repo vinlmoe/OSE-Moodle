@@ -22,6 +22,7 @@ use mod_ose\local\calc\analysis_context;
 use mod_ose\local\calc\evaluator;
 use mod_ose\local\calc\formula_evaluator;
 use mod_ose\local\calc\line_attributes;
+use mod_ose\local\verification\vocabulary;
 
 /**
  * Contrôle d'un paramétrage avant son enregistrement : structure, identifiants, formules,
@@ -145,13 +146,70 @@ class config_validator {
                 $context = $this->context($base + $indicatortypes + $allfields, $tables, $lists, $lineattributes);
             }
             foreach ($content[$section] as $item) {
+                // Un circuit sans condition n'est attribué que par le validateur.
+                if ($section === 'circuits' && trim((string) $item['formula']) === '') {
+                    $graph[$item['id']] = [];
+                    continue;
+                }
                 $validation = $this->check_formula($item['formula'], $context, $item['id']);
                 $graph[$item['id']] = $validation ? array_values(array_intersect($validation->references, $indicators)) : [];
             }
         }
         $this->check_cycles($graph);
+        $this->check_verification($content, $rubricfields);
 
         return $this->errors;
+    }
+
+    /**
+     * Contrôle les circuits de validation et les règles de validation d'office : rôles,
+     * rubriques, champs et circuits connus.
+     *
+     * @param array $content Paramétrage.
+     * @param array $rubricfields Rubrique => identifiants de ses champs.
+     */
+    private function check_verification(array $content, array $rubricfields): void {
+        $circuits = array_column($content['circuits'], 'id');
+        foreach ($content['circuits'] as $circuit) {
+            if (!in_array($circuit['role'], vocabulary::ROLES, true)) {
+                $this->error('config:circuitrole', $circuit['id']);
+            }
+        }
+        foreach ($content['rules'] as $rule) {
+            $id = $rule['id'];
+            if (!isset($rubricfields[$rule['rubric']])) {
+                $this->error('config:rulerubric', $id);
+                continue;
+            }
+            if ($rule['category'] !== '' && !in_array($rule['category'], vocabulary::CATEGORIES, true)) {
+                $this->error('config:rulecategory', $id);
+            }
+            foreach ($rule['initialcategories'] as $category) {
+                if (!in_array($category, vocabulary::CATEGORIES, true)) {
+                    $this->error('config:rulecategory', $id);
+                }
+            }
+            if (!in_array($rule['scope'], vocabulary::SCOPES, true)) {
+                $this->error('config:rulescope', $id);
+            }
+            if (!in_array($rule['compare'], vocabulary::COMPARES, true)) {
+                $this->error('config:rulecompare', $id);
+            }
+            if (!in_array($rule['fallback'], vocabulary::FALLBACKS, true)) {
+                $this->error('config:rulefallback', $id);
+            }
+            if (!is_numeric($rule['tolerance'])) {
+                $this->error('config:ruletolerance', $id);
+            }
+            if (array_diff($rule['groupby'], $rubricfields[$rule['rubric']])) {
+                $this->error('config:rulegroupby', $id);
+            }
+            $needscircuit = $rule['scope'] !== vocabulary::SCOPE_NEVER;
+            $known = $rule['circuit'] === vocabulary::CIRCUIT_OF_LINE || in_array($rule['circuit'], $circuits, true);
+            if (($needscircuit || $rule['circuit'] !== '') && !$known) {
+                $this->error('config:rulecircuit', $id);
+            }
+        }
     }
 
     /**

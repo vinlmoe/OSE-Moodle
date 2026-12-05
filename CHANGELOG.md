@@ -6,6 +6,58 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+## mod_ose 0.8.0 — 2026-12-08
+
+Version 2026120800, alpha. La mise à niveau depuis 0.7.0 crée les tables `ose_verif_agent`,
+`ose_verif_line`, `ose_verif_decision`, `ose_confirm_request` et `ose_arbitration`, puis met en
+file la validation d'office des campagnes déjà en vérification. Le jeu livré 2025-2026 gagne les
+variables et tables de la vérification (seuil d'alerte, circuits par défaut, de refus, de TC été
+et de surcharge, rubriques de destination et d'ajustement, clé d'appariement) ; une campagne
+déjà paramétrée les reçoit en rechargeant le jeu livré ou en les ajoutant dans son paramétrage.
+
+### Ajouté
+
+- Vérification des déclarations (état « Vérification », jusqu'à la clôture) : rapprochement
+  ligne à ligne de la déclaration et de l'initiale, clé de secours paramétrable
+  (`cle_appariement`) et drapeau « appariement incertain » ; natures d'écart identique, heures
+  modifiées, type modifié, type et heures modifiés, ajoutée, non réalisée, supprimée.
+- Classement des lignes de cours : non réalisée, surcharge RH, hors établissement, TC été, sous
+  plafond.
+- Validation d'office paramétrée (page « Règles de validation ») : activation, périmètre,
+  valeur comparée, tolérance, circuit ; ligne ajoutée ou en hausse « A vérifier », eqTD non
+  calculable « Incomplète », circuit inconnu jamais validé. Tâche ad hoc idempotente
+  `auto_validate`. Seuil d'alerte paramétrable (10 % par défaut).
+- Circuits de validation par campagne (page « Circuits de validation ») : libellé, colonne du
+  bilan, rôle (service, dérogatoire payé, pour information) ; jeu livré de quinze circuits.
+- Pages du validateur : page d'arrivée par priorité, file de travail filtrable, page d'un agent
+  avec initiale et déclarée côte à côte et graphique initial / déclaré / validé doublé de son
+  tableau, formulaire de décision, confirmation des décisions en lot et de groupe, historique.
+- Décisions sur une ligne, une sélection ou un groupe : valider dans un circuit, « Initiale »,
+  « Déplacée » (vers un circuit ou une rubrique d'activité, eqTD recalculé), correction de la
+  valeur de base, « En attente de confirmation », refus. Motif obligatoire sauf validation
+  simple ; priorité ligne > groupe > office ; décisions versionnées et annulables ; décision
+  concurrente refusée avec l'auteur et la date de l'autre.
+- Demandes de confirmation à l'agent, au responsable de formation ou au responsable de
+  département ; réponse dans Moodle, qui ne vaut jamais décision ; courriels d'envoi et de
+  relance personnalisables, une relance par 24 heures ; export par destinataire.
+- Arbitrages manuels P1 à P5 : ligne `MANUEL-…`, eqTD de congé, heures de surcharge RH,
+  conversion TC ↔ TC été, plafonnement par remplacement, reclassement, ajustement, forçage ;
+  registre exportable, affichage dans la déclaration de l'agent ; modèles proposés l'année
+  suivante, jamais rejoués.
+- Clôture d'un agent : validation, forcée au besoin avec exclusion des lignes en attente,
+  réouverture motivée. Le jeu de résultats « validé » est alimenté par la vérification.
+- Événements `verif_line_decided`, `verif_decision_revoked`, `arbitration_recorded`,
+  `confirm_requested`, `confirm_answered`, `verif_agent_validated`, `verif_agent_reopened`.
+- Sauvegarde et restauration, confidentialité et suppression de l'instance pour les cinq
+  nouvelles tables.
+- Tests : `tests/verification_test.php`, `tests/behat/verification.feature` ; sauvegarde et
+  confidentialité de la vérification.
+
+### Modifié
+
+- Le validateur sans déclaration arrive sur la page de la vérification pendant la vérification.
+- Le test des valeurs métier tolère les identifiants de rubrique employés comme clés de table.
+
 ## mod_ose 0.7.0 — 2026-12-07
 
 Version 2026120700, alpha. La mise à niveau depuis 0.6.0 crée les tables `ose_result`,

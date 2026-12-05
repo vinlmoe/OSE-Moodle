@@ -128,6 +128,28 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
             'timesubmitted', 'submittedby', 'attestation', 'timerecalled', 'treatment', 'timecreated', 'timemodified',
             'usermodified']);
 
+        // Vérification : agents, arbitrages, lignes, décisions et demandes, dans l'ordre où ils se désignent.
+        $verifagents = new backup_nested_element('verifagents');
+        $verifagent = new backup_nested_element('verifagent', ['id'], ['agentid', 'state', 'alert', 'initialeqtd', 'declaredeqtd',
+            'leaveeqtd', 'excluded', 'userid', 'timevalidated', 'reopenreason', 'reopenedby', 'timereopened', 'timemodified']);
+        $arbitrations = new backup_nested_element('arbitrations');
+        $arbitration = new backup_nested_element('arbitration', ['id'], ['agentid', 'type', 'ref', 'lines', 'rubric', 'data',
+            'eqtd', 'circuit', 'reason', 'model', 'previous', 'userid', 'timecreated', 'revoked', 'revokedby', 'timerevoked',
+            'revokereason']);
+        $veriflines = new backup_nested_element('veriflines');
+        $verifline = new backup_nested_element('verifline', ['id'], ['agentid', 'lineid', 'initialid', 'arbitrationid', 'ref',
+            'rubric', 'nature', 'category', 'uncertain', 'declaredeqtd', 'initialeqtd', 'autostatus', 'autocircuit', 'autorule',
+            'status', 'circuit', 'source', 'decisionid', 'data', 'eqtd', 'replacedby', 'excluded', 'version', 'timemodified',
+            'usermodified']);
+        $verifdecisions = new backup_nested_element('verifdecisions');
+        $verifdecision = new backup_nested_element('verifdecision', ['id'], ['agentid', 'verifid', 'rubric', 'scope', 'action',
+            'circuit', 'data', 'reason', 'previous', 'version', 'arbitrationid', 'userid', 'timecreated', 'revoked', 'revokedby',
+            'timerevoked', 'revokereason']);
+        $confirmrequests = new backup_nested_element('confirmrequests');
+        $confirmrequest = new backup_nested_element('confirmrequest', ['id'], ['agentid', 'verifid', 'decisionid', 'recipient',
+            'userid', 'question', 'answer', 'comment', 'state', 'askedby', 'timecreated', 'timeanswered', 'timereminded',
+            'reminders']);
+
         $notifications = new backup_nested_element('notifications');
         $notification = new backup_nested_element('notification', ['id'], [
             'userid', 'type', 'sourcedefid', 'refkey', 'status', 'attempts', 'timecreated', 'timesent',
@@ -184,7 +206,9 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         foreach (
             [[$prefillruns, $prefillrun], [$linekeys, $linekey], [$prefillproposals, $prefillproposal],
                 [$prefilllines, $prefillline], [$publications, $publication], [$initials, $initial],
-                [$worklines, $workline], [$linehistories, $linehistory], [$declarations, $declaration]] as [$wrapper, $element]
+                [$worklines, $workline], [$linehistories, $linehistory], [$declarations, $declaration],
+                [$verifagents, $verifagent], [$arbitrations, $arbitration], [$veriflines, $verifline],
+                [$verifdecisions, $verifdecision], [$confirmrequests, $confirmrequest]] as [$wrapper, $element]
         ) {
             $campaign->add_child($wrapper);
             $wrapper->add_child($element);
@@ -236,6 +260,11 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
             $workline->set_source_table('ose_line', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $linehistory->set_source_table('ose_line_history', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $declaration->set_source_table('ose_declaration', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $verifagent->set_source_table('ose_verif_agent', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $arbitration->set_source_table('ose_arbitration', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $verifline->set_source_table('ose_verif_line', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $verifdecision->set_source_table('ose_verif_decision', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $confirmrequest->set_source_table('ose_confirm_request', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
         }
 
         $campaign->annotate_ids('user', 'stateuser');
@@ -267,6 +296,15 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $linehistory->annotate_ids('user', 'userid');
         $declaration->annotate_ids('user', 'submittedby');
         $declaration->annotate_ids('user', 'usermodified');
+        $verifagent->annotate_ids('user', 'userid');
+        $verifagent->annotate_ids('user', 'reopenedby');
+        $arbitration->annotate_ids('user', 'userid');
+        $arbitration->annotate_ids('user', 'revokedby');
+        $verifline->annotate_ids('user', 'usermodified');
+        $verifdecision->annotate_ids('user', 'userid');
+        $verifdecision->annotate_ids('user', 'revokedby');
+        $confirmrequest->annotate_ids('user', 'userid');
+        $confirmrequest->annotate_ids('user', 'askedby');
 
         $ose->annotate_files('mod_ose', 'intro', null);
         $batch->annotate_files('mod_ose', 'batchfile', 'id');

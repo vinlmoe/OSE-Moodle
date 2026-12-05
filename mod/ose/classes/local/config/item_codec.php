@@ -58,6 +58,15 @@ class item_codec {
                 return $data + ['enabled' => (int) $item['enabled'], 'fields' => implode("\n", $fields), 'base' => $item['base'],
                     'unit' => $item['unit'], 'direct' => (int) $item['direct'], 'formula' => $item['formula'],
                     'caps' => implode("\n", $caps)];
+            case 'circuits':
+                return $data + ['formula' => $item['formula'], 'description' => $item['description'],
+                    'column' => $item['column'], 'role' => $item['role']];
+            case 'rules':
+                return $data + ['rubric' => $item['rubric'], 'category' => $item['category'], 'enabled' => (int) $item['enabled'],
+                    'scope' => $item['scope'], 'groupby' => implode(', ', $item['groupby']), 'compare' => $item['compare'],
+                    'initialcategories' => implode(', ', $item['initialcategories']),
+                    'tolerance' => config_manager::format_scalar($item['tolerance']), 'circuit' => $item['circuit'],
+                    'fallback' => $item['fallback'], 'description' => $item['description']];
         }
         return $data + ['formula' => $item['formula'], 'description' => $item['description']];
     }
@@ -101,6 +110,19 @@ class item_codec {
                 $item += ['enabled' => !empty($data['enabled']), 'fields' => $fields, 'base' => $data['base'] ?? '',
                     'unit' => $data['unit'] ?? '', 'direct' => !empty($data['direct']), 'formula' => $data['formula'] ?? '',
                     'caps' => $caps];
+                break;
+            case 'circuits':
+                $item += ['formula' => $data['formula'] ?? '', 'description' => $data['description'] ?? '',
+                    'column' => $data['column'] ?? '', 'role' => $data['role'] ?? ''];
+                break;
+            case 'rules':
+                foreach (
+                    ['rubric', 'category', 'scope', 'groupby', 'compare', 'initialcategories', 'tolerance', 'circuit',
+                        'fallback', 'description'] as $name
+                ) {
+                    $item[$name] = $data[$name] ?? '';
+                }
+                $item['enabled'] = !empty($data['enabled']);
                 break;
             default:
                 $item += ['formula' => $data['formula'] ?? '', 'description' => $data['description'] ?? ''];

@@ -36,7 +36,8 @@ class behat_mod_ose extends behat_base {
      * Administration, Dashboards, Log, Agents, Departments, Parameters, Parameter versions, Names,
      * My deposits, Sources, Expected sources, Emails, Connectors, Timetable rules, Timetable checks,
      * Publications, Reassign, Pre-filling, My declaration, Declarations, My department, Forecast summary,
-     * Full recalculation.
+     * Full recalculation, Verification, Verification queue, Confirmation requests, My confirmation requests,
+     * Manual arbitrations, Decision history.
      *
      * @param string $type Type de page.
      * @param string $identifier Nom ou idnumber de l'activité.
@@ -70,6 +71,12 @@ class behat_mod_ose extends behat_base {
             'my department' => 'department.php',
             'forecast summary' => 'forecast.php',
             'full recalculation' => 'recalc.php',
+            'verification' => 'verification.php',
+            'verification queue' => 'verify_queue.php',
+            'confirmation requests' => 'verify_requests.php',
+            'my confirmation requests' => 'confirm_answer.php',
+            'manual arbitrations' => 'arbitrations.php',
+            'decision history' => 'verify_history.php',
         ];
         $key = strtolower($type);
         if (!isset($pages[$key])) {

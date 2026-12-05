@@ -248,6 +248,10 @@ class declaration_manager {
             $transaction->allow_commit();
             self::trigger(declaration_submitted::class, $campaign, $agent, $declaration);
             mailer::send_pending((int) $campaign->id);
+            if ($campaign->state === \mod_ose\local\campaign_manager::STATE_VERIFICATION) {
+                // Déclaration rouverte puis soumise pendant la vérification : elle y revient.
+                \mod_ose\local\verification\verification_manager::queue((int) $campaign->id, (int) $agent->id);
+            }
             return $declaration;
         });
     }
@@ -376,6 +380,7 @@ class declaration_manager {
                 'treatment' => self::TREATMENT_INITIAL, 'timemodified' => time(), 'usermodified' => $userid]);
             journal::add($campaign->oseid, $campaign->id, 'declaration_treated_initial', 'agent', $agent->id, []);
         });
+        \mod_ose\local\verification\verification_manager::queue((int) $campaign->id, (int) $agent->id);
     }
 
     /**

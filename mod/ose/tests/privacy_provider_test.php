@@ -21,6 +21,9 @@ use core_privacy\local\request\approved_userlist;
 use core_privacy\local\request\userlist;
 use core_privacy\local\request\writer;
 use mod_ose\local\campaign_manager;
+use mod_ose\local\verification\arbitration_manager;
+use mod_ose\local\verification\decision_manager;
+use mod_ose\local\verification\vocabulary;
 use mod_ose\privacy\provider;
 
 /**
@@ -358,5 +361,74 @@ final class privacy_provider_test extends \advanced_testcase {
         $run = $DB->get_record('ose_recalc_run', ['id' => $runid]);
         $this->assertEquals(0, $run->userid);
         $this->assertEquals(0, $run->confirmedby);
+    }
+
+    /**
+     * La vérification de l'agent (lignes, décisions, arbitrages, demandes reçues) s'exporte puis
+     * s'efface ; le validateur est dissocié de ce qu'il a décidé chez un autre agent.
+     */
+    public function test_verification(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_ose');
+        $generator->create_config($this->campaign, $generator->config_fixture('preset:2025-2026'));
+        $sheet = $generator->create_agent($this->campaign, ['userid' => $this->agent->id]);
+        $other = $generator->create_agent($this->campaign, []);
+        $values = ['cursus' => 'IUT', 'module' => 'M1', 'intitule' => 'Cours', 'heures' => '4', 'type_heure' => 'TD',
+            'contexte' => 'Heures de l\'établissement ou d\'une formation co-accréditée', 'realise' => 'Oui'];
+        $line = $generator->create_declaration_line($this->campaign, $sheet, $values);
+        $kept = $generator->create_declaration_line($this->campaign, $other, $values);
+        $generator->submit_declaration($this->campaign, $sheet);
+        $generator->submit_declaration($this->campaign, $other);
+        $row = $DB->get_record('ose_verif_line', ['lineid' => $line->id], '*', MUST_EXIST);
+        $otherrow = $DB->get_record('ose_verif_line', ['lineid' => $kept->id], '*', MUST_EXIST);
+        decision_manager::decide(
+            $this->campaign,
+            [$row->id => $row->version],
+            vocabulary::ACTION_CONFIRM,
+            '',
+            [
+            'recipient' => vocabulary::RECIPIENT_AGENT, 'userid' => $this->agent->id, 'question' => 'Assuré ?'],
+            'Doute',
+            (int) $this->manager->id
+        );
+        decision_manager::decide(
+            $this->campaign,
+            [$otherrow->id => $otherrow->version],
+            vocabulary::ACTION_REFUSE,
+            '',
+            [],
+            'Doublon',
+            (int) $this->manager->id
+        );
+        arbitration_manager::record(
+            $this->campaign,
+            (int) $sheet->id,
+            vocabulary::ARBITRATION_LEAVE,
+            ['eqtd' => '20'],
+            'Congé',
+            (int) $this->manager->id
+        );
+
+        $this->assertContains((int) $this->context->id, array_map('intval', provider::get_contexts_for_userid(
+            $this->manager->id
+        )->get_contextids()));
+        provider::export_user_data(new approved_contextlist($this->agent, 'mod_ose', [$this->context->id]));
+        $data = writer::with_context($this->context)->get_data([get_string('privacy:path:verification', 'mod_ose')]);
+        $this->assertSame(vocabulary::STATUS_WAITING, $data->lines[0]['status']);
+        $this->assertSame(vocabulary::ACTION_CONFIRM, $data->decisions[0]['action']);
+        $this->assertSame(vocabulary::ARBITRATION_LEAVE, $data->arbitrations[0]['type']);
+        $this->assertSame('Assuré ?', $data->requests[0]['question']);
+        writer::reset();
+
+        provider::delete_data_for_user(new approved_contextlist($this->agent, 'mod_ose', [$this->context->id]));
+        foreach (['ose_verif_line', 'ose_verif_decision', 'ose_verif_agent', 'ose_confirm_request', 'ose_arbitration'] as $table) {
+            $this->assertSame(0, $DB->count_records($table, ['agentid' => $sheet->id]), $table);
+        }
+        $this->assertTrue($DB->record_exists('ose_verif_line', ['id' => $otherrow->id]));
+
+        provider::delete_data_for_users(new approved_userlist($this->context, 'mod_ose', [$this->manager->id]));
+        $this->assertEquals(0, $DB->get_field('ose_verif_decision', 'userid', ['verifid' => $otherrow->id]));
+        $this->assertSame('Doublon', $DB->get_field('ose_verif_decision', 'reason', ['verifid' => $otherrow->id]));
     }
 }

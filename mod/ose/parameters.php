@@ -31,6 +31,7 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\local\campaign_manager;
 use mod_ose\local\config\config_manager;
+use mod_ose\local\verification\vocabulary;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -190,6 +191,24 @@ if (!$items) {
                 get_string('configfields', 'mod_ose')
             );
             break;
+        case 'circuits':
+            array_push(
+                $table->head,
+                get_string('configformula', 'mod_ose'),
+                get_string('configcolumn', 'mod_ose'),
+                get_string('configrole', 'mod_ose')
+            );
+            break;
+        case 'rules':
+            array_push(
+                $table->head,
+                get_string('configrulerubric', 'mod_ose'),
+                get_string('configrulecategory', 'mod_ose'),
+                get_string('configrulescope', 'mod_ose'),
+                get_string('configrulecircuit', 'mod_ose'),
+                get_string('configruleenabled', 'mod_ose')
+            );
+            break;
         default:
             array_push($table->head, get_string('configformula', 'mod_ose'), get_string('configdescription', 'mod_ose'));
     }
@@ -218,6 +237,26 @@ if (!$items) {
                     $item['direct'] && $item['formula'] === '' ? get_string('configdirectshort', 'mod_ose')
                         : $code($item['formula']),
                     s(implode(', ', array_column($item['fields'], 'id')))
+                );
+                break;
+            case 'circuits':
+                array_push($row, $code($item['formula']), s($item['column']), get_string('configrole_' . $item['role'], 'mod_ose'));
+                break;
+            case 'rules':
+                $scope = get_string('configscope_' . $item['scope'], 'mod_ose');
+                if ($item['groupby']) {
+                    $scope .= ' (' . s(implode(', ', $item['groupby'])) . ')';
+                }
+                array_push(
+                    $row,
+                    html_writer::tag('code', s($item['rubric'])),
+                    $item['category'] === '' ? get_string('configcategory_any', 'mod_ose')
+                        : get_string('verifcategory_' . $item['category'], 'mod_ose'),
+                    $scope,
+                    $item['circuit'] === vocabulary::CIRCUIT_OF_LINE ? get_string('configcircuit_line', 'mod_ose')
+                        : $code($item['circuit']),
+                    $item['enabled'] ? ose_render_status_badge(get_string('configrubricon', 'mod_ose'), 'badge-success')
+                        : ose_render_status_badge(get_string('configrubricoff', 'mod_ose'), 'badge-secondary')
                 );
                 break;
             default:

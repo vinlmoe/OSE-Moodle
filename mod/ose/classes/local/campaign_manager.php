@@ -390,6 +390,8 @@ class campaign_manager {
             // déposées » ; y revenir les rend à leurs agents.
             if ($isstate && $from === self::STATE_DECLARATION && $to === self::STATE_VERIFICATION) {
                 \mod_ose\local\declaration\declaration_manager::close($campaign);
+                // La validation d'office des déclarations soumises part en tâche de fond.
+                \mod_ose\local\verification\verification_manager::queue((int) $campaign->id);
             } else if ($isstate && $from === self::STATE_VERIFICATION && $to === self::STATE_DECLARATION) {
                 \mod_ose\local\declaration\declaration_manager::reopen_all($campaign);
             }

@@ -348,4 +348,60 @@ class mod_ose_generator extends testing_module_generator {
         return line_store::insert($rules, $agent, ['rubric' => $rubric, 'ref' => $ref, 'origin' => $origin,
             'data' => json_encode($data, JSON_UNESCAPED_UNICODE)], (int) $USER->id, time());
     }
+
+    /**
+     * Ligne initiale d'un agent, comme la publication l'enregistre (la publication de l'agent est
+     * créée au besoin).
+     *
+     * @param stdClass $campaign Campagne.
+     * @param stdClass $agent Agent.
+     * @param array $data Champ => valeur.
+     * @param string $rubric Rubrique.
+     * @return stdClass La ligne initiale.
+     */
+    public function create_initial_line(
+        stdClass $campaign,
+        stdClass $agent,
+        array $data,
+        string $rubric = 'enseignement'
+    ): stdClass {
+        global $DB, $USER;
+
+        $publicationid = $DB->get_field('ose_publication', 'id', ['campaignid' => $campaign->id, 'agentid' => $agent->id]);
+        if (!$publicationid) {
+            $publicationid = $DB->insert_record('ose_publication', (object) ['campaignid' => $campaign->id,
+                'agentid' => $agent->id, 'runid' => 0, 'scope' => 'agent', 'linecount' => 0, 'userid' => $USER->id,
+                'timepublished' => time()]);
+        }
+        $DB->set_field('ose_publication', 'linecount', $DB->count_records('ose_line_initial', ['campaignid' => $campaign->id,
+            'agentid' => $agent->id]) + 1, ['id' => $publicationid]);
+        $rank = $DB->count_records('ose_line_initial', ['campaignid' => $campaign->id]) + 1;
+        $id = $DB->insert_record('ose_line_initial', (object) [
+            'campaignid' => $campaign->id,
+            'agentid' => $agent->id,
+            'publicationid' => $publicationid,
+            'rubric' => $rubric,
+            'ref' => 'INI-' . $rank,
+            'origin' => 'prefill',
+            'data' => json_encode($data, JSON_UNESCAPED_UNICODE),
+            'eqtd' => null,
+            'flags' => '',
+            'timecreated' => time(),
+        ]);
+        return $DB->get_record('ose_line_initial', ['id' => $id], '*', MUST_EXIST);
+    }
+
+    /**
+     * Dépose la déclaration d'un agent et lance aussitôt sa validation d'office.
+     *
+     * @param stdClass $campaign Campagne.
+     * @param stdClass $agent Agent.
+     */
+    public function submit_declaration(stdClass $campaign, stdClass $agent): void {
+        global $DB;
+
+        $declaration = $this->create_declaration($campaign, $agent);
+        $DB->set_field('ose_declaration', 'state', declaration_manager::STATE_SUBMITTED, ['id' => $declaration->id]);
+        \mod_ose\local\verification\verification_manager::refresh_agent((int) $campaign->id, (int) $agent->id);
+    }
 }

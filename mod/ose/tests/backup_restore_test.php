@@ -16,6 +16,11 @@
 
 namespace mod_ose;
 
+use mod_ose\local\verification\arbitration_manager;
+use mod_ose\local\verification\decision_manager;
+use mod_ose\local\verification\verification_manager;
+use mod_ose\local\verification\vocabulary;
+
 defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
@@ -36,6 +41,10 @@ final class backup_restore_test extends \advanced_testcase {
     /** @var string[] Tables du préremplissage et de la publication. */
     const PREFILL_TABLES = ['ose_prefill_run', 'ose_line_key', 'ose_prefill_proposal', 'ose_prefill_line', 'ose_publication',
         'ose_line_initial', 'ose_line', 'ose_line_history', 'ose_declaration'];
+
+    /** @var string[] Tables de la vérification. */
+    const VERIFICATION_TABLES = ['ose_verif_agent', 'ose_verif_line', 'ose_verif_decision', 'ose_confirm_request',
+        'ose_arbitration'];
 
     /**
      * Sauvegarde un cours et le restaure dans un nouveau cours.
@@ -572,6 +581,130 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * Passe la campagne en cours en vérification et y ajoute une ligne décidée « En attente de
+     * confirmation », avec sa demande à l'agent, une ligne refusée, un plafonnement qui remplace
+     * une ligne et une ligne manuelle proposée comme modèle.
+     *
+     * @param \stdClass $ose Instance du module.
+     * @param \stdClass $agent Utilisateur, agent de la campagne.
+     * @return \stdClass La campagne.
+     */
+    private function add_verification(\stdClass $ose, \stdClass $agent): \stdClass {
+        global $DB;
+
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_ose');
+        $campaign = $DB->get_record('ose_campaign', ['oseid' => $ose->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        $DB->set_field('ose_campaign', 'state', 'verification', ['id' => $campaign->id]);
+        $campaign = $DB->get_record('ose_campaign', ['id' => $campaign->id], '*', MUST_EXIST);
+        $generator->create_config($campaign, $generator->config_fixture('preset:2025-2026'));
+        $sheet = $generator->create_agent($campaign, ['userid' => $agent->id, 'lastname' => 'Vérifié']);
+        $values = ['cursus' => 'IUT', 'module' => 'M1', 'intitule' => 'Cours', 'heures' => '4', 'type_heure' => 'TD',
+            'contexte' => 'Heures de l\'établissement ou d\'une formation co-accréditée', 'realise' => 'Oui'];
+        $lines = [];
+        foreach (['A', 'B', 'C'] as $title) {
+            $data = ['intitule' => $title] + $values;
+            $initial = $generator->create_initial_line($campaign, $sheet, $data);
+            $line = $generator->create_declaration_line($campaign, $sheet, ['heures' => '6'] + $data);
+            $DB->set_field('ose_line', 'initialid', $initial->id, ['id' => $line->id]);
+            $lines[$title] = $line;
+        }
+        $generator->submit_declaration($campaign, $sheet);
+        $row = function (string $title) use ($DB, $lines): \stdClass {
+            return $DB->get_record('ose_verif_line', ['lineid' => $lines[$title]->id], '*', MUST_EXIST);
+        };
+        $admin = (int) get_admin()->id;
+        decision_manager::decide($campaign, [$row('A')->id => $row('A')->version], vocabulary::ACTION_CONFIRM, '', [
+            'recipient' => vocabulary::RECIPIENT_AGENT, 'userid' => $agent->id, 'question' => 'Confirmez-vous ?'], 'Doute', $admin);
+        decision_manager::decide(
+            $campaign,
+            [$row('B')->id => $row('B')->version],
+            vocabulary::ACTION_REFUSE,
+            '',
+            [],
+            'Non',
+            $admin
+        );
+        arbitration_manager::record($campaign, (int) $sheet->id, vocabulary::ARBITRATION_REPLACE, ['lines' => [$row('C')->id],
+            'rubric' => 'enseignement', 'values' => ['intitule' => 'Plafond'] + $values, 'circuit' => 'ssp'], 'Plafond', $admin);
+        arbitration_manager::record($campaign, (int) $sheet->id, vocabulary::ARBITRATION_MANUAL, ['rubric' => 'missions',
+            'values' => ['mission' => 'Forfait', 'eqtd' => '5'], 'circuit' => 'ssp'], 'Forfait', $admin, true);
+        return $campaign;
+    }
+
+    /**
+     * Vérification avec les données utilisateur : lignes, décisions, demandes et arbitrages
+     * suivent, reliés entre eux dans la copie.
+     */
+    public function test_verification_with_user_data(): void {
+        global $DB;
+
+        [$course, $ose, $agent] = $this->prepare();
+        $original = $this->add_verification($ose, $agent);
+        $newcourseid = $this->backup_and_restore($course, true);
+
+        $copy = $DB->get_record('ose', ['course' => $newcourseid], '*', MUST_EXIST);
+        $campaign = $DB->get_record('ose_campaign', ['oseid' => $copy->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        foreach (self::VERIFICATION_TABLES as $table) {
+            $this->assertSame(
+                $DB->count_records($table, ['campaignid' => $original->id]),
+                $DB->count_records($table, ['campaignid' => $campaign->id]),
+                $table
+            );
+        }
+        $sheet = $DB->get_record('ose_agent', ['campaignid' => $campaign->id, 'lastname' => 'Vérifié'], '*', MUST_EXIST);
+        $rows = $DB->get_records('ose_verif_line', ['campaignid' => $campaign->id], 'id');
+        foreach ($rows as $row) {
+            $this->assertEquals($sheet->id, $row->agentid);
+            if ($row->lineid) {
+                $this->assertEquals($sheet->id, $DB->get_field('ose_line', 'agentid', ['id' => $row->lineid]));
+                $this->assertEquals($row->initialid, $DB->get_field('ose_line', 'initialid', ['id' => $row->lineid]));
+            }
+            if ($row->decisionid) {
+                $this->assertEquals($row->id, $DB->get_field('ose_verif_decision', 'verifid', ['id' => $row->decisionid]));
+            }
+            if ($row->replacedby) {
+                $this->assertSame(vocabulary::STATUS_REPLACED, $row->status);
+                $this->assertArrayHasKey($row->replacedby, $rows);
+            }
+            if ($row->arbitrationid) {
+                $arbitration = $DB->get_record('ose_arbitration', ['id' => $row->arbitrationid], '*', MUST_EXIST);
+                $this->assertEquals($campaign->id, $arbitration->campaignid);
+                $this->assertSame($arbitration->ref, $row->ref);
+            }
+        }
+        $request = $DB->get_record('ose_confirm_request', ['campaignid' => $campaign->id], '*', MUST_EXIST);
+        $this->assertEquals([$agent->id, $sheet->id, vocabulary::REQUEST_OPEN], [$request->userid, $request->agentid,
+            $request->state]);
+        $this->assertEquals($request->verifid, $DB->get_field('ose_verif_decision', 'verifid', ['id' => $request->decisionid]));
+        $replace = $DB->get_record('ose_arbitration', ['campaignid' => $campaign->id,
+            'type' => vocabulary::ARBITRATION_REPLACE], '*', MUST_EXIST);
+        foreach (json_decode($replace->lines, true) as $verifid) {
+            $this->assertArrayHasKey($verifid, $rows);
+        }
+        // La copie se recalcule à l'identique.
+        $before = $DB->get_records_menu('ose_verif_line', ['campaignid' => $campaign->id], 'id', 'id, status');
+        verification_manager::apply_agent((int) $campaign->id, (int) $sheet->id);
+        $this->assertSame($before, $DB->get_records_menu('ose_verif_line', ['campaignid' => $campaign->id], 'id', 'id, status'));
+    }
+
+    /**
+     * Vérification sans les données utilisateur : rien ne suit.
+     */
+    public function test_verification_without_user_data(): void {
+        global $DB;
+
+        [$course, $ose, $agent] = $this->prepare();
+        $this->add_verification($ose, $agent);
+        $newcourseid = $this->backup_and_restore($course, false);
+
+        $copy = $DB->get_record('ose', ['course' => $newcourseid], '*', MUST_EXIST);
+        $campaign = $DB->get_record('ose_campaign', ['oseid' => $copy->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        foreach (self::VERIFICATION_TABLES as $table) {
+            $this->assertSame(0, $DB->count_records($table, ['campaignid' => $campaign->id]), $table);
+        }
+    }
+
+    /**
      * Supprimer l'activité emporte tout ce qu'elle porte.
      */
     public function test_delete_instance(): void {
@@ -579,13 +712,21 @@ final class backup_restore_test extends \advanced_testcase {
 
         [, $ose, $agent] = $this->prepare();
         $original = $this->add_prefill($ose, $agent);
+        $this->add_verification($ose, $agent);
+        // L'enregistrement du paramétrage a consommé le brouillon : on en refait un.
+        \mod_ose\local\config\config_manager::save_draft(
+            $original,
+            (int) get_admin()->id,
+            \mod_ose\local\config\config_manager::working((int) $original->id, (int) get_admin()->id)[0]
+        );
         $run = \mod_ose\local\calc\recalc_manager::start((int) $original->id, (int) $agent->id, true);
         $DB->insert_record('ose_recalc_item', (object) ['runid' => $run->id, 'agentid' => $agent->id, 'lineid' => 0,
             'kind' => 'declared', 'mode' => 'realised', 'item' => 'x', 'oldvalue' => null, 'newvalue' => 1, 'payload' => '{}']);
         $tables = ['ose', 'ose_campaign', 'ose_dept', 'ose_dept_head', 'ose_source_def', 'ose_reopening', 'ose_log', 'ose_agent',
             'ose_alias', 'ose_unmatched', 'ose_config', 'ose_config_draft', 'ose_import', 'ose_import_map', 'ose_source_batch',
             'ose_source_line', 'ose_notification', 'ose_mail_template', 'ose_hp_rule', 'ose_connector_state', 'ose_line_reassign',
-            'ose_reassign_proposal', ...self::PREFILL_TABLES, 'ose_result', 'ose_recalc_run', 'ose_recalc_item'];
+            'ose_reassign_proposal', ...self::PREFILL_TABLES, 'ose_result', 'ose_recalc_run', 'ose_recalc_item',
+            ...self::VERIFICATION_TABLES];
         foreach ($tables as $table) {
             $this->assertGreaterThan(0, $DB->count_records($table), $table);
         }

@@ -93,13 +93,15 @@ qu'elles n'existent pas.
 | Mon département | `department.php` | `mod/ose:viewdepartment` et responsable d'au moins un département |
 | Sources | `sources.php` | `mod/ose:managesources` |
 | Préremplissage | `prefill.php` | `mod/ose:prefill` |
-| Vérification | `verification.php` (à venir) | `mod/ose:verify` |
+| Vérification | `verification.php` | `mod/ose:verify` |
 | Tableaux de bord | `dashboard.php` | `mod/ose:viewdashboard` |
 | Exports | `exports.php` (à venir) | `mod/ose:export` |
 | Administration | `administration.php` | `mod/ose:managecampaign` ou `mod/ose:managehr` |
 
 À l'ouverture de l'activité, chacun arrive sur sa page : le gestionnaire sur le suivi de la
-campagne, la direction sur les tableaux de bord, l'agent sur sa déclaration.
+campagne, la direction sur les tableaux de bord, l'agent sur sa déclaration. Pendant la
+vérification et jusqu'à la clôture, le validateur (`mod/ose:verify`) qui n'a pas de
+déclaration arrive sur la page de la vérification.
 
 ## 3. Mise en place
 
@@ -1030,6 +1032,168 @@ Avec les données utilisateur, la sauvegarde emporte en plus l'historique des li
 personnelles d'un agent comprend ses déclarations et l'historique de ses lignes ; leur effacement
 les supprime. L'auteur d'une modification faite sur la ligne d'un autre est dissocié.
 
+## 11. Vérification
+
+La vérification compare, ligne à ligne, la déclaration déposée de chaque agent à son initiale,
+valide d'office ce qui ne pose pas question et présente le reste au validateur
+(`mod/ose:verify`). Elle s'ouvre quand la campagne passe en « Vérification » et reste possible
+en « Validée » ; une campagne clôturée n'accepte plus aucune décision.
+
+### Validation d'office
+
+Une tâche ad hoc (`\mod_ose\task\auto_validate`) rapproche, classe et propose un état pour
+chaque ligne. Elle est mise en file au passage de la campagne en vérification, à chaque dépôt
+d'une déclaration pendant la vérification, au traitement d'une déclaration non déposée sur la
+base de l'initiale et par le bouton « Relancer la validation d'office ». Elle est idempotente :
+la rejouer ne revalide pas une ligne que le validateur a décidée et retire la validation d'une
+ligne qu'une nouvelle passe ne valide plus. Un agent validé n'est pas repris.
+
+**Rapprochement.** Chaque ligne déclarée porte l'identifiant de sa ligne initiale. Une
+déclaration importée sans identifiant est appariée par la clé de secours de la table
+`cle_appariement` (par rubrique, `*` pour les autres) ; si la clé n'est pas unique, l'appariement
+se fait par rang et la ligne porte le drapeau « appariement incertain ». Natures d'écart :
+identique, heures modifiées, type modifié, type et heures modifiés, ajoutée, non réalisée
+(Réalisé autre que les valeurs comptées), supprimée (ligne initiale absente de la
+déclaration), ligne manuelle (arbitrage).
+
+**Classement des cours.** Non réalisée ; surcharge RH (contexte `contexte_surcharge`) ; hors
+établissement (contexte autre que `contexte_defaut` dans les rubriques de
+`rubriques_hors_etablissement`) ; TC été (type `tc_ete_type`) ; sous plafond (SSP) pour le
+reste.
+
+**Règles de validation** (Administration › Paramétrage › « Règles de validation ») : pour
+chaque rubrique et, le cas échéant, chaque catégorie, activation, périmètre de comparaison
+(jamais, d'office, ligne, agent, groupe de champs), valeur comparée (valeur de base, eqTD de la
+ligne, eqTD plafonné), tolérance, catégories initiales retenues dans le total, circuit attribué
+(ou `@ligne` : le circuit de financement de la ligne) et repli « lignes identiques ». Une règle
+désactivée envoie tout au validateur. Dans tous les cas, une ligne ajoutée ou dont la valeur
+comparée augmente reste « A vérifier », une ligne dont l'eqTD n'est pas calculable est
+« Incomplète » et n'est jamais validée tant qu'elle n'est pas corrigée, et un circuit inconnu
+n'est jamais validé d'office. Jeu livré 2025-2026 :
+
+| Rubrique | Règle |
+|---|---|
+| Heures d'enseignement, SSP | Total SSP déclaré de l'agent ≤ total initial hors TC été : toutes ses lignes SSP validées « SSP » ; sinon les seules lignes identiques |
+| Heures d'enseignement, hors établissement | « NonVerif » (pour information, hors paiement) |
+| Heures d'enseignement, TC été et surcharge RH | Jamais d'office (P2, P3) |
+| FC / CHELS | Groupe agent + formation ; lignes réalisées ; total du groupe ≤ initial et circuit de financement reconnu : validée dans ce circuit |
+| Réunions, encadrement, coordination, visites, missions | Présente dans l'initiale avec une valeur de base non supérieure : « SSP » |
+| Innovation | Total plafonné de l'agent ≤ total plafonné initial : « SSP » |
+
+Le seuil d'alerte (`seuil_alerte_verification`, 10 % par défaut) met en tête de file les agents
+dont le déclaré dépasse l'initial de plus que ce pourcentage.
+
+### Circuits de validation
+
+Liste paramétrée par campagne (Administration › Paramétrage › « Circuits de validation ») :
+libellé, colonne du bilan alimentée et rôle : « compte dans le service », « dérogatoire payé »
+ou « affiché pour information ». Valeurs livrées : SSP, TCété, SurchargeRH, Cong Spé, FC, CHELS,
+RAPC, ENSV, MAEVA, BEA, MASTER CANCER, IOH, Licence/BUT animal de labo, NonVerif, NonValid. Le
+circuit proposé par défaut est `circuit_defaut`, celui d'une ligne refusée `circuit_refus`.
+« A vérifier », « Incomplète » et « En attente de confirmation » sont des états d'attente, hors
+paiement.
+
+### Pages du validateur
+
+- **Vérification** (`verification.php`) : ses actions en attente par priorité, avec compteur et
+  bouton — agents au-delà du seuil d'alerte (graphique initial / déclaré doublé du tableau de
+  ses valeurs), réponses reçues aux demandes de confirmation, lignes « A vérifier », lignes
+  incomplètes, agents prêts à valider.
+- **File de travail** (`verify_queue.php`) : filtres en GET (agent, département, rubrique,
+  nature d'écart, état, alerte), tri, pagination, cases à cocher pour une décision en lot.
+- **Page d'un agent** (`verify_agent.php`) : totaux initial / déclaré / validé en tête, puis
+  ses lignes par rubrique, initiale et déclarée côte à côte, écart en eqTD, commentaire de
+  l'agent et pièces du lot d'origine ; décision de groupe par rubrique ; arbitrages.
+- **Décision** (`verify_decide.php`) : formulaire sur une page à part qui revient à la file ou
+  à la page d'où l'on vient. Une décision en lot ou de groupe passe par une page de
+  confirmation (`verify_bulk.php`) qui donne le nombre de lignes, l'effet en eqTD et les lignes
+  qui gardent leur décision propre.
+- **Historique des décisions** (`verify_history.php`) et **demandes de confirmation**
+  (`verify_requests.php`) : consultables et exportables, jamais modifiables.
+
+### Décisions
+
+Sur une ligne, une sélection ou un groupe (agent + rubrique) :
+
+- valider dans un circuit ;
+- « Initiale (modification non validée) » : validée avec les heures et le type de l'initiale ;
+  une ligne ajoutée est refusée (« NonValid ») ;
+- « Déplacée vers une autre catégorie » (une ligne à la fois) : vers un autre circuit, la ligne
+  garde sa rubrique ; vers une rubrique de `rubriques_destination`, l'eqTD est recalculé avec
+  le barème de la destination sur la valeur de base saisie dans son unité, avec le type pour
+  l'encadrement ;
+- corriger la valeur de base ou le type : l'eqTD n'est jamais saisi, il est recalculé ; l'écran
+  affiche « base → eqTD (avant : x) » ;
+- « En attente de confirmation » : question à l'agent, au responsable de formation ou au
+  responsable de département ;
+- refuser (« NonValid »).
+
+Le motif est obligatoire sauf pour la validation simple. **Priorités** : une décision de ligne
+l'emporte sur une décision de groupe, qui l'emporte sur la validation d'office. Une ligne non
+réalisée ou supprimée n'est jamais comptée, quelle que soit la décision. Chaque décision est
+versionnée (auteur, date, valeur précédente) et peut être annulée tant que la campagne n'est pas
+clôturée ; l'annulation rend la main au niveau inférieur.
+
+**Concurrence.** Chaque décision porte la version de la ligne affichée ; si elle a changé, la
+décision est refusée pour cette ligne avec l'auteur et la date de la décision concurrente, sans
+rien écraser. Une décision en lot s'applique dans une transaction et rapporte les lignes
+refusées.
+
+### Demandes de confirmation
+
+Le destinataire trouve ses demandes en tête de ses pages et sur `confirm_answer.php`, et répond
+« Confirmé », « Refusé » ou « À modifier » avec un commentaire (obligatoire sauf pour
+« Confirmé »). La réponse revient au validateur ; elle ne vaut jamais décision. Les courriels
+d'envoi et de relance se personnalisent dans la page « Courriels » ; une relance au plus par
+24 heures. Les demandes en cours s'exportent (xlsx ou tout format de l'API dataformat), rangées
+par destinataire.
+
+### Clôture d'un agent
+
+Un agent est prêt à valider quand aucune de ses lignes n'est en attente. Le validateur peut le
+valider malgré des lignes encore en attente en cochant « Valider malgré les lignes en
+attente » : elles sont exclues du paiement et listées comme telles. La validation passe la
+déclaration à l'état « validée » et calcule le jeu validé. Rouvrir un agent validé exige un
+motif. Si un agent a plusieurs dépôts de fichiers, seul le dernier lot en vigueur alimente sa
+déclaration : les autres sont remplacés à la collecte.
+
+### Événements
+
+`verif_line_decided`, `verif_decision_revoked`, `arbitration_recorded`, `confirm_requested`,
+`confirm_answered`, `verif_agent_validated`, `verif_agent_reopened`.
+
+## 12. Arbitrages manuels
+
+Outil réservé au validateur (`arbitration_edit.php`, depuis la page d'un agent) pour ce qui
+sort du barème général ; aucune règle particulière P1 à P5 n'est appliquée sans lui :
+
+| Arbitrage | Effet |
+|---|---|
+| Ligne manuelle | Ligne `MANUEL-…` ajoutée à l'agent (forfait de service sans dépôt, activité reconnue hors source) |
+| eqTD de congé (P1) | Fixe l'eqTD de congé retenu dans le jeu validé ; sans arbitrage, aucun |
+| Heures de surcharge RH (P2) | Remplace les lignes cochées par une ligne arbitrée dans le circuit `circuit_surcharge` |
+| TC ↔ TC été (P3) | Corrige le type des lignes cochées |
+| Plafonnement | Remplace les lignes cochées par une ligne arbitrée ; les lignes d'origine restent visibles, marquées « remplacées » |
+| Reclassement | Valide les lignes cochées dans un autre circuit de financement |
+| Ajustement | Ligne positive ou négative dans la rubrique `rubrique_ajustement` pour atteindre un total arbitré |
+| Forçage | Valide ou refuse les lignes cochées |
+
+Les repères du paramétrage sont affichés, jamais appliqués. Chaque arbitrage exige un motif et
+apparaît dans le registre « Arbitrages manuels » (`arbitrations.php` : agent, identifiant,
+module, intitulé, eqTD, circuit, motif, auteur, date ; export par l'API dataformat) et dans la
+synthèse de la déclaration de l'agent. Un arbitrage peut être annulé avec un motif tant que la
+campagne n'est pas clôturée. Coché « Proposer comme modèle l'année suivante », il est proposé
+pour le même agent (retrouvé par son compte ou son identifiant RH) dans la campagne suivante,
+où il préremplit le formulaire ; il n'est jamais rejoué automatiquement.
+
+### Sauvegarde et confidentialité de la vérification
+
+Avec les données utilisateur, la sauvegarde emporte les lignes en vérification, les décisions,
+les demandes de confirmation, les arbitrages et l'état de vérification des agents, reliés entre
+eux dans la copie. L'export des données personnelles d'un agent comprend ses lignes en
+vérification, les décisions et arbitrages qui le concernent et les demandes qu'il a reçues ;
+leur effacement les supprime. Le validateur est dissocié de ce qu'il a décidé chez un autre.
+
 ## Tests unitaires
 
 Depuis un Moodle où le module est installé et l'environnement de test initialisé :
@@ -1048,8 +1212,8 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/campaign_seeder_test.php` | Options de reprise par étape de l'assistant ; reprise des départements et des sources attendues ; option annoncée mais pas encore disponible |
 | `tests/responsibility_test.php` | Un agent sans responsabilité ne dépose ni ne lit ; désigné, il le peut dans son seul périmètre ; la responsabilité retirée, il ne le peut plus |
 | `tests/navigation_test.php` | Barre de navigation par rôle et par responsabilité, page courante mise en évidence ; frise des états ; filtres de liste ; boutons d'action et badges |
-| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions, règles de classement, préremplissage, publications, instantanés, historique des lignes et états des déclarations compris ; suppression de l'instance |
-| `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant ; auteur d'une règle de classement ; réattributions d'un agent et de leur auteur ; propositions et réponses d'un agent exportées puis dissociées ; déclaration, historique des lignes et résultats d'un agent exportés puis effacés |
+| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions, règles de classement, préremplissage, publications, instantanés, historique des lignes, états des déclarations et vérification (lignes, décisions, demandes, arbitrages) compris ; suppression de l'instance |
+| `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant ; auteur d'une règle de classement ; réattributions d'un agent et de leur auteur ; propositions et réponses d'un agent exportées puis dissociées ; déclaration, historique des lignes et résultats d'un agent exportés puis effacés ; vérification d'un agent exportée puis effacée, validateur dissocié |
 | `tests/name_matcher_test.php` | Normalisation ; accents, noms composés, particules, ordre inversé, civilités ; nom d'usage court ; nom de famille seul, ambigu ou non ; alias ; co-intervention ; file et propositions ; décision du gestionnaire ; reprise des alias |
 | `tests/calc_interpreter_test.php` | Interpréteur sans règle métier : priorités, virgule décimale, fonctions, tables et défaut, agrégats filtrés et listes ; erreurs non bloquantes (valeurs manquantes, clé absente, division par zéro) et leur position ; trace ; analyse statique (identifiants, types, listes, attributs, agrégats interdits) ; ordre de calcul et référence circulaire ; tentatives d'injection ; profondeur, longueur et nombre d'étapes bornés ; décimaux exacts identiques par entiers et par BCMath ; affichage |
 | `tests/calc_preset_test.php` | Jeu livré 2025-2026 contre `tests/fixtures/calc_2025_2026.json` : eqTD de chaque ligne type (CM, TD, TC, asynchrone, NP, déplacement, réunions, encadrement, coordination, innovation et son plafond), obligation de service et plafond d'heures complémentaires à temps plein et à 80 % avec entrée au 1er janvier, indicateurs de synthèse ; par entiers et par BCMath ; changer une formule et une table change les résultats sans toucher au code |
@@ -1077,6 +1241,8 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/behat/prefill.feature` | Un gestionnaire génère le préremplissage (tâche ad hoc), lève un contrôle bloquant en donnant un département à un agent, publie la déclaration d'un agent ; l'agent trouve sa déclaration publiée, un agent non publié rien |
 | `tests/declaration_test.php` | Service web `save_line` : commentaire exigé, ligne d'un autre agent, champ verrouillé, rubrique fermée, version périmée refusés ; mode prévisionnel ; ajout et suppression ; soumission bloquée puis faite, accusé unique, rappel ; non déposée, traitement sur l'initiale ; accès de l'agent, du responsable et rubriques confidentielles ; synthèse ; export puis import xlsx sans différence ; 800 lignes dans les limites par défaut de PHP ; rappels J-14, J-7, J-1 et copie aux responsables |
 | `tests/behat/declaration.feature` | Un agent corrige une ligne préremplie (commentaire exigé), ajoute une ligne, voit sa soumission bloquée par une ligne incomplète, la complète, soumet avec l'attestation puis rappelle sa déclaration ; un responsable lit les déclarations de son département sans les rubriques confidentielles ; un agent ne voit que ses lignes ; avec JavaScript, une cellule s'enregistre sur place et l'eqTD et les compteurs suivent |
+| `tests/verification_test.php` | Chaque nature d'écart, clé de secours et appariement incertain ; classement des cours ; chaque règle de validation d'office (enseignement dans et au-delà du total initial, hors établissement, FC / CHELS et circuit inconnu, réunions, encadrement, coordination, visites, missions, innovation et son plafond) ; TC été, surcharge RH et congé jamais validés sans le validateur ; ligne incomplète jamais validée puis corrigée ; ligne non réalisée jamais comptée dans chaque rubrique, même validée ou par un groupe ; priorité ligne > groupe > office et annulation ; « Initiale » sur une ligne modifiée et sur une ligne ajoutée ; « Déplacée » vers chaque rubrique et vers un circuit ; deux décisions concurrentes ; validation d'office rejouée par la tâche ; demande de confirmation, réponse et relance ; arbitrages (ligne manuelle, plafonnement, reclassement, forçage, ajustement, registre, annulation, modèle) ; validation forcée et réouverture d'un agent ; campagne close |
+| `tests/behat/verification.feature` | Un validateur part de sa page d'arrivée, ouvre l'agent depuis la file, ramène une ligne à l'initiale (motif exigé), envoie une demande de confirmation à l'agent qui répond, valide la ligne, enregistre une ligne manuelle et valide l'agent ; registre et historique consultables ; l'agent voit l'arbitrage dans sa déclaration |
 | `tests/behat/calc.feature` | Un gestionnaire lance un recalcul complet en déclaration, lit le rapport qui attend sa confirmation, confirme, et le recalcul s'applique ; un autre rapport est écarté ; un agent n'atteint pas la page ; un agent ouvre le détail du calcul d'un indicateur de sa synthèse |
 
 Les scénarios Behat n'utilisent pas JavaScript, sauf celui marqué `@javascript` dans

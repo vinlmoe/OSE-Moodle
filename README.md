@@ -38,7 +38,10 @@ soumission avec attestation, rappels avant l'échéance, lecture par les respons
 département, synthèse du prévisionnel. La version 0.7.0 ajoute le moteur de calcul : langage de formules
 exact et borné, sans règle métier dans le code, plafonds et indicateurs de synthèse par agent,
 trois jeux de résultats (initial, déclaré, validé), recalcul complet reprenable avec rapport
-avant/après à confirmer. La vérification et les sorties viennent avec les prompts 8 à 10.
+avant/après à confirmer. La version 0.8.0 ajoute la vérification : rapprochement de la
+déclaration et de l'initiale, validation d'office paramétrée, décisions du validateur,
+demandes de confirmation, arbitrages manuels et clôture par agent. Les sorties viennent avec
+les prompts 9 et 10.
 
 ## Le circuit
 

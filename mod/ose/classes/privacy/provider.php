@@ -78,6 +78,11 @@ class provider implements
             'ose_declaration' => ['agentid', 'state', 'timesubmitted', 'submittedby', 'attestation', 'usermodified'],
             'ose_result' => ['agentid', 'kind', 'item', 'value'],
             'ose_recalc_run' => ['userid', 'confirmedby'],
+            'ose_verif_line' => ['agentid', 'data', 'eqtd', 'status', 'usermodified'],
+            'ose_verif_decision' => ['agentid', 'action', 'reason', 'userid', 'revokedby', 'revokereason'],
+            'ose_verif_agent' => ['agentid', 'state', 'leaveeqtd', 'userid', 'reopenreason', 'reopenedby'],
+            'ose_confirm_request' => ['agentid', 'userid', 'question', 'answer', 'comment', 'askedby'],
+            'ose_arbitration' => ['agentid', 'data', 'eqtd', 'reason', 'userid', 'revokedby'],
         ];
         foreach ($tables as $table => $fields) {
             $privacyfields = [];
@@ -136,6 +141,15 @@ class provider implements
             "SELECT c.oseid, d.usermodified AS userid FROM {ose_declaration} d JOIN {ose_campaign} c ON c.id = d.campaignid",
             "SELECT c.oseid, r.userid FROM {ose_recalc_run} r JOIN {ose_campaign} c ON c.id = r.campaignid",
             "SELECT c.oseid, r.confirmedby AS userid FROM {ose_recalc_run} r JOIN {ose_campaign} c ON c.id = r.campaignid",
+            "SELECT c.oseid, t.usermodified AS userid FROM {ose_verif_line} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.userid FROM {ose_verif_decision} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.revokedby AS userid FROM {ose_verif_decision} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.userid FROM {ose_verif_agent} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.reopenedby AS userid FROM {ose_verif_agent} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.userid FROM {ose_confirm_request} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.askedby AS userid FROM {ose_confirm_request} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.userid FROM {ose_arbitration} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.revokedby AS userid FROM {ose_arbitration} t JOIN {ose_campaign} c ON c.id = t.campaignid",
         ];
     }
 
@@ -424,9 +438,61 @@ class provider implements
                     'date' => transform::datetime($row->timemodified),
                 ];
             }
+            // Sa vérification : lignes validées, décisions, demandes et arbitrages qui le concernent.
+            $verification = [];
+            $sql = "SELECT v.id, c.label, v.ref, v.rubric, v.nature, v.status, v.circuit, v.eqtd, v.data, v.timemodified
+                      FROM {ose_verif_line} v
+                      JOIN {ose_agent} a ON a.id = v.agentid
+                      JOIN {ose_campaign} c ON c.id = v.campaignid
+                     WHERE c.oseid = :oseid AND a.userid = :userid
+                  ORDER BY c.id, v.id";
+            foreach ($DB->get_records_sql($sql, ['oseid' => $oseid, 'userid' => $user->id]) as $row) {
+                $verification['lines'][] = ['campaign' => $row->label, 'ref' => $row->ref, 'rubric' => $row->rubric,
+                    'nature' => $row->nature, 'status' => $row->status, 'circuit' => $row->circuit, 'eqtd' => $row->eqtd,
+                    'data' => $row->data !== null ? json_decode((string) $row->data, true) : null,
+                    'date' => transform::datetime($row->timemodified)];
+            }
+            $sql = "SELECT d.id, c.label, d.scope, d.rubric, d.action, d.circuit, d.reason, d.revoked, d.timecreated
+                      FROM {ose_verif_decision} d
+                      JOIN {ose_agent} a ON a.id = d.agentid
+                      JOIN {ose_campaign} c ON c.id = d.campaignid
+                     WHERE c.oseid = :oseid AND a.userid = :userid
+                  ORDER BY d.timecreated, d.id";
+            foreach ($DB->get_records_sql($sql, ['oseid' => $oseid, 'userid' => $user->id]) as $row) {
+                $verification['decisions'][] = ['campaign' => $row->label, 'scope' => $row->scope, 'rubric' => $row->rubric,
+                    'action' => $row->action, 'circuit' => $row->circuit, 'reason' => $row->reason,
+                    'revoked' => transform::yesno($row->revoked), 'date' => transform::datetime($row->timecreated)];
+            }
+            $sql = "SELECT r.id, c.label, r.type, r.ref, r.rubric, r.data, r.eqtd, r.circuit, r.reason, r.revoked, r.timecreated
+                      FROM {ose_arbitration} r
+                      JOIN {ose_agent} a ON a.id = r.agentid
+                      JOIN {ose_campaign} c ON c.id = r.campaignid
+                     WHERE c.oseid = :oseid AND a.userid = :userid
+                  ORDER BY r.timecreated, r.id";
+            foreach ($DB->get_records_sql($sql, ['oseid' => $oseid, 'userid' => $user->id]) as $row) {
+                $verification['arbitrations'][] = ['campaign' => $row->label, 'type' => $row->type, 'ref' => $row->ref,
+                    'rubric' => $row->rubric, 'data' => $row->data !== null ? json_decode((string) $row->data, true) : null,
+                    'eqtd' => $row->eqtd, 'circuit' => $row->circuit, 'reason' => $row->reason,
+                    'revoked' => transform::yesno($row->revoked), 'date' => transform::datetime($row->timecreated)];
+            }
+            $sql = "SELECT r.id, c.label, r.question, r.answer, r.comment, r.state, r.timecreated, r.timeanswered
+                      FROM {ose_confirm_request} r
+                      JOIN {ose_campaign} c ON c.id = r.campaignid
+                      JOIN {ose_agent} a ON a.id = r.agentid
+                     WHERE c.oseid = :oseid AND (r.userid = :userid OR a.userid = :agentuserid)
+                  ORDER BY r.timecreated, r.id";
+            foreach ($DB->get_records_sql($sql, ['oseid' => $oseid, 'userid' => $user->id, 'agentuserid' => $user->id]) as $row) {
+                $verification['requests'][] = ['campaign' => $row->label, 'question' => $row->question,
+                    'answer' => $row->answer, 'comment' => $row->comment, 'state' => $row->state,
+                    'date' => transform::datetime($row->timecreated),
+                    'answered' => $row->timeanswered ? transform::datetime($row->timeanswered) : null];
+            }
             if ($lines || $declarations || $history || $results) {
                 $writer->export_data([get_string('privacy:path:declaration', 'mod_ose')], (object) ['lines' => $lines,
                     'declarations' => $declarations, 'history' => $history, 'results' => $results]);
+            }
+            if ($verification) {
+                $writer->export_data([get_string('privacy:path:verification', 'mod_ose')], (object) $verification);
             }
 
             $entries = [];
@@ -569,7 +635,8 @@ class provider implements
         // Sa déclaration préremplie, publiée et de travail, avec les propositions qui le concernent.
         foreach (
             ['ose_prefill_line', 'ose_prefill_proposal', 'ose_line', 'ose_line_initial', 'ose_publication', 'ose_line_history',
-                'ose_declaration', 'ose_result', 'ose_recalc_item'] as $table
+                'ose_declaration', 'ose_result', 'ose_recalc_item', 'ose_verif_line', 'ose_verif_decision', 'ose_verif_agent',
+                'ose_confirm_request', 'ose_arbitration'] as $table
         ) {
             $DB->delete_records_select(
                 $table,
@@ -596,6 +663,18 @@ class provider implements
         $DB->set_field_select('ose_recalc_run', 'userid', 0, "campaignid $campsql AND $usersql", $campparams + $userparams);
         [$sql, $params] = $who('confirmedby');
         $DB->set_field_select('ose_recalc_run', 'confirmedby', 0, "campaignid $campsql AND $sql", $campparams + $params);
+        // Ses décisions, demandes et arbitrages de validateur : dissociés ; les demandes qu'il a
+        // reçues sur d'autres agents : leur réponse reste, sans son nom.
+        $DB->set_field_select('ose_verif_line', 'usermodified', 0, "campaignid $campsql AND $modsql", $campparams + $modparams);
+        foreach (
+            ['ose_verif_decision' => ['userid', 'revokedby'], 'ose_verif_agent' => ['userid', 'reopenedby'],
+                'ose_confirm_request' => ['userid', 'askedby'], 'ose_arbitration' => ['userid', 'revokedby']] as $table => $fields
+        ) {
+            foreach ($fields as $field) {
+                [$sql, $params] = $who($field);
+                $DB->set_field_select($table, $field, 0, "campaignid $campsql AND $sql", $campparams + $params);
+            }
+        }
         [$sql, $params] = $who('decidedby');
         $DB->set_field_select('ose_prefill_proposal', 'decidedby', 0, "campaignid $campsql AND $sql", $campparams + $params);
         [$sql, $params] = $who('createdby');

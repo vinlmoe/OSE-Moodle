@@ -51,6 +51,14 @@ $event->trigger();
 if (has_capability('mod/ose:managecampaign', $context)) {
     redirect(new moodle_url('/mod/ose/campaign.php', ['id' => $cm->id]));
 }
+// Le validateur commence sa journée par ses actions en attente.
+$current = campaign_manager::get_current($ose->id);
+if (
+    $current && has_capability('mod/ose:verify', $context) && !has_capability('mod/ose:declare', $context)
+    && \mod_ose\local\verification\verification_manager::writable($current)
+) {
+    redirect(new moodle_url('/mod/ose/verification.php', ['id' => $cm->id]));
+}
 if (has_capability('mod/ose:viewdashboard', $context) && !has_capability('mod/ose:declare', $context)) {
     redirect(new moodle_url('/mod/ose/dashboard.php', ['id' => $cm->id]));
 }

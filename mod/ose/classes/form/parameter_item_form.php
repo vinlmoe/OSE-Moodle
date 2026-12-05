@@ -24,6 +24,7 @@ use mod_ose\local\calc\formula_evaluator;
 use mod_ose\local\config\config_manager;
 use mod_ose\local\config\config_validator;
 use mod_ose\local\config\item_codec;
+use mod_ose\local\verification\vocabulary;
 
 /**
  * Saisie d'un élément du paramétrage : une liste, une variable, une table, une rubrique ou une
@@ -92,6 +93,62 @@ class parameter_item_form extends \moodleform {
                 $textarea('formula', 3);
                 $textarea('caps', 3);
                 break;
+            case 'circuits':
+                $textarea('formula', 3);
+                $textarea('description', 2);
+                $text('column');
+                $roles = self::menu('configrole_', vocabulary::ROLES);
+                $mform->addElement('select', 'role', get_string('configrole', 'mod_ose'), $roles);
+                $mform->addHelpButton('role', 'configrole', 'mod_ose');
+                $mform->addElement('text', 'position', get_string('configposition', 'mod_ose'), ['size' => 4]);
+                $mform->setType('position', PARAM_INT);
+                break;
+            case 'rules':
+                $content = $this->_customdata['content'];
+                $rubrics = [];
+                foreach ($content['rubrics'] as $rubric) {
+                    $rubrics[$rubric['id']] = $rubric['label'] !== '' ? $rubric['label'] : $rubric['id'];
+                }
+                $mform->addElement('select', 'rubric', get_string('configrulerubric', 'mod_ose'), $rubrics);
+                $mform->addElement('advcheckbox', 'enabled', get_string('configruleenabled', 'mod_ose'));
+                $mform->setDefault('enabled', 1);
+                $mform->addHelpButton('enabled', 'configruleenabled', 'mod_ose');
+                $categories = ['' => get_string('configcategory_any', 'mod_ose')]
+                    + self::menu('verifcategory_', vocabulary::CATEGORIES);
+                $mform->addElement('select', 'category', get_string('configrulecategory', 'mod_ose'), $categories);
+                $mform->addHelpButton('category', 'configrulecategory', 'mod_ose');
+                $scopes = self::menu('configscope_', vocabulary::SCOPES);
+                $mform->addElement('select', 'scope', get_string('configrulescope', 'mod_ose'), $scopes);
+                $mform->addHelpButton('scope', 'configrulescope', 'mod_ose');
+                $text('groupby');
+                $mform->addHelpButton('groupby', 'configgroupby', 'mod_ose');
+                $mform->addElement(
+                    'select',
+                    'compare',
+                    get_string('configrulecompare', 'mod_ose'),
+                    self::menu('configcompare_', vocabulary::COMPARES)
+                );
+                $text('initialcategories');
+                $mform->addHelpButton('initialcategories', 'configinitialcategories', 'mod_ose');
+                $text('tolerance');
+                $mform->addHelpButton('tolerance', 'configtolerance', 'mod_ose');
+                $circuits = ['' => get_string('configcircuit_none', 'mod_ose'),
+                    vocabulary::CIRCUIT_OF_LINE => get_string('configcircuit_line', 'mod_ose')];
+                foreach ($content['circuits'] as $circuit) {
+                    $circuits[$circuit['id']] = $circuit['label'] !== '' ? $circuit['label'] : $circuit['id'];
+                }
+                $mform->addElement('select', 'circuit', get_string('configrulecircuit', 'mod_ose'), $circuits);
+                $mform->addElement(
+                    'select',
+                    'fallback',
+                    get_string('configrulefallback', 'mod_ose'),
+                    self::menu('configfallback_', vocabulary::FALLBACKS)
+                );
+                $mform->addHelpButton('fallback', 'configrulefallback', 'mod_ose');
+                $textarea('description', 2);
+                $mform->addElement('text', 'position', get_string('configposition', 'mod_ose'), ['size' => 4]);
+                $mform->setType('position', PARAM_INT);
+                break;
             default:
                 $textarea('formula', 3);
                 $textarea('description', 2);
@@ -100,6 +157,21 @@ class parameter_item_form extends \moodleform {
         }
 
         $this->add_action_buttons(true, get_string('configitemsave', 'mod_ose'));
+    }
+
+    /**
+     * Liste déroulante de valeurs, chacune avec son libellé.
+     *
+     * @param string $prefix Préfixe des chaînes.
+     * @param string[] $values Valeurs.
+     * @return string[]
+     */
+    private static function menu(string $prefix, array $values): array {
+        $menu = [];
+        foreach ($values as $value) {
+            $menu[$value] = get_string($prefix . $value, 'mod_ose');
+        }
+        return $menu;
     }
 
     /**
@@ -117,8 +189,9 @@ class parameter_item_form extends \moodleform {
             (string) ($data['item'] ?? '')
         );
         $position = (int) ($data['position'] ?? 0);
-        if ($position > 0 && in_array($section, config_manager::FORMULA_SECTIONS, true)) {
-            // L'ordre des indicateurs est celui du calcul : on replace l'élément au rang demandé.
+        if ($position > 0 && (in_array($section, config_manager::FORMULA_SECTIONS, true) || $section === 'rules')) {
+            // L'ordre des indicateurs est celui du calcul, celui des règles celui de leur essai :
+            // on replace l'élément au rang demandé.
             $id = trim((string) $data['itemid']);
             $item = config_manager::get_item($content, $section, $id);
             $content = config_manager::delete_item($content, $section, $id);

@@ -81,9 +81,10 @@ class campaign_calculator {
      * Prépare les lignes d'un agent : valeurs normalisées et eqTD de la ligne, arrondi au
      * dix-millième comme il est enregistré.
      *
-     * @param iterable $records Lignes : rubric, data (texte JSON ou tableau), et éventuellement id, ref.
+     * @param iterable $records Lignes : rubric, data (texte JSON ou tableau), et éventuellement id, ref ;
+     *      le jeu validé ajoute circuit (circuit décidé) et counted (faux pour une ligne qui ne compte pas).
      * @param \stdClass|array $agent Agent.
-     * @return array[] [id, ref, rubric, data, eqtd (decimal|null)].
+     * @return array[] [id, ref, rubric, data, eqtd (decimal|null), circuit, counted].
      */
     public function prepare(iterable $records, $agent): array {
         $lines = [];
@@ -98,7 +99,8 @@ class campaign_calculator {
             $trace = $this->settings->trace($rubric, $data, $agent);
             $eqtd = $trace && !$trace->error && $trace->exact instanceof decimal ? $trace->exact->round() : null;
             $lines[] = ['id' => (int) ($record->id ?? 0), 'ref' => (string) ($record->ref ?? ''), 'rubric' => $rubric,
-                'data' => $data, 'eqtd' => $eqtd];
+                'data' => $data, 'eqtd' => $eqtd, 'circuit' => $record->circuit ?? null,
+                'counted' => $record->counted ?? null];
         }
         return $lines;
     }
@@ -134,13 +136,18 @@ class campaign_calculator {
             $toconfirm = $realised && $this->rules->to_confirm($line['rubric'], $line['data']);
             $counted = $realised ? !$toconfirm && $this->rules->realised($line['rubric'], $line['data'])
                 : $this->rules->forecast($line['rubric'], $line['data']);
+            // Le jeu validé dit lui-même qu'une ligne refusée, exclue ou pour information ne compte pas.
+            if ($realised && ($line['counted'] ?? null) === false) {
+                $counted = false;
+            }
             $row = array_change_key_case($line['data'], CASE_LOWER);
             $row[line_attributes::RUBRIC] = $line['rubric'];
             $row[line_attributes::RAW_EQTD] = $line['eqtd'];
             $row[line_attributes::EQTD] = $line['eqtd'];
             $row[line_attributes::COUNTED] = $counted;
             $row[line_attributes::TO_CONFIRM] = $toconfirm;
-            $row[line_attributes::CIRCUIT] = $this->circuit($line, $agent);
+            $row[line_attributes::CIRCUIT] = ($line['circuit'] ?? null) !== null ? (string) $line['circuit']
+                : $this->circuit($line, $agent);
             $rows[] = $row;
         }
         $caps = $this->caps($agent, $lines, $rows);
