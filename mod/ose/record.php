@@ -66,8 +66,14 @@ if ($action === 'import' && $access->direction && !$access->agent && confirm_ses
     redirect($pageurl, get_string('recordimported', 'mod_ose', $created), null, \core\output\notification::NOTIFY_SUCCESS);
 }
 
-// Suppression (avec confirmation) et rétablissement d'une entrée.
-if ($access->agent && $recordid && in_array($action, ['delete', 'restore'], true)) {
+// Validation de toutes les entrées en attente d'une personne (direction).
+if ($action === 'validateall' && $access->agent && $access->direction && confirm_sesskey()) {
+    $count = record_manager::validate_all($campaign, $access->agent, (int) $USER->id);
+    redirect($pageurl, get_string('recordvalidatedall', 'mod_ose', $count), null, \core\output\notification::NOTIFY_SUCCESS);
+}
+
+// Suppression (avec confirmation), rétablissement et validation d'une entrée.
+if ($access->agent && $recordid && in_array($action, ['delete', 'restore', 'validate'], true)) {
     $record = $DB->get_record('ose_record', ['id' => $recordid, 'oseid' => $ose->id], '*', MUST_EXIST);
     if (!isset(record_manager::for_person((int) $ose->id, $access->agent, true)[$record->id])) {
         throw new moodle_exception('error:recordlocked', 'mod_ose');
@@ -87,8 +93,10 @@ if ($access->agent && $recordid && in_array($action, ['delete', 'restore'], true
     try {
         if ($action === 'delete') {
             record_manager::delete($campaign, $record, (int) $USER->id, $access->direction);
-        } else if ($access->direction) {
+        } else if ($access->direction && $action === 'restore') {
             record_manager::restore($campaign, $record, (int) $USER->id);
+        } else if ($access->direction) {
+            record_manager::validate($campaign, $record, (int) $USER->id);
         } else {
             throw new moodle_exception('error:recordlocked', 'mod_ose');
         }
@@ -144,9 +152,14 @@ if (!$access->agent) {
     foreach ($rubrics as $rubricid) {
         $table->head[] = format_string($settings->rubric($rubricid)['label']);
     }
+    $table->head[] = get_string('recordtovalidate', 'mod_ose');
     $table->head[] = get_string('actions');
     foreach ($agents as $agent) {
         $row = [s($agent->lastname . ' ' . $agent->firstname)];
+        $pending = 0;
+        foreach ($records[(int) $agent->id] ?? [] as $record) {
+            $pending += record_manager::is_pending($record) ? 1 : 0;
+        }
         foreach ($rubrics as $rubricid) {
             $year = 0;
             $all = 0;
@@ -158,6 +171,7 @@ if (!$access->agent) {
             }
             $row[] = get_string('recordcounts', 'mod_ose', (object) ['year' => $year, 'all' => $all]);
         }
+        $row[] = $pending ? ose_render_status_badge((string) $pending, 'badge-warning') : '–';
         $row[] = html_writer::link(
             new moodle_url('/mod/ose/record.php', $params + ['agentid' => $agent->id]),
             get_string('recordopen', 'mod_ose')
@@ -197,6 +211,16 @@ if (!$access->own) {
 }
 echo html_writer::tag('p', get_string($access->own ? 'records_help' : 'records_directionpersonhelp', 'mod_ose'));
 $records = record_manager::for_person((int) $ose->id, $agent, true);
+$pending = count(array_filter($records, [record_manager::class, 'is_pending']));
+if ($access->direction && $pending) {
+    $validateall = new moodle_url($pageurl, ['action' => 'validateall', 'sesskey' => sesskey()]);
+    echo $OUTPUT->notification(get_string('recordpendingcount', 'mod_ose', $pending), 'warning', false);
+    echo html_writer::div(html_writer::link(
+        $validateall,
+        get_string('recordvalidateall', 'mod_ose'),
+        ['class' => 'btn btn-primary']
+    ), 'mb-3');
+}
 $users = [];
 $userids = array_unique(array_merge(array_column($records, 'createdby'), array_column($records, 'usermodified')));
 if ($userids) {
@@ -240,6 +264,10 @@ foreach ($rubrics as $rubricid) {
         $by = get_string('recordorigin_' . $record->origin, 'mod_ose') . ($creator ? ' · ' . fullname($creator) : '');
         if ($record->state === record_manager::STATE_DELETED) {
             $by .= ' ' . ose_render_status_badge(get_string('recorddeleted', 'mod_ose'), 'badge-secondary');
+        } else if (record_manager::is_pending($record)) {
+            $by .= ' ' . ose_render_status_badge(get_string('recordpending', 'mod_ose'), 'badge-warning');
+        } else {
+            $by .= ' ' . ose_render_status_badge(get_string('recordvalidated', 'mod_ose'), 'badge-success');
         }
         $actions = [];
         if ($record->state === record_manager::STATE_ACTIVE && record_manager::can_edit($record, $access->direction)) {
@@ -247,6 +275,10 @@ foreach ($rubrics as $rubricid) {
             $actions[get_string('recordedit', 'mod_ose')] = new moodle_url('/mod/ose/record_edit.php', $editparams);
             $deleteparams = ['action' => 'delete', 'recordid' => $record->id];
             $actions[get_string('recorddelete', 'mod_ose')] = new moodle_url($pageurl, $deleteparams);
+            if ($access->direction && record_manager::is_pending($record)) {
+                $validateparams = ['action' => 'validate', 'recordid' => $record->id, 'sesskey' => sesskey()];
+                $actions[get_string('recordvalidate', 'mod_ose')] = new moodle_url($pageurl, $validateparams);
+            }
         } else if ($record->state === record_manager::STATE_DELETED && $access->direction) {
             $actions[get_string('recordrestore', 'mod_ose')] = new moodle_url($pageurl, ['action' => 'restore',
                 'recordid' => $record->id, 'sesskey' => sesskey()]);
@@ -330,6 +362,9 @@ function record_changes(stdClass $entry, ?array $rubric): string {
     if (!$before || $moved) {
         $was = $before ? s($period($before)) . ' → ' : '';
         $items[] = get_string('recordperiod', 'mod_ose') . ' : ' . $was . s($period($after));
+    }
+    if (empty($before['validated']) && !empty($after['validated'])) {
+        $items[] = get_string('recordvalidated', 'mod_ose');
     }
     return $items ? html_writer::alist($items, ['class' => 'list-unstyled mb-0 small']) : '–';
 }

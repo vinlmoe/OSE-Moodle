@@ -577,7 +577,9 @@ function ose_record_summary(stdClass $cm, stdClass $campaign, stdClass $access, 
         $data = (array) json_decode((string) $record->data, true);
         unset($data[$datefield]);
         $values = array_filter(array_map('strval', $data), 'strlen');
-        $items[] = s($manager::period($record)) . ' · ' . s(implode(' · ', $values));
+        $badge = $manager::is_pending($record)
+            ? ' ' . ose_render_status_badge(get_string('recordpending', 'mod_ose'), 'badge-warning') : '';
+        $items[] = s($manager::period($record)) . ' · ' . s(implode(' · ', $values)) . $badge;
     }
     $html = html_writer::tag('p', get_string('recordinyear', 'mod_ose', format_string($rubric['label'])));
     $html .= $items ? html_writer::alist($items) : html_writer::tag(

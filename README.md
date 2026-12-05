@@ -46,7 +46,8 @@ notification, réclamations), tableau CNECA avec code de vérification, tableaux
 exports groupés. La version 0.14.0 ajoute l'extrait annuel HTML, autonome et sauvegardable, à
 l'en-tête de l'établissement, avec le tableau CNECA conforme en image filigranée (logo et texte). La
 version 0.15.0 ajoute le dossier permanent : formations et expertises déclarées à tout moment, par
-l'agent ou la direction, conservées d'une année sur l'autre et tracées. La clôture
+l'agent ou la direction, conservées d'une année sur l'autre et tracées ; depuis la 0.15.1, une
+entrée validée par la direction n'est plus modifiable que par elle. La clôture
 vient avec le prompt 10.
 
 ## Le circuit

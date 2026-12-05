@@ -6,6 +6,24 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+## mod_ose 0.15.1 — 2026-12-17
+
+Version 2026121700, alpha. Schéma : champs `validated` et `validatedby` de `ose_record` ; à la
+mise à jour, les entrées saisies par la direction, et celles d'un agent qu'elle a déjà modifiées,
+sont marquées validées.
+
+### Ajouté
+
+- Dossier permanent : validation par la direction (une entrée, ou toutes celles en attente d'une
+  personne), tracée dans l'historique et au journal (`record_validate`) ; colonne « À valider »
+  dans la vue d'ensemble, badges « À valider » et « Validée ».
+
+### Modifié
+
+- Une entrée validée, ou saisie ou modifiée par la direction, n'est plus modifiable ni
+  supprimable par l'agent : seule la direction la met à jour. Une adresse de modification forcée
+  renvoie au dossier avec un message.
+
 ## mod_ose 0.15.0 — 2026-12-16
 
 Version 2026121600, alpha. Schéma : tables `ose_record` et `ose_record_history`. Nouvelle capacité

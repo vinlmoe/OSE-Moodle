@@ -96,7 +96,7 @@ class provider implements
             'ose_plan_line' => ['agentid', 'data', 'origdata', 'reason', 'decidedby', 'usermodified'],
             'ose_line_change' => ['agentid', 'basedata', 'sourcedata', 'linedata', 'state', 'decidedby', 'timedecided'],
             'ose_record' => ['userid', 'hrid', 'lastname', 'firstname', 'rubric', 'data', 'startdate', 'enddate', 'origin',
-                'state', 'createdby', 'usermodified', 'timecreated', 'timemodified'],
+                'state', 'createdby', 'usermodified', 'timecreated', 'timemodified', 'validated', 'validatedby'],
             'ose_record_history' => ['action', 'olddata', 'newdata', 'userid', 'timecreated'],
             'ose_thesis_role' => ['studentid', 'studentname', 'title', 'defensedate', 'role', 'teacherid', 'teachername',
                 'agentid', 'timesnapshot'],
@@ -133,6 +133,7 @@ class provider implements
             "SELECT r.oseid, r.userid FROM {ose_record} r",
             "SELECT r.oseid, r.createdby AS userid FROM {ose_record} r",
             "SELECT r.oseid, r.usermodified AS userid FROM {ose_record} r",
+            "SELECT r.oseid, r.validatedby AS userid FROM {ose_record} r",
             "SELECT r.oseid, h.userid FROM {ose_record_history} h JOIN {ose_record} r ON r.id = h.recordid",
             "SELECT c.oseid, c.usermodified AS userid FROM {ose_campaign} c",
             "SELECT l.oseid, l.userid FROM {ose_log} l",
@@ -674,7 +675,9 @@ class provider implements
         foreach ($records as $row) {
             $activities['records'][] = ['rubric' => $row->rubric, 'data' => json_decode((string) $row->data, true),
                 'start' => transform::date($row->startdate), 'end' => $row->enddate ? transform::date($row->enddate) : '',
-                'origin' => $row->origin, 'state' => $row->state, 'history' => $histories[$row->id] ?? []];
+                'origin' => $row->origin, 'state' => $row->state,
+                'validated' => $row->validated ? transform::datetime($row->validated) : '',
+                'history' => $histories[$row->id] ?? []];
         }
         $where = "WHERE c.oseid = :oseid AND (t.teacherid = :teacher OR t.studentid = :student) ORDER BY t.id";
         $params = ['oseid' => $oseid, 'teacher' => $userid, 'student' => $userid];
@@ -968,7 +971,7 @@ class provider implements
             $DB->delete_records_select('ose_record_history', $recordsql, ['oseid' => $oseid] + $ownparams);
             $DB->delete_records_select('ose_record', "oseid = :oseid AND userid $ownsql", ['oseid' => $oseid] + $ownparams);
         }
-        foreach (['createdby', 'usermodified'] as $field) {
+        foreach (['createdby', 'usermodified', 'validatedby'] as $field) {
             [$sql, $params] = $who($field);
             $DB->set_field_select('ose_record', $field, 0, "oseid = :oseid AND $sql", ['oseid' => $oseid] + $params);
         }

@@ -207,7 +207,8 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         // Dossier permanent : il appartient à l'activité, pas à une campagne.
         $records = new backup_nested_element('records');
         $record = new backup_nested_element('record', ['id'], ['userid', 'hrid', 'lastname', 'firstname', 'rubric', 'data',
-            'startdate', 'enddate', 'origin', 'state', 'createdby', 'timecreated', 'timemodified', 'usermodified']);
+            'startdate', 'enddate', 'origin', 'state', 'createdby', 'timecreated', 'timemodified', 'usermodified', 'validated',
+            'validatedby']);
         $recordhistories = new backup_nested_element('recordhistories');
         $recordhistory = new backup_nested_element('recordhistory', ['id'], ['action', 'olddata', 'newdata', 'userid',
             'timecreated']);
@@ -347,6 +348,7 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $record->annotate_ids('user', 'userid');
         $record->annotate_ids('user', 'createdby');
         $record->annotate_ids('user', 'usermodified');
+        $record->annotate_ids('user', 'validatedby');
         $recordhistory->annotate_ids('user', 'userid');
         $campaign->annotate_ids('user', 'usermodified');
         $head->annotate_ids('user', 'userid');

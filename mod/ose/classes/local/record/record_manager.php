@@ -30,6 +30,10 @@ use mod_ose\local\prefill\settings;
  * date de fin est en cours et vaut pour chaque année. Rien n'est effacé : une suppression est
  * un état, et chaque geste est écrit à l'historique avec les valeurs avant et après.
  *
+ * Validation : une entrée saisie par l'agent reste modifiable par lui tant que la direction ne
+ * l'a pas validée ; une fois validée, ou si la direction l'a saisie ou modifiée, seule la
+ * direction peut encore la mettre à jour.
+ *
  * @package   mod_ose
  * @copyright 2026 Sébastien Lefebvre
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -348,6 +352,11 @@ class record_manager {
             $record->enddate = $enddate;
             $record->timemodified = $now;
             $record->usermodified = $userid;
+            if ($direction) {
+                // Mise à jour par la direction : l'entrée est validée, l'agent ne la modifie plus.
+                $record->validated = $now;
+                $record->validatedby = $userid;
+            }
             $DB->update_record('ose_record', $record);
             $action = 'update';
         } else {
@@ -355,7 +364,8 @@ class record_manager {
             $record = (object) (self::person($agent) + ['oseid' => $campaign->oseid, 'rubric' => $rubricid, 'data' => $json,
                 'startdate' => $startdate, 'enddate' => $enddate,
                 'origin' => $direction ? self::ORIGIN_DIRECTION : self::ORIGIN_AGENT, 'state' => self::STATE_ACTIVE,
-                'createdby' => $userid, 'timecreated' => $now, 'timemodified' => $now, 'usermodified' => $userid]);
+                'createdby' => $userid, 'timecreated' => $now, 'timemodified' => $now, 'usermodified' => $userid,
+                'validated' => $direction ? $now : 0, 'validatedby' => $direction ? $userid : 0]);
             $record->id = $DB->insert_record('ose_record', $record);
             $action = 'add';
         }
@@ -385,6 +395,61 @@ class record_manager {
      */
     public static function restore(\stdClass $campaign, \stdClass $record, int $userid): void {
         self::set_state($campaign, $record, self::STATE_ACTIVE, 'restore', $userid, true);
+    }
+
+    /**
+     * Valide une entrée saisie par l'agent (direction) : l'agent ne peut plus la modifier ni la
+     * supprimer.
+     *
+     * @param \stdClass $campaign Campagne où le geste est fait.
+     * @param \stdClass $record Entrée.
+     * @param int $userid Auteur.
+     */
+    public static function validate(\stdClass $campaign, \stdClass $record, int $userid): void {
+        global $DB;
+
+        if ($record->state !== self::STATE_ACTIVE || !empty($record->validated)) {
+            throw new \moodle_exception('error:recordlocked', 'mod_ose');
+        }
+        $now = time();
+        $before = self::snapshot($record);
+        $transaction = $DB->start_delegated_transaction();
+        $record->validated = $now;
+        $record->validatedby = $userid;
+        $record->timemodified = $now;
+        $record->usermodified = $userid;
+        $DB->update_record('ose_record', $record);
+        self::trace($campaign, $record, 'validate', $before, $userid, $now);
+        $transaction->allow_commit();
+    }
+
+    /**
+     * Valide toutes les entrées en attente d'une personne (direction).
+     *
+     * @param \stdClass $campaign Campagne où le geste est fait.
+     * @param \stdClass $agent Personne.
+     * @param int $userid Auteur.
+     * @return int Entrées validées.
+     */
+    public static function validate_all(\stdClass $campaign, \stdClass $agent, int $userid): int {
+        $count = 0;
+        foreach (self::for_person((int) $campaign->oseid, $agent) as $record) {
+            if (self::is_pending($record)) {
+                self::validate($campaign, $record, $userid);
+                $count++;
+            }
+        }
+        return $count;
+    }
+
+    /**
+     * L'entrée attend-elle la validation de la direction ?
+     *
+     * @param \stdClass $record Entrée.
+     * @return bool
+     */
+    public static function is_pending(\stdClass $record): bool {
+        return $record->state === self::STATE_ACTIVE && empty($record->validated);
     }
 
     /**
@@ -422,14 +487,16 @@ class record_manager {
     }
 
     /**
-     * Qui peut modifier l'entrée : la direction toujours, l'agent seulement les siennes.
+     * Qui peut modifier l'entrée : la direction toujours, l'agent seulement les siennes tant
+     * qu'elles ne sont pas validées.
      *
      * @param \stdClass $record Entrée.
      * @param bool $direction La personne agit-elle pour la direction ?
      * @return bool
      */
     public static function can_edit(\stdClass $record, bool $direction): bool {
-        return $direction || ($record->origin === self::ORIGIN_AGENT && $record->state === self::STATE_ACTIVE);
+        return $direction || ($record->origin === self::ORIGIN_AGENT && $record->state === self::STATE_ACTIVE
+            && empty($record->validated));
     }
 
     /**
@@ -440,7 +507,8 @@ class record_manager {
      */
     private static function snapshot(\stdClass $record): array {
         return ['data' => (array) json_decode((string) $record->data, true), 'startdate' => (int) $record->startdate,
-            'enddate' => (int) $record->enddate, 'state' => (string) $record->state];
+            'enddate' => (int) $record->enddate, 'state' => (string) $record->state,
+            'validated' => (int) ($record->validated ?? 0)];
     }
 
     /**
@@ -448,7 +516,7 @@ class record_manager {
      *
      * @param \stdClass $campaign Campagne.
      * @param \stdClass $record Entrée.
-     * @param string $action add, update, delete ou restore.
+     * @param string $action add, update, delete, restore ou validate.
      * @param array|null $before Valeurs avant.
      * @param int $userid Auteur.
      * @param int $now Instant.

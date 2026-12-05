@@ -405,9 +405,10 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $data = (object) $data;
         $oldid = $data->id;
         $data->oseid = $this->get_new_parentid('ose');
-        foreach (['userid', 'createdby', 'usermodified'] as $field) {
-            $data->$field = $this->mapped_user($data->$field);
+        foreach (['userid', 'createdby', 'usermodified', 'validatedby'] as $field) {
+            $data->$field = $this->mapped_user($data->$field ?? 0);
         }
+        $data->validated = $data->validated ?? ($data->origin === 'direction' ? $data->timecreated : 0);
         $newid = $DB->insert_record('ose_record', $data);
         $this->set_mapping('ose_record', $oldid, $newid);
     }

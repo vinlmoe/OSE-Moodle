@@ -242,6 +242,77 @@ final class record_test extends \advanced_testcase {
     }
 
     /**
+     * Une fois validée par la direction, l'entrée de l'agent n'est plus modifiable que par elle.
+     */
+    public function test_validation_locks_entry(): void {
+        global $DB;
+
+        $huet = $this->agents['second']['Huet'];
+        $admin = (int) get_admin()->id;
+        $values = ['organisme' => 'Anses', 'heures' => '10'];
+        $entry = $this->save($huet, 'expertises', $values, make_timestamp(2026, 9, 1));
+        $this->assertTrue(record_manager::is_pending($entry));
+        $this->assertTrue(record_manager::can_edit($entry, false));
+
+        // En attente : l'agent la modifie encore.
+        $values['heures'] = '12';
+        $entry = $this->save($huet, 'expertises', $values, make_timestamp(2026, 9, 1), 0, false, $entry);
+
+        // La direction valide : l'agent ne peut plus ni la modifier ni la supprimer.
+        record_manager::validate($this->second, $entry, $admin);
+        $entry = $DB->get_record('ose_record', ['id' => $entry->id]);
+        $this->assertFalse(record_manager::is_pending($entry));
+        $this->assertSame($admin, (int) $entry->validatedby);
+        $this->assertFalse(record_manager::can_edit($entry, false));
+        foreach (['update', 'delete'] as $gesture) {
+            try {
+                if ($gesture === 'update') {
+                    $values['heures'] = '99';
+                    $this->save($huet, 'expertises', $values, make_timestamp(2026, 9, 1), 0, false, $entry);
+                } else {
+                    record_manager::delete($this->second, $entry, (int) $huet->userid, false);
+                }
+                $this->fail('L\'agent ne touche plus une entrée validée (' . $gesture . ').');
+            } catch (\moodle_exception $error) {
+                $this->assertSame('error:recordlocked', $error->errorcode);
+            }
+        }
+        $this->assertSame('12', json_decode($DB->get_field('ose_record', 'data', ['id' => $entry->id]), true)['heures']);
+        // Une validation déjà faite ne se refait pas.
+        try {
+            record_manager::validate($this->second, $entry, $admin);
+            $this->fail('Une entrée validée ne se valide pas deux fois.');
+        } catch (\moodle_exception $error) {
+            $this->assertSame('error:recordlocked', $error->errorcode);
+        }
+
+        // La direction, seule, la met à jour ; elle reste validée et l'historique garde chaque geste.
+        $values['heures'] = '15';
+        $entry = $this->save($huet, 'expertises', $values, make_timestamp(2026, 9, 1), 0, true, $entry);
+        $this->assertFalse(record_manager::can_edit($entry, false));
+        $history = array_values(record_manager::history([$entry->id]));
+        $this->assertSame(['update', 'validate', 'update', 'add'], array_column($history, 'action'));
+        $this->assertSame(0, json_decode($history[1]->olddata, true)['validated']);
+        $this->assertTrue($DB->record_exists('ose_log', ['action' => 'record_validate', 'objectid' => $entry->id]));
+
+        // Une entrée en attente, modifiée par la direction, est validée par ce geste.
+        $other = $this->save($huet, 'expertises', ['organisme' => 'EFSA'], make_timestamp(2026, 9, 1));
+        $changed = ['organisme' => 'EFSA', 'heures' => '3'];
+        $other = $this->save($huet, 'expertises', $changed, make_timestamp(2026, 9, 1), 0, true, $other);
+        $this->assertFalse(record_manager::is_pending($other));
+        $this->assertFalse(record_manager::can_edit($other, false));
+
+        // Tout valider d'un coup : seules les entrées en attente de la personne.
+        $this->save($huet, 'expertises', ['organisme' => 'OMS'], make_timestamp(2026, 9, 1));
+        $training = ['formation' => 'Pédagogie', 'date' => '2026-10-15', 'realisee' => $this->settings->text('realise_defaut')];
+        $this->save($huet, 'formations', $training);
+        $lenoir = $this->save($this->agents['second']['Lenoir'], 'expertises', ['organisme' => 'OIE'], make_timestamp(2026, 9, 1));
+        $this->assertSame(2, record_manager::validate_all($this->second, $huet, $admin));
+        $this->assertSame(0, record_manager::validate_all($this->second, $huet, $admin));
+        $this->assertTrue(record_manager::is_pending($DB->get_record('ose_record', ['id' => $lenoir->id])));
+    }
+
+    /**
      * Qui ouvre quel dossier.
      */
     public function test_access(): void {

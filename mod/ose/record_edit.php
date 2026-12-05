@@ -51,18 +51,19 @@ $settings = new settings((int) $campaign->id);
 if (!record_manager::is_permanent($settings, $rubricid)) {
     throw new moodle_exception('error:recordrubric', 'mod_ose');
 }
+$backurl = new moodle_url('/mod/ose/record.php', $params + ($access->own && !$agentid ? [] : ['agentid' => $agent->id]));
 $record = null;
 if ($recordid) {
     $record = $DB->get_record('ose_record', ['id' => $recordid, 'oseid' => $ose->id, 'rubric' => $rubricid], '*', MUST_EXIST);
-    if (
-        !isset(record_manager::for_person((int) $ose->id, $agent)[$record->id])
-            || !record_manager::can_edit($record, $access->direction)
-    ) {
+    if (!isset(record_manager::for_person((int) $ose->id, $agent)[$record->id])) {
         throw new moodle_exception('error:recordlocked', 'mod_ose');
+    }
+    if (!record_manager::can_edit($record, $access->direction)) {
+        // Entrée validée : seule la direction la met à jour.
+        redirect($backurl, get_string('error:recordlocked', 'mod_ose'), null, \core\output\notification::NOTIFY_WARNING);
     }
 }
 
-$backurl = new moodle_url('/mod/ose/record.php', $params + ($access->own && !$agentid ? [] : ['agentid' => $agent->id]));
 $pageurl = new moodle_url('/mod/ose/record_edit.php', $params + ['agentid' => $agentid, 'rubric' => $rubricid,
     'recordid' => $recordid]);
 $rubric = $settings->rubric($rubricid);

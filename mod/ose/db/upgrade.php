@@ -315,5 +315,24 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026121600, 'ose');
     }
 
+    if ($oldversion < 2026121700) {
+        // Dossier permanent : validation par la direction, qui verrouille l'entrée pour l'agent.
+        $table = new xmldb_table('ose_record');
+        foreach (['validated', 'validatedby'] as $name) {
+            $field = new xmldb_field($name, XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        // Les entrées saisies par la direction sont validées de fait ; celles d'un agent que la
+        // direction a déjà mises à jour le sont aussi, par sa dernière mise à jour.
+        $DB->execute("UPDATE {ose_record} SET validated = timecreated, validatedby = createdby
+                       WHERE origin = :origin AND validated = 0", ['origin' => 'direction']);
+        $sql = "UPDATE {ose_record} SET validated = timemodified, validatedby = usermodified
+                 WHERE validated = 0 AND state = :state AND usermodified <> 0 AND usermodified <> createdby";
+        $DB->execute($sql, ['state' => 'active']);
+        upgrade_mod_savepoint(true, 2026121700, 'ose');
+    }
+
     return true;
 }

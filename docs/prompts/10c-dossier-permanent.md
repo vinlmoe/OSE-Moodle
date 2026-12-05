@@ -39,3 +39,19 @@ CRITÈRES D'ACCEPTATION
   dossier (« aucune ») : reprises comme avant.
 - phpcs sans écart, suite verte, Behat vert, version.php et CHANGELOG.md à jour.
 ```
+
+## Complément (0.15.1) : validation par la direction
+
+Demande : « Une fois validé par la direction plus de modifications possible seul la direction peu
+faire une mise a jour ».
+
+```
+- Champs validated (date, 0 = à valider) et validatedby sur ose_record.
+- L'agent modifie ou supprime son entrée tant qu'elle est à valider ; validée, ou saisie ou
+  modifiée par la direction, seule la direction la met à jour (et elle reste validée).
+- Direction : « Valider » sur une entrée, « Tout valider » sur un dossier, colonne « À valider »
+  dans la vue d'ensemble ; geste tracé (historique, journal record_validate).
+- Mise à jour : entrées de la direction validées, et celles d'un agent déjà modifiées par
+  quelqu'un d'autre que leur auteur.
+- Sauvegarde, restauration, confidentialité (validatedby), tests.
+```
