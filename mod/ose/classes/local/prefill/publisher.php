@@ -17,6 +17,9 @@
 namespace mod_ose\local\prefill;
 
 use mod_ose\local\campaign_manager;
+use mod_ose\local\declaration\declaration_manager;
+use mod_ose\local\declaration\line_rules;
+use mod_ose\local\declaration\line_store;
 use mod_ose\local\department_manager;
 use mod_ose\local\journal;
 use mod_ose\local\notification\mailer;
@@ -224,16 +227,17 @@ class publisher {
                     ['campaignid' => $campaign->id, 'agentid' => $agent->id],
                     'rubric, ref'
                 );
+                $rules = new line_rules(new settings((int) $campaign->id));
                 foreach ($lines as $line) {
                     $initialid = self::freeze($publicationid, $line, $now);
-                    $DB->insert_record('ose_line', (object) ['campaignid' => $campaign->id, 'agentid' => $agent->id,
-                        'rubric' => $line->rubric, 'ref' => $line->ref, 'origin' => self::ORIGIN_PREFILL,
-                        'initialid' => $initialid, 'runid' => $runid, 'data' => $line->data, 'eqtd' => $line->eqtd,
-                        'flags' => $line->flags, 'timecreated' => $now, 'timemodified' => $now, 'usermodified' => $USER->id]);
+                    line_store::insert($rules, $agent, ['rubric' => $line->rubric, 'ref' => $line->ref,
+                        'origin' => self::ORIGIN_PREFILL, 'initialid' => $initialid, 'runid' => $runid, 'data' => $line->data,
+                        'flags' => $line->flags], (int) $USER->id, $now);
                     $count++;
                 }
                 $lines->close();
                 $DB->set_field('ose_publication', 'linecount', $count, ['id' => $publicationid]);
+                declaration_manager::create((int) $campaign->id, (int) $agent->id, (int) $USER->id, $now);
                 self::queue_mails($campaign, $agent, mailer::TYPE_PUBLISHED, (int) $agent->id, true);
                 $transaction->allow_commit();
             } catch (\Throwable $e) {
@@ -319,11 +323,21 @@ class publisher {
                                          ORDER BY pl.agentid, pl.id", ['campaignid' => $campaign->id]);
         $now = time();
         $added = [];
+        $rules = new line_rules(new settings((int) $campaign->id));
+        $agents = [];
         foreach ($records as $line) {
-            $DB->insert_record('ose_line', (object) ['campaignid' => $campaign->id, 'agentid' => $line->agentid,
-                'rubric' => $line->rubric, 'ref' => $line->ref, 'origin' => self::ORIGIN_ESTABLISHMENT, 'initialid' => null,
-                'runid' => $run->id, 'data' => $line->data, 'eqtd' => $line->eqtd, 'flags' => $line->flags,
-                'timecreated' => $now, 'timemodified' => $now, 'usermodified' => (int) $USER->id]);
+            $agents[$line->agentid] = $agents[$line->agentid] ?? $DB->get_record('ose_agent', ['id' => $line->agentid]);
+            if (!$agents[$line->agentid]) {
+                continue;
+            }
+            line_store::insert(
+                $rules,
+                $agents[$line->agentid],
+                ['rubric' => $line->rubric, 'ref' => $line->ref,
+                'origin' => self::ORIGIN_ESTABLISHMENT, 'runid' => $run->id, 'data' => $line->data, 'flags' => $line->flags],
+                (int) $USER->id,
+                $now
+            );
             $added[(int) $line->agentid] = ($added[(int) $line->agentid] ?? 0) + 1;
         }
         $records->close();

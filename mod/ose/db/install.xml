@@ -688,6 +688,10 @@
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="usermodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="origdata" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Valeurs a l arrivee de la ligne dans la declaration : celles de l initiale ou du complement."/>
+        <FIELD NAME="version" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Augmente a chaque enregistrement : un envoi sur une version perimee est refuse."/>
+        <FIELD NAME="status" TYPE="char" LENGTH="20" NOTNULL="true" DEFAULT="ok" SEQUENCE="false" COMMENT="ok, toconfirm ou incomplete."/>
+        <FIELD NAME="changed" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="1 si une valeur differe de origdata."/>
       </FIELDS>
       <KEYS>
         <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
@@ -698,6 +702,57 @@
       <INDEXES>
         <INDEX NAME="campaignid-ref" UNIQUE="true" FIELDS="campaignid, ref"/>
         <INDEX NAME="campaignid-agentid-rubric" UNIQUE="false" FIELDS="campaignid, agentid, rubric"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="ose_line_history" COMMENT="Versions successives d une ligne de declaration : qui, quand, ancienne et nouvelle valeur.">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="campaignid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="agentid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="lineid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="ref" TYPE="char" LENGTH="20" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="action" TYPE="char" LENGTH="20" NOTNULL="true" SEQUENCE="false" COMMENT="add, update ou delete."/>
+        <FIELD NAME="olddata" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="newdata" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="oldeqtd" TYPE="number" LENGTH="12" NOTNULL="false" SEQUENCE="false" DECIMALS="4"/>
+        <FIELD NAME="neweqtd" TYPE="number" LENGTH="12" NOTNULL="false" SEQUENCE="false" DECIMALS="4"/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="campaignid" TYPE="foreign" FIELDS="campaignid" REFTABLE="ose_campaign" REFFIELDS="id"/>
+        <KEY NAME="agentid" TYPE="foreign" FIELDS="agentid" REFTABLE="ose_agent" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="lineid" UNIQUE="false" FIELDS="lineid"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="ose_declaration" COMMENT="Etat de la declaration d un agent pour une campagne.">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="campaignid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="agentid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="state" TYPE="char" LENGTH="30" NOTNULL="true" DEFAULT="tocomplete" SEQUENCE="false" COMMENT="tocomplete, submitted, inreview, awaiting, validated, reopened ou notsubmitted."/>
+        <FIELD NAME="duedate" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Echeance propre a une reouverture ; 0 : celle de la campagne."/>
+        <FIELD NAME="submitcount" TYPE="int" LENGTH="4" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timesubmitted" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="submittedby" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="attestation" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Attestation sur l honneur cochee a la soumission."/>
+        <FIELD NAME="timerecalled" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="treatment" TYPE="char" LENGTH="20" NOTNULL="true" DEFAULT="" SEQUENCE="false" COMMENT="Non deposee : initial si le gestionnaire la traite sur la base de l initiale."/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="usermodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="campaignid" TYPE="foreign" FIELDS="campaignid" REFTABLE="ose_campaign" REFFIELDS="id"/>
+        <KEY NAME="agentid" TYPE="foreign" FIELDS="agentid" REFTABLE="ose_agent" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="campaignid-agentid" UNIQUE="true" FIELDS="campaignid, agentid"/>
+        <INDEX NAME="campaignid-state" UNIQUE="false" FIELDS="campaignid, state"/>
       </INDEXES>
     </TABLE>
   </TABLES>

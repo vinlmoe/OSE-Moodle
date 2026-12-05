@@ -1,0 +1,124 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_ose/declaration_grid
+
+    Grille d'une rubrique de la déclaration : une ligne du tableau par ligne de déclaration, une
+    colonne par champ du paramétrage. Les cellules modifiables sont des champs de formulaire ;
+    le formulaire s'enregistre par les boutons « Enregistrer » en tête et en pied. Le module
+    mod_ose/declaration_grid enregistre en plus chaque cellule dès qu'elle est quittée et annonce
+    le résultat dans la zone d'état.
+
+    Context variables required for this template:
+    * formurl - URL de soumission (POST).
+    * hidden - Champs cachés : liste de {name, value}.
+    * editable - Au moins une cellule modifiable : boutons d'enregistrement affichés.
+    * refheader - En-tête (HTML) de la colonne de l'identifiant, lien de tri.
+    * eqtdheader - En-tête (HTML) de la colonne eqTD, lien de tri.
+    * columns - Liste de {id, label, header (HTML, lien de tri), required}.
+    * rows - Liste de {lineid, ref, version, rowclass, eqtd, state, actions, rowerrors, hasrowerrors,
+      cells: [{field, name, inputid, value, display, editable, isselect, options: [{value, label, selected}],
+      inputtype, inputmode, label, error, haserror, iscomment}]}.
+    * colspan - Nombre de colonnes du tableau.
+    * cmid - Module de cours, pour la fonction externe.
+
+    Example context (json):
+    {
+        "formurl": "https://example.com/mod/ose/declaration.php",
+        "hidden": [{"name": "id", "value": "3"}],
+        "editable": true,
+        "refheader": "Line", "eqtdheader": "eqTD",
+        "columns": [{"id": "hours", "label": "Hours", "header": "Hours", "required": true}],
+        "rows": [{"lineid": 7, "ref": "COURS_00001", "version": 2, "rowclass": "", "eqtd": "3",
+            "state": {"badges": [], "hasbadges": false, "messages": [], "hasmessages": false},
+            "actions": [{"label": "Details", "url": "https://example.com/mod/ose/declaration_line.php?id=3&lineid=7",
+                "class": "btn btn-sm btn-secondary mr-1 mb-1"}],
+            "rowerrors": [], "hasrowerrors": false,
+            "cells": [{"field": "hours", "name": "line[7][hours]", "inputid": "ose-line-7-hours", "value": "2", "display": "2", "editable": true,
+                "isselect": false, "options": [], "inputtype": "text", "inputmode": "decimal", "label": "Hours, COURS_00001",
+                "error": "", "haserror": false, "iscomment": false}]}],
+        "colspan": 5,
+        "cmid": 3
+    }
+}}
+<form method="post" action="{{formurl}}" class="ose-declaration-form" data-ose-declaration-grid data-cmid="{{cmid}}">
+    {{#hidden}}
+    <input type="hidden" name="{{name}}" value="{{value}}">
+    {{/hidden}}
+    {{#editable}}
+    <div class="mb-2">
+        <button type="submit" name="save" value="1" class="btn btn-primary">{{#str}} save, mod_ose {{/str}}</button>
+    </div>
+    {{/editable}}
+    <div class="sr-only" role="status" aria-live="polite" data-ose-grid-status></div>
+    <div class="table-responsive mb-2">
+        <table class="table table-sm table-bordered ose-declaration-grid">
+            <thead>
+                <tr>
+                    <th scope="col" class="text-nowrap">{{{refheader}}}</th>
+                    {{#columns}}
+                    <th scope="col" class="text-nowrap">{{{header}}}{{#required}} <abbr class="text-danger" title="{{#str}} required {{/str}}">*</abbr>{{/required}}</th>
+                    {{/columns}}
+                    <th scope="col" class="text-nowrap">{{{eqtdheader}}}</th>
+                    <th scope="col" class="text-nowrap">{{#str}} linestate, mod_ose {{/str}}</th>
+                    <th scope="col" class="text-nowrap">{{#str}} actions {{/str}}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {{#rows}}
+                <tr class="{{rowclass}}" data-ose-line="{{lineid}}" data-ose-version="{{version}}">
+                    <th scope="row" class="align-middle text-nowrap">{{ref}}<input type="hidden" name="version[{{lineid}}]" value="{{version}}" data-ose-version-input><span class="d-block small text-danger font-weight-normal" data-ose-row-error></span></th>
+                    {{#cells}}
+                    <td class="p-1{{#haserror}} table-danger{{/haserror}}" data-ose-cell="{{field}}">
+                        {{#editable}}
+                        {{#isselect}}
+                        <label class="sr-only" for="{{inputid}}">{{label}}</label>
+                        <select name="{{name}}" id="{{inputid}}" class="custom-select custom-select-sm" data-ose-field="{{field}}"{{#iscomment}} data-ose-comment{{/iscomment}}>
+                            {{#options}}<option value="{{value}}"{{#selected}} selected{{/selected}}>{{label}}</option>{{/options}}
+                        </select>
+                        {{/isselect}}
+                        {{^isselect}}
+                        <label class="sr-only" for="{{inputid}}">{{label}}</label>
+                        <input type="{{inputtype}}" name="{{name}}" id="{{inputid}}" value="{{value}}" class="form-control form-control-sm ose-grid-input{{#iscomment}} ose-grid-comment{{/iscomment}}"
+                            inputmode="{{inputmode}}" autocomplete="off" data-ose-field="{{field}}"{{#iscomment}} data-ose-comment{{/iscomment}}>
+                        {{/isselect}}
+                        {{/editable}}
+                        {{^editable}}{{display}}{{/editable}}
+                        <span class="d-block small text-danger" data-ose-cell-error>{{error}}</span>
+                    </td>
+                    {{/cells}}
+                    <td class="align-middle text-right text-nowrap" data-ose-eqtd>{{eqtd}}</td>
+                    <td class="align-middle" data-ose-state>{{#state}}{{> mod_ose/declaration_line_state }}{{/state}}</td>
+                    <td class="align-middle text-nowrap">{{> mod_ose/actions }}</td>
+                </tr>
+                {{#hasrowerrors}}
+                <tr class="table-danger">
+                    <td colspan="{{colspan}}" class="small text-danger">
+                        {{#rowerrors}}<span class="d-block">{{.}}</span>{{/rowerrors}}
+                    </td>
+                </tr>
+                {{/hasrowerrors}}
+                {{/rows}}
+            </tbody>
+        </table>
+    </div>
+    {{#editable}}
+    <div class="mb-3">
+        <button type="submit" name="save" value="1" class="btn btn-primary">{{#str}} save, mod_ose {{/str}}</button>
+    </div>
+    {{/editable}}
+</form>

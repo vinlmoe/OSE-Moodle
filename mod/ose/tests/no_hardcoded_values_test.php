@@ -90,6 +90,18 @@ final class no_hardcoded_values_test extends \advanced_testcase {
         foreach (glob($CFG->dirroot . '/mod/ose/db/presets/*.json') as $file) {
             $content = json_decode(file_get_contents($file), true);
             $this->assertIsArray($content, $file);
+            // Identifiants de rubrique, de champ et d'indicateur : le code peut les nommer. Une
+            // variable qui ne contient que de tels identifiants désigne des champs, pas une valeur métier.
+            $ids = array_merge(array_column($content['rubrics'], 'id'), array_column($content['synthesis'], 'id'));
+            foreach ($content['rubrics'] as $rubric) {
+                $ids = array_merge($ids, array_column($rubric['fields'], 'id'));
+            }
+            foreach ($content['variables'] as $index => $variable) {
+                $words = array_map('trim', explode(',', (string) $variable['value']));
+                if (!array_diff($words, $ids)) {
+                    unset($content['variables'][$index]);
+                }
+            }
             foreach (['lists', 'variables', 'tables'] as $section) {
                 foreach ($content[$section] as $item) {
                     $collect($item['label']);

@@ -64,6 +64,10 @@ class behat_mod_ose extends behat_base {
             'publications' => 'hal_review.php',
             'reassign' => 'reassign.php',
             'pre-filling' => 'prefill.php',
+            'my declaration' => 'declaration.php',
+            'declarations' => 'declarations.php',
+            'my department' => 'department.php',
+            'forecast summary' => 'forecast.php',
         ];
         $key = strtolower($type);
         if (!isset($pages[$key])) {

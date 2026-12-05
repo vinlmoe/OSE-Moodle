@@ -35,7 +35,7 @@ require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
 final class backup_restore_test extends \advanced_testcase {
     /** @var string[] Tables du préremplissage et de la publication. */
     const PREFILL_TABLES = ['ose_prefill_run', 'ose_line_key', 'ose_prefill_proposal', 'ose_prefill_line', 'ose_publication',
-        'ose_line_initial', 'ose_line'];
+        'ose_line_initial', 'ose_line', 'ose_line_history', 'ose_declaration'];
 
     /**
      * Sauvegarde un cours et le restaure dans un nouveau cours.
@@ -456,9 +456,18 @@ final class backup_restore_test extends \advanced_testcase {
         $initialid = $DB->insert_record('ose_line_initial', (object) ['campaignid' => $campaign->id, 'agentid' => $sheet->id,
             'publicationid' => $publicationid, 'rubric' => 'missions', 'ref' => 'MIS_00001', 'origin' => 'prefill',
             'data' => $data, 'eqtd' => 2, 'flags' => '', 'timecreated' => $now]);
-        $DB->insert_record('ose_line', (object) ['campaignid' => $campaign->id, 'agentid' => $sheet->id, 'rubric' => 'missions',
-            'ref' => 'MIS_00001', 'origin' => 'prefill', 'initialid' => $initialid, 'runid' => $runid, 'data' => $data,
-            'eqtd' => 2, 'flags' => '', 'timecreated' => $now, 'timemodified' => $now, 'usermodified' => $agent->id]);
+        $changed = json_encode(['intitule' => 'Réunion A', 'heures' => 3], JSON_UNESCAPED_UNICODE);
+        $lineid = $DB->insert_record('ose_line', (object) ['campaignid' => $campaign->id, 'agentid' => $sheet->id,
+            'rubric' => 'missions', 'ref' => 'MIS_00001', 'origin' => 'prefill', 'initialid' => $initialid, 'runid' => $runid,
+            'data' => $changed, 'origdata' => $data, 'eqtd' => 3, 'flags' => '', 'version' => 2, 'status' => 'ok', 'changed' => 1,
+            'timecreated' => $now, 'timemodified' => $now, 'usermodified' => $agent->id]);
+        $DB->insert_record('ose_line_history', (object) ['campaignid' => $campaign->id, 'agentid' => $sheet->id,
+            'lineid' => $lineid, 'ref' => 'MIS_00001', 'action' => 'update', 'olddata' => $data, 'newdata' => $changed,
+            'oldeqtd' => 2, 'neweqtd' => 3, 'userid' => $agent->id, 'timecreated' => $now]);
+        $DB->insert_record('ose_declaration', (object) ['campaignid' => $campaign->id, 'agentid' => $sheet->id,
+            'state' => 'submitted', 'duedate' => 0, 'submitcount' => 1, 'timesubmitted' => $now, 'submittedby' => $agent->id,
+            'attestation' => 1, 'timerecalled' => 0, 'treatment' => '', 'timecreated' => $now, 'timemodified' => $now,
+            'usermodified' => $agent->id]);
         return $campaign;
     }
 
@@ -513,6 +522,13 @@ final class backup_restore_test extends \advanced_testcase {
             [$line->agentid, $line->initialid, $line->runid, $line->usermodified]
         );
         $this->assertEquals([$sheet->id], array_keys(\mod_ose\local\prefill\publisher::published_agents((int) $campaign->id)));
+        $this->assertEquals([$before->data, 2, 'ok', 1], [$line->origdata, $line->version, $line->status, $line->changed]);
+        $history = $DB->get_record('ose_line_history', ['campaignid' => $campaign->id], '*', MUST_EXIST);
+        $this->assertEquals([$sheet->id, $line->id, $agent->id, 'update'], [$history->agentid, $history->lineid, $history->userid,
+            $history->action]);
+        $declaration = $DB->get_record('ose_declaration', ['campaignid' => $campaign->id], '*', MUST_EXIST);
+        $this->assertEquals([$sheet->id, 'submitted', 1, $agent->id], [$declaration->agentid, $declaration->state,
+            $declaration->submitcount, $declaration->submittedby]);
     }
 
     /**

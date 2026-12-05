@@ -95,6 +95,12 @@ class behat_mod_ose_generator extends behat_generator_base {
                 'required' => ['ose', 'campaign', 'source', 'agent', 'data'],
                 'switchids' => ['ose' => 'oseid'],
             ],
+            'declaration lines' => [
+                'singular' => 'declaration line',
+                'datagenerator' => 'declaration_line',
+                'required' => ['ose', 'campaign', 'agent', 'data'],
+                'switchids' => ['ose' => 'oseid'],
+            ],
         ];
     }
 
@@ -308,5 +314,32 @@ class behat_mod_ose_generator extends behat_generator_base {
         }
         $generator->create_source_line($batch, ['agentid' => $agentid, 'data' => $fields,
             'rawname' => $data['rawname'] ?? '', 'status' => $data['status'] ?? 'ok']);
+    }
+
+    /**
+     * Ligne d'une déclaration publiée ; la déclaration de l'agent est ouverte au passage.
+     * Colonnes : ose, campaign, agent (nom), data (objet JSON), rubric (enseignement par défaut),
+     * origin (prefill par défaut).
+     *
+     * @param array $data Ligne du tableau.
+     */
+    protected function process_declaration_line(array $data): void {
+        global $DB;
+
+        $campaignid = $this->campaign_id($data['oseid'], $data['campaign']);
+        $fields = json_decode($data['data'], true);
+        if (!is_array($fields)) {
+            throw new Exception('The "data" column must hold a JSON object.');
+        }
+        $campaign = $DB->get_record('ose_campaign', ['id' => $campaignid], '*', MUST_EXIST);
+        $agent = $DB->get_record('ose_agent', ['campaignid' => $campaignid, 'lastname' => $data['agent']], '*', MUST_EXIST);
+        $this->set_user_if_needed();
+        $this->get_data_generator()->create_declaration_line(
+            $campaign,
+            $agent,
+            $fields,
+            $data['rubric'] ?? 'enseignement',
+            $data['origin'] ?? 'prefill'
+        );
     }
 }

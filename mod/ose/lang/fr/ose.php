@@ -1658,3 +1658,260 @@ $string['privacy:metadata:ose_line:agentid'] = 'Agent concerné.';
 $string['privacy:metadata:ose_line:data'] = 'Valeurs déclarées.';
 $string['privacy:metadata:ose_line:eqtd'] = 'eqTD calculé.';
 $string['privacy:metadata:ose_line:usermodified'] = 'Dernière personne à avoir modifié la ligne.';
+
+// Déclaration des agents.
+$string['declarationsummary'] = 'Synthèse';
+$string['declarationof'] = 'Déclaration de {$a}';
+$string['declarationopen'] = 'Ouvrir ma déclaration';
+$string['declarationnosheet'] = 'Vous n\'avez pas de fiche d\'agent dans cette campagne : aucune déclaration ne vous est demandée.';
+$string['declarationnotpublished'] = 'Votre déclaration n\'est pas encore publiée. Vous serez prévenu par courriel dès qu\'elle le sera.';
+$string['declarationnotpublishedreader'] = 'Cette déclaration n\'est pas encore publiée.';
+$string['declarationdueon'] = 'Échéance : {$a}.';
+$string['declarationsubmittedon'] = 'Soumise le {$a}.';
+$string['declarationconfidential'] = 'Les rubriques sans OSE (formations, expertises, publications) ne sont pas montrées aux responsables de département.';
+$string['declarationforecastonly'] = 'L\'année est fermée : seules les colonnes du prévisionnel et le commentaire restent modifiables.';
+$string['declarationstate'] = 'État de la déclaration';
+$string['declarationview'] = 'Voir la déclaration';
+$string['declarations'] = 'Déclarations';
+$string['declarationsof'] = 'Déclarations {$a}';
+$string['declarationsnone'] = 'Aucune déclaration ne répond à ces critères.';
+$string['declarationtreat'] = 'Traiter sur la base de l\'initiale';
+$string['declarationtreatconfirm'] = 'La déclaration de {$a} n\'a pas été déposée. Elle passera en vérification telle qu\'elle est, sur la base de la déclaration initiale. Continuer ?';
+$string['declarationtreated'] = 'La déclaration de {$a} est traitée sur la base de l\'initiale.';
+$string['declarationreminderdays'] = 'Rappels de la déclaration (jours avant l\'échéance)';
+$string['declarationreminderdays_desc'] = 'Jours avant l\'échéance où les agents qui n\'ont pas soumis leur déclaration reçoivent un rappel, séparés par des virgules. Au dernier rappel, les responsables de département en reçoivent une copie.';
+$string['declstate_unpublished'] = 'Non publiée';
+$string['declstate_tocomplete'] = 'À compléter';
+$string['declstate_submitted'] = 'Soumise';
+$string['declstate_inreview'] = 'En vérification';
+$string['declstate_awaiting'] = 'En attente de confirmation';
+$string['declstate_validated'] = 'Validée';
+$string['declstate_reopened'] = 'Rouverte';
+$string['declstate_notsubmitted'] = 'Non déposée';
+$string['declstatehelp_unpublished'] = 'Votre déclaration n\'est pas encore publiée.';
+$string['declstatehelp_tocomplete'] = 'Vérifiez chaque rubrique, confirmez ou corrigez les lignes, ajoutez ce qui manque, puis soumettez votre déclaration.';
+$string['declstatehelp_submitted'] = 'Votre déclaration est soumise. Vous pouvez la rappeler pour la modifier tant que l\'échéance n\'est pas passée.';
+$string['declstatehelp_inreview'] = 'L\'établissement vérifie votre déclaration.';
+$string['declstatehelp_awaiting'] = 'L\'établissement attend votre confirmation sur des points de votre déclaration.';
+$string['declstatehelp_validated'] = 'Votre déclaration est validée.';
+$string['declstatehelp_reopened'] = 'Votre déclaration a été rouverte : corrigez-la puis soumettez-la de nouveau avant l\'échéance.';
+$string['declstatehelp_notsubmitted'] = 'Votre déclaration n\'a pas été déposée à temps. Le gestionnaire la traitera sur la base de l\'initiale, ou la rouvrira.';
+$string['declstatehelp_forecast'] = 'L\'année est fermée ; le prévisionnel de l\'an prochain reste à compléter.';
+$string['declstatehelp_closed'] = 'Le dépôt des déclarations est fermé : seule une réouverture par le gestionnaire permet de la modifier.';
+$string['declstatereader_unpublished'] = 'Déclaration pas encore publiée.';
+$string['declstatereader_tocomplete'] = 'L\'agent complète sa déclaration.';
+$string['declstatereader_submitted'] = 'L\'agent a soumis sa déclaration.';
+$string['declstatereader_inreview'] = 'Déclaration en vérification.';
+$string['declstatereader_awaiting'] = 'En attente de la confirmation de l\'agent.';
+$string['declstatereader_validated'] = 'Déclaration validée.';
+$string['declstatereader_reopened'] = 'Déclaration rouverte à l\'agent.';
+$string['declstatereader_notsubmitted'] = 'Déclaration non déposée à l\'échéance.';
+$string['declstatereader_forecast'] = 'L\'agent complète son prévisionnel.';
+$string['declstatereader_closed'] = 'Déclaration non soumise ; le dépôt est fermé.';
+$string['todo'] = 'Reste à faire :';
+$string['todo_toconfirm'] = '{$a} ligne(s) à confirmer';
+$string['todo_incomplete'] = '{$a} ligne(s) incomplète(s)';
+$string['todo_all_title'] = 'Lignes à confirmer ou incomplètes';
+$string['todo_toconfirm_title'] = 'Lignes à confirmer';
+$string['todo_incomplete_title'] = 'Lignes incomplètes';
+$string['todonone'] = 'Plus rien à confirmer ni à compléter.';
+$string['tabtoconfirm'] = '{$a} à confirmer';
+$string['summaryidentity'] = 'Situation';
+$string['summaryindicators'] = 'Indicateurs';
+$string['summaryrealised'] = 'Année en cours';
+$string['summaryforecast'] = 'Prévisionnel de l\'an prochain';
+$string['summarycontext'] = 'Contexte';
+$string['summarytoconfirm'] = 'À confirmer (eqTD)';
+$string['summarytotal'] = 'Total (hors rubriques sans OSE)';
+$string['summarynoline'] = 'Aucune ligne.';
+$string['rubric'] = 'Rubrique';
+$string['rubricnoose'] = 'Rappel : les activités de cette rubrique sont à déclarer mais n\'ouvrent pas droit à des OSE et ne comptent pas dans le service.';
+$string['eqtd'] = 'eqTD';
+
+// Grille de la déclaration.
+$string['save'] = 'Enregistrer';
+$string['lineref'] = 'Identifiant';
+$string['linestate'] = 'État';
+$string['linedetails'] = 'Détail';
+$string['gridsearch'] = 'Identifiant ou valeur';
+$string['gridfilter_all'] = 'Toutes les lignes';
+$string['gridfilter_toconfirm'] = 'À confirmer';
+$string['gridfilter_incomplete'] = 'Incomplètes';
+$string['gridfilter_changed'] = 'Modifiées';
+$string['gridfilter_added'] = 'Ajoutées par l\'agent';
+$string['gridcount'] = '{$a->shown} ligne(s) affichée(s) sur {$a->total} retenue(s) ({$a->all} dans la rubrique). L\'enregistrement porte sur la page affichée.';
+$string['gridempty'] = 'Aucune ligne dans cette rubrique.';
+$string['gridnomatch'] = 'Aucune ligne ne répond à ces critères.';
+$string['gridnotinlist'] = '{$a} (hors liste)';
+$string['gridsaved'] = '{$a} ligne(s) enregistrée(s).';
+$string['gridsavefailed'] = '{$a->saved} ligne(s) enregistrée(s), {$a->failed} refusée(s) : les valeurs refusées sont restées dans la grille, avec la raison du refus.';
+$string['gridsaving'] = 'Enregistrement en cours…';
+$string['gridsavedline'] = 'Ligne {$a} enregistrée.';
+$string['gridfailedline'] = 'Ligne {$a->ref} non enregistrée : {$a->reason}';
+$string['linestatus_toconfirm'] = 'À confirmer';
+$string['linestatus_incomplete'] = 'Incomplète';
+$string['lineorigin_agent'] = 'Ajoutée par l\'agent';
+$string['lineorigin_establishment'] = 'Ajoutée par l\'établissement';
+$string['lineorigin_prefill'] = 'Préremplie';
+$string['linechanged'] = 'Modifiée';
+$string['lineeqtdentered'] = 'eqTD saisi, soumis à validation';
+$string['linemissingfield'] = '« {$a} » est à renseigner.';
+$string['linenotinlist'] = '« {$a->value} » n\'est pas une valeur admise pour « {$a->field} ».';
+$string['linenotcalculable'] = 'L\'eqTD ne peut pas être calculé : {$a}';
+
+// Ligne de la déclaration.
+$string['linetitle'] = 'Ligne {$a->ref} · {$a->rubric}';
+$string['linefield'] = 'Champ';
+$string['lineinitial'] = 'Valeur initiale';
+$string['linedeclared'] = 'Valeur déclarée';
+$string['linetrace'] = 'Calcul de l\'eqTD';
+$string['linenotrace'] = 'Cette rubrique n\'a pas de calcul d\'eqTD.';
+$string['lineedit'] = 'Modifier la ligne';
+$string['linesave'] = 'Enregistrer la ligne';
+$string['linesaved'] = 'Ligne {$a} enregistrée.';
+$string['linehistory'] = 'Historique';
+$string['linehistoryaction'] = 'Action';
+$string['linehistorychanges'] = 'Changements';
+$string['linehistorychange'] = '{$a->field} : « {$a->old} » → « {$a->new} »';
+$string['linehistory_add'] = 'Ajout';
+$string['linehistory_update'] = 'Modification';
+$string['linehistory_delete'] = 'Suppression';
+$string['linedateformat'] = 'Date au format AAAA-MM-JJ ou JJ/MM/AAAA.';
+$string['linecommenthelp'] = 'Le commentaire est obligatoire dès qu\'une valeur préremplie est modifiée : dites pourquoi.';
+$string['linecommenthelpadded'] = 'Le commentaire est obligatoire pour une ligne que vous ajoutez.';
+$string['linedeletetitle'] = 'Supprimer la ligne {$a}';
+$string['linedeleteconfirm'] = 'Supprimer la ligne {$a}, que vous avez ajoutée ?';
+$string['linedeleted'] = 'Ligne {$a} supprimée.';
+$string['lineadd'] = 'Ajouter une ligne';
+$string['lineaddforecast'] = 'Ajouter une ligne du seul prévisionnel';
+$string['lineaddtitle'] = 'Ajouter une ligne · {$a}';
+$string['lineaddforecasttitle'] = 'Ajouter une ligne du seul prévisionnel · {$a}';
+$string['lineadd_help'] = 'Ajoutez une activité que l\'établissement n\'a pas reprise. La ligne sera marquée « ajoutée par l\'agent » ; dites dans le commentaire d\'où elle vient.';
+$string['lineaddforecast_help'] = 'Ajoutez une activité que vous ne faites pas cette année mais que vous ferez l\'an prochain. Elle ne compte que dans le prévisionnel.';
+$string['lineaddsubmit'] = 'Ajouter la ligne';
+$string['lineadded'] = 'Ligne {$a} ajoutée.';
+$string['lineaddedincomplete'] = 'Ligne {$a} ajoutée, mais incomplète : elle empêche la soumission tant qu\'elle n\'est pas complétée.';
+
+// Soumission de la déclaration.
+$string['submitdeclaration'] = 'Soumettre ma déclaration';
+$string['submitdeclarationconfirm'] = 'Soumettre';
+$string['submitblocked'] = 'La soumission attend que toutes les lignes soient confirmées et complètes :';
+$string['submitrecap'] = 'Écarts avec votre déclaration initiale';
+$string['submitrecapchange'] = 'Écart';
+$string['submitrecapnone'] = 'Aucun écart : vous soumettez la déclaration initiale telle qu\'elle a été publiée.';
+$string['declarationattestation'] = 'J\'atteste sur l\'honneur l\'exactitude de cette déclaration.';
+$string['declarationsubmitted'] = 'Déclaration soumise le {$a}. Un accusé de réception vous est envoyé.';
+$string['declarationalreadysubmitted'] = 'Votre déclaration est déjà soumise.';
+$string['recalldeclaration'] = 'Rappeler ma déclaration';
+$string['recalldeclarationconfirm'] = 'Rappeler votre déclaration pour la modifier ? Elle redevient à compléter : pensez à la soumettre de nouveau avant le {$a}.';
+$string['declarationrecalled'] = 'Déclaration rappelée : vous pouvez de nouveau la modifier.';
+
+// Import et export xlsx de la déclaration.
+$string['declarationexport'] = 'Exporter (xlsx)';
+$string['declarationimport'] = 'Importer (xlsx)';
+$string['declarationimport_help'] = 'Déposez le classeur exporté depuis cette page, une fois complété. Les écarts avec votre déclaration vous seront montrés avant tout enregistrement ; les colonnes calculées (eqTD, état) ne s\'importent pas.';
+$string['declarationfilename'] = 'declaration-{$a->campaign}-{$a->agent}';
+$string['xlsxpreview'] = 'Écarts trouvés dans {$a}';
+$string['xlsxconfirm'] = 'Importer ces écarts';
+$string['xlsxnochange'] = 'Aucun écart avec votre déclaration.';
+$string['xlsxerrors'] = 'Ces parties du classeur n\'ont pas pu être lues :';
+$string['xlsxunknownsheet'] = 'Feuille « {$a} » : elle ne correspond à aucune rubrique.';
+$string['xlsxbadheaders'] = 'Feuille « {$a} » : les en-têtes de colonnes ne sont pas ceux du formulaire.';
+$string['xlsxunknownref'] = 'Feuille « {$a->sheet} », ligne {$a->row} : l\'identifiant {$a->ref} n\'est pas une ligne de cette rubrique dans votre déclaration.';
+$string['xlsxrow'] = 'Feuille « {$a->sheet} », ligne {$a->row}';
+$string['xlsxnewline'] = 'Nouvelle ligne';
+$string['xlsximported'] = '{$a} ligne(s) importée(s).';
+$string['xlsximportedpartly'] = '{$a->ok} ligne(s) importée(s), {$a->failed} refusée(s) :';
+
+// Prévisionnel.
+$string['forecastsummary'] = 'Synthèse du prévisionnel';
+$string['forecastsummaryof'] = 'Synthèse du prévisionnel {$a}';
+$string['forecastnotclosed'] = 'Le prévisionnel n\'est pas encore clos : ces chiffres peuvent encore changer.';
+$string['forecastexport'] = 'Exporter (xlsx)';
+$string['forecastfilename'] = 'previsionnel-{$a}';
+$string['forecastbyagent'] = 'Par agent';
+$string['forecastbydept'] = 'Par département';
+$string['forecastbygroup'] = 'Par cursus et module';
+$string['forecastreassign'] = 'Activités à réattribuer';
+$string['forecastdue'] = 'Service dû';
+$string['forecastgap'] = 'Écart';
+$string['forecastchoice'] = 'Prévisionnel';
+$string['forecastnothing'] = 'Rien à montrer.';
+
+// Mon département : déclarations.
+$string['mydepartmentdeclarations'] = 'Déclarations';
+$string['mydepartmentagents'] = 'Agents';
+
+// Erreurs de la déclaration.
+$string['error:linenotyours'] = 'Cette ligne n\'appartient pas à votre déclaration.';
+$string['error:linestale'] = 'Cette ligne a été modifiée ailleurs depuis l\'affichage : rien n\'a été enregistré, la valeur actuelle est affichée.';
+$string['error:linefieldlocked'] = '« {$a} » n\'est pas modifiable ici.';
+$string['error:linenumber'] = '« {$a} » attend un nombre.';
+$string['error:linedate'] = '« {$a} » attend une date (AAAA-MM-JJ ou JJ/MM/AAAA).';
+$string['error:linetoolong'] = '« {$a} » est trop long.';
+$string['error:linecommentrequired'] = 'Une valeur préremplie a changé : dites pourquoi dans le commentaire.';
+$string['error:linecommentadded'] = 'Une ligne ajoutée doit être commentée.';
+$string['error:lineprefilleddelete'] = 'Une ligne de l\'établissement ne se supprime pas : passez-la à « Non ».';
+$string['error:rubricclosed'] = 'Cette rubrique n\'est pas ouverte.';
+$string['error:declarationnotopen'] = 'Votre déclaration n\'est pas modifiable en ce moment.';
+$string['error:declarationnotready'] = 'Soumission impossible : {$a->toconfirm} ligne(s) à confirmer et {$a->incomplete} ligne(s) incomplète(s).';
+$string['error:declarationnotrecallable'] = 'Cette déclaration ne peut plus être rappelée.';
+$string['error:attestationrequired'] = 'Cochez l\'attestation pour soumettre.';
+
+// Événements et tâches de la déclaration.
+$string['eventlineupdated'] = 'Ligne de déclaration modifiée';
+$string['eventlineadded'] = 'Ligne de déclaration ajoutée';
+$string['eventlinedeleted'] = 'Ligne de déclaration supprimée';
+$string['eventdeclarationsubmitted'] = 'Déclaration soumise';
+$string['eventdeclarationrecalled'] = 'Déclaration rappelée';
+$string['eventdeclarationviewed'] = 'Déclaration d\'autrui consultée';
+$string['task:refreshlines'] = 'Recalcul des lignes de déclaration';
+$string['action_declaration_submitted'] = 'Déclaration soumise';
+$string['action_declaration_recalled'] = 'Déclaration rappelée';
+$string['action_declaration_treated_initial'] = 'Déclaration traitée sur la base de l\'initiale';
+
+// Courriels de la déclaration.
+$string['mailtype_submitted'] = 'Accusé de réception de la déclaration';
+$string['mailtype_declreminder'] = 'Rappel avant l\'échéance de la déclaration';
+$string['mailtype_declremindercopy'] = 'Rappel de la déclaration (copie aux responsables)';
+$string['mail:submitted:subject'] = '{campaign} : déclaration reçue';
+$string['mail:submitted:body'] = 'Bonjour {firstname},
+
+Nous avons bien reçu votre déclaration de services pour {campaign} ({count} lignes). Vous pouvez la rappeler pour la modifier jusqu\'au {duedate} :
+{url}
+
+Cordialement';
+$string['mail:declreminder:subject'] = '{campaign} : votre déclaration est à soumettre avant le {duedate}';
+$string['mail:declreminder:body'] = 'Bonjour {firstname},
+
+Votre déclaration de services pour {campaign} n\'est pas encore soumise. Il reste {count} ligne(s) à confirmer ou à compléter. Elle est à soumettre avant le {duedate} :
+{url}
+
+Cordialement';
+$string['mail:declremindercopy:subject'] = '{campaign} : déclaration de {agent} non soumise';
+$string['mail:declremindercopy:body'] = 'Bonjour {firstname},
+
+Pour information, la déclaration de {agent} pour {campaign} n\'est pas encore soumise ; l\'échéance est le {duedate}.
+{url}
+
+Cordialement';
+
+// Déclaration : compléments.
+$string['declcelllabel'] = '{$a->field}, ligne {$a->ref}';
+$string['error:declarationlocked'] = 'Votre déclaration est en cours d\'enregistrement ailleurs : réessayez dans un instant.';
+
+// Confidentialité de la déclaration.
+$string['privacy:metadata:ose_line:origdata'] = 'Valeurs de la ligne à son arrivée dans la déclaration.';
+$string['privacy:metadata:ose_line_history'] = 'Historique des lignes de la déclaration.';
+$string['privacy:metadata:ose_line_history:agentid'] = 'Agent concerné.';
+$string['privacy:metadata:ose_line_history:olddata'] = 'Valeurs avant le changement.';
+$string['privacy:metadata:ose_line_history:newdata'] = 'Valeurs après le changement.';
+$string['privacy:metadata:ose_line_history:userid'] = 'Personne qui a fait le changement.';
+$string['privacy:metadata:ose_line_history:timecreated'] = 'Date du changement.';
+$string['privacy:metadata:ose_declaration'] = 'État de la déclaration de chaque agent.';
+$string['privacy:metadata:ose_declaration:agentid'] = 'Agent concerné.';
+$string['privacy:metadata:ose_declaration:state'] = 'État de la déclaration.';
+$string['privacy:metadata:ose_declaration:timesubmitted'] = 'Date de la soumission.';
+$string['privacy:metadata:ose_declaration:submittedby'] = 'Personne qui a soumis.';
+$string['privacy:metadata:ose_declaration:attestation'] = 'Attestation sur l\'honneur cochée.';
+$string['privacy:metadata:ose_declaration:usermodified'] = 'Dernière personne à avoir changé l\'état.';

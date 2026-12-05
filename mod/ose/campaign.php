@@ -143,6 +143,14 @@ if ($campaign->state === campaign_manager::STATE_VERIFICATION) {
         'returnurl' => $returnurl,
     ]);
 }
+$actions[get_string('declarations', 'mod_ose')] = new moodle_url('/mod/ose/declarations.php', [
+    'id' => $cm->id,
+    'campaignid' => $campaign->id,
+]);
+$actions[get_string('forecastsummary', 'mod_ose')] = new moodle_url('/mod/ose/forecast.php', [
+    'id' => $cm->id,
+    'campaignid' => $campaign->id,
+]);
 $journalparams = ['id' => $cm->id, 'campaignid' => $campaign->id];
 $actions[get_string('journal', 'mod_ose')] = new moodle_url('/mod/ose/journal.php', $journalparams);
 echo html_writer::div(ose_render_actions($actions, 'btn btn-secondary mr-1 mb-1'), 'mb-4');

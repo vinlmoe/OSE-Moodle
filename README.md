@@ -32,8 +32,11 @@ collègue concerné confirme, le gestionnaire arbitre en cas de désaccord ; un 
 à plusieurs enseignants. La version 0.5.0 ajoute le préremplissage : génération reprenable à
 partir des lots acceptés, identifiants de ligne stables, propositions d'arbitrage P1 à P5,
 contrôles avant publication, publication d'un instantané initial immuable avec notification,
-complément après publication. La déclaration, le moteur de calcul complet, la vérification et
-les sorties viennent avec les prompts 6 à 10.
+complément après publication. La version 0.6.0 ajoute la déclaration des agents : grille
+éditable qui s'enregistre cellule par cellule, détail et ajout de lignes, export et import xlsx,
+soumission avec attestation, rappels avant l'échéance, lecture par les responsables de
+département, synthèse du prévisionnel. Le moteur de calcul complet, la vérification et les
+sorties viennent avec les prompts 7 à 10.
 
 ## Le circuit
 
@@ -81,7 +84,8 @@ demande de fusion :
 - **Style Moodle** : `phpcs --standard=phpcs.xml`, bloquant, sans écart toléré.
 - **moodle-plugin-ci** sur trois combinaisons — Moodle 4.5 / PHP 8.1 / PostgreSQL (borne basse),
   Moodle 4.5 / PHP 8.3 / PostgreSQL (couverture et Behat), Moodle 4.5 / PHP 8.3 / MariaDB :
-  `phplint`, `validate`, `savepoints`, `phpdoc`, `mustache`, `phpunit`, `behat` (sans JavaScript).
+  `phplint`, `validate`, `savepoints`, `phpdoc`, `mustache`, `grunt`, `phpunit`, `behat`
+  (navigateur Chrome pour les scénarios `@javascript`).
 
 ## Avant une mise en production
 

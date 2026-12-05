@@ -386,6 +386,13 @@ class campaign_manager {
                 'backward' => $backward,
                 'reason' => $reason,
             ]);
+            // Fermeture du dépôt des déclarations : les déclarations non soumises sont « non
+            // déposées » ; y revenir les rend à leurs agents.
+            if ($isstate && $from === self::STATE_DECLARATION && $to === self::STATE_VERIFICATION) {
+                \mod_ose\local\declaration\declaration_manager::close($campaign);
+            } else if ($isstate && $from === self::STATE_VERIFICATION && $to === self::STATE_DECLARATION) {
+                \mod_ose\local\declaration\declaration_manager::reopen_all($campaign);
+            }
             $transaction->allow_commit();
         } finally {
             $lock->release();
@@ -434,17 +441,14 @@ class campaign_manager {
     }
 
     /**
-     * Des déclarations ont-elles déjà été soumises pour cette campagne ?
-     *
-     * Les déclarations n'existent pas encore dans cette version du module : la réponse est non.
-     * La méthode est le point d'ancrage de la règle « retour 4 → 3 tant qu'aucune déclaration
-     * n'est soumise ».
+     * Des déclarations ont-elles déjà été soumises pour cette campagne ? Règle « retour 4 → 3
+     * tant qu'aucune déclaration n'est soumise ».
      *
      * @param \stdClass $campaign Campagne.
      * @return bool
      */
     protected static function has_submitted_declarations(\stdClass $campaign): bool {
-        return false;
+        return \mod_ose\local\declaration\declaration_manager::any_submitted((int) $campaign->id);
     }
 
     /**
@@ -490,6 +494,7 @@ class campaign_manager {
             ];
             $reopening->id = $DB->insert_record('ose_reopening', $reopening);
         }
+        \mod_ose\local\declaration\declaration_manager::reopen($campaign, $agentid, $deadline, (int) $USER->id);
         journal::add($campaign->oseid, $campaignid, 'declaration_reopened', 'user', $agentid, [
             'deadline' => $deadline,
             'reason' => $reason,

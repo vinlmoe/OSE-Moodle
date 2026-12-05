@@ -31,6 +31,7 @@ use mod_ose\local\campaign_manager;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = required_param('campaignid', PARAM_INT);
+$userid = optional_param('userid', 0, PARAM_INT);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -57,7 +58,8 @@ foreach (get_enrolled_users($context, 'mod/ose:declare', 0, 'u.id, ' . $fields, 
 }
 
 $form = new reopen_form(null, ['agents' => $agents]);
-$form->set_data(['id' => $cm->id, 'campaignid' => $campaign->id, 'returnurl' => $returnurl->out_as_local_url(false)]);
+$form->set_data(['id' => $cm->id, 'campaignid' => $campaign->id, 'returnurl' => $returnurl->out_as_local_url(false),
+    'agentid' => $userid]);
 
 if ($form->is_cancelled()) {
     redirect($returnurl);

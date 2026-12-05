@@ -752,6 +752,152 @@ instance restaurée ne renotifie personne. Sans les données utilisateur, rien d
 L'export des données personnelles d'un agent comprend ses lignes de déclaration ; leur
 effacement supprime ses lignes, propositions, publications et instantanés.
 
+## 9. Déclaration des agents
+
+Une fois sa déclaration publiée, l'agent la trouve sous « Ma déclaration » (`declaration.php`,
+capacité `mod/ose:declare`), tant que la campagne est en « Déclaration ».
+
+### La page
+
+L'en-tête donne l'état de la déclaration sous forme de badge, une phrase sur ce qu'il reste à
+faire, l'échéance et deux compteurs (lignes « A confirmer », lignes incomplètes). Chaque compteur
+mène à la liste filtrée des lignes concernées. Viennent ensuite les boutons « Soumettre »,
+« Rappeler », « Exporter » et « Importer ».
+
+Les onglets commencent par la synthèse : identité, indicateurs du paramétrage, puis tableaux par
+contexte et par rubrique pour l'année en cours et pour le prévisionnel. Un onglet suit pour la
+liste des lignes à traiter, puis un onglet par rubrique. Chaque onglet porte le nombre de lignes
+« A confirmer » qu'il contient.
+
+L'onglet d'une rubrique est une grille éditable :
+
+- boutons « Enregistrer » en haut et en bas ;
+- filtres (à confirmer, incomplètes, modifiées, ajoutées par l'agent), recherche et tri par
+  colonne ;
+- pagination au-delà de 100 lignes. Le nombre de lignes par page baisse si `max_input_vars` est
+  trop bas pour le nombre de champs éditables : avec la valeur par défaut de PHP (1000) et douze
+  champs, une page compte environ 73 lignes ;
+- chaque cellule a une étiquette lisible par un lecteur d'écran ;
+- quitter la page avec des modifications non enregistrées est signalé.
+
+Avec JavaScript, chaque cellule s'enregistre quand on la quitte (service web
+`mod_ose_save_line`). L'eqTD, l'état de la ligne, les compteurs des onglets et ceux de l'en-tête
+suivent sans recharger la page, et une annonce est faite au lecteur d'écran. Sans JavaScript, le
+bouton « Enregistrer » envoie la page entière ; une ligne refusée garde la saisie et affiche son
+erreur, les autres sont enregistrées.
+
+La page de détail d'une ligne (`declaration_line.php`) montre côte à côte la valeur initiale et
+la valeur déclarée, le détail du calcul de l'eqTD et l'historique des modifications.
+« Ajouter une ligne » (`declaration_add.php`) ouvre un formulaire construit à partir des champs
+de la rubrique dans le paramétrage.
+
+### Règles de saisie
+
+Toutes les règles sont dans une seule classe côté serveur
+(`\mod_ose\local\declaration\line_rules`), appelée par la grille, le service web, le formulaire
+et l'import :
+
+- modifier une valeur préremplie exige un commentaire ; une ligne ajoutée exige toujours un
+  commentaire ;
+- une ligne préremplie ne se supprime pas : l'agent la passe à « Non » ;
+- l'eqTD d'une mission se saisit ; il reste soumis à la vérification ;
+- les formations, expertises et publications (variable `rubriques_sans_ose`) portent un rappel
+  permanent : elles ne comptent pas dans le service ;
+- chaque ligne porte un numéro de version. Un enregistrement fait sur une version périmée est
+  refusé : la page affiche alors la valeur actuelle, et les autres lignes sont enregistrées.
+
+Les champs de commentaire, de réalisation, de prévisionnel, de type d'heure et de contexte sont
+désignés par les variables `champ_commentaire`, `champs_realisation`, `champs_previsionnel`,
+`champ_type_heure` et `champ_contexte`. Quand le paramétrage change, l'eqTD et l'état des lignes
+sont recalculés par une tâche ad hoc (`\mod_ose\task\refresh_lines`).
+
+### Export et import xlsx
+
+« Exporter » (`declaration_xlsx.php`) produit un classeur au format du formulaire historique :
+une feuille par rubrique, avec les colonnes Identifiant, les champs de la rubrique, eqTD et État.
+Le classeur est envoyé en flux.
+
+« Importer » lit ce même classeur et montre l'aperçu des différences. Rien n'est enregistré avant
+la confirmation. L'eqTD et l'état sont calculés et ne s'importent pas. Une ligne sans identifiant
+devient une ligne ajoutée. Une feuille illisible est nommée, comme un identifiant inconnu ou des
+en-têtes changés. Exporter puis réimporter sans rien changer ne produit aucune différence.
+
+### Soumission
+
+La soumission (`declaration_submit.php`) est refusée tant qu'une ligne est « A confirmer » ou
+incomplète. La page dit alors combien, avec un lien vers chaque liste. Sinon elle récapitule les
+différences avec la déclaration initiale (lignes modifiées, ajoutées, passées à « Non ») et
+demande de cocher l'attestation sur l'honneur. La date et l'heure de la soumission sont
+enregistrées. Un accusé de réception part une seule fois, même si le formulaire est envoyé deux
+fois.
+
+Tant que l'échéance n'est pas passée, l'agent peut rappeler sa déclaration pour la modifier,
+après une page de confirmation.
+
+| État | Signification |
+|---|---|
+| Non publiée | le préremplissage n'est pas encore publié pour l'agent |
+| À compléter | publiée, en cours de correction |
+| Soumise | soumise par l'agent |
+| En vérification | prise en charge par le gestionnaire |
+| En attente de confirmation | le gestionnaire attend une réponse de l'agent |
+| Validée | vérifiée et validée |
+| Rouverte | rouverte pour l'agent, avec sa propre échéance |
+| Non déposée | l'échéance est passée sans soumission |
+
+### Rappels et déclarations non déposées
+
+Les rappels partent aux agents qui n'ont pas soumis, aux jours fixés par le réglage
+`mod_ose/declarationreminderdays` (par défaut `14,7,1` avant l'échéance). Le dernier rappel part
+aussi en copie aux responsables du département. Un rappel n'est jamais envoyé deux fois. Les
+textes « Déclaration soumise », « Rappel de déclaration » et sa copie se personnalisent dans
+« Courriels ».
+
+Après l'échéance, une déclaration non soumise passe à « Non déposée ». La liste des déclarations
+(`declarations.php`, lien depuis la page de la campagne) permet au gestionnaire, après une page
+de confirmation, de la traiter sur la base de l'initiale ou de la rouvrir avec une nouvelle
+échéance (`campaign_reopen.php`).
+
+### Responsable de département
+
+« Mon département » (`department.php`) liste les déclarations du département, avec une
+recherche, un filtre par état et des badges. Le responsable lit chaque déclaration sans pouvoir
+la modifier. Quand la variable `confidentialite_responsables` vaut `1`, les rubriques de
+`rubriques_sans_ose` lui sont masquées. Chaque lecture de la déclaration d'un autre est
+journalisée (événement `declaration_viewed`), comme son export.
+
+### Événements
+
+`line_updated`, `line_added`, `line_deleted`, `declaration_submitted`, `declaration_recalled`,
+`declaration_viewed`.
+
+## 10. Prévisionnel
+
+Les champs du prévisionnel de l'année suivante sont désignés par la variable
+`champs_previsionnel`. Quand l'année est fermée (échéance de l'agent passée, ou campagne
+au-delà de la « Déclaration ») et que le prévisionnel est ouvert, seules les colonnes du
+prévisionnel restent modifiables. Une ligne ajoutée dans ce mode reçoit d'office, pour l'année
+en cours, la valeur de `realise_previsionnel_seul`, et la valeur retenue pour l'an prochain.
+
+La synthèse du prévisionnel (`forecast.php`, lien depuis la page de la campagne, capacités
+`mod/ose:managecampaign`, `mod/ose:verify` ou `mod/ose:viewdashboard`) donne :
+
+- l'eqTD prévu par agent et l'écart au service dû (indicateur nommé par la variable
+  `indicateur_service_du`) ;
+- les mêmes totaux par département ;
+- l'eqTD par regroupement (champs de `champs_regroupement_previsionnel`, par défaut cursus et
+  module) ;
+- les activités à réattribuer : celles dont le choix figure dans `previsionnel_a_reattribuer`.
+
+Elle s'exporte en xlsx, un onglet par tableau.
+
+### Sauvegarde et confidentialité de la déclaration
+
+Avec les données utilisateur, la sauvegarde emporte en plus l'historique des lignes
+(`ose_line_history`) et l'état des déclarations (`ose_declaration`). L'export des données
+personnelles d'un agent comprend ses déclarations et l'historique de ses lignes ; leur effacement
+les supprime. L'auteur d'une modification faite sur la ligne d'un autre est dissocié.
+
 ## Tests unitaires
 
 Depuis un Moodle où le module est installé et l'environnement de test initialisé :
@@ -770,8 +916,8 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/campaign_seeder_test.php` | Options de reprise par étape de l'assistant ; reprise des départements et des sources attendues ; option annoncée mais pas encore disponible |
 | `tests/responsibility_test.php` | Un agent sans responsabilité ne dépose ni ne lit ; désigné, il le peut dans son seul périmètre ; la responsabilité retirée, il ne le peut plus |
 | `tests/navigation_test.php` | Barre de navigation par rôle et par responsabilité, page courante mise en évidence ; frise des états ; filtres de liste ; boutons d'action et badges |
-| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions, règles de classement, préremplissage, publications et instantanés compris ; suppression de l'instance |
-| `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant ; auteur d'une règle de classement ; réattributions d'un agent et de leur auteur ; propositions et réponses d'un agent exportées puis dissociées |
+| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions, règles de classement, préremplissage, publications, instantanés, historique des lignes et états des déclarations compris ; suppression de l'instance |
+| `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant ; auteur d'une règle de classement ; réattributions d'un agent et de leur auteur ; propositions et réponses d'un agent exportées puis dissociées ; déclaration et historique des lignes d'un agent exportés puis effacés |
 | `tests/name_matcher_test.php` | Normalisation ; accents, noms composés, particules, ordre inversé, civilités ; nom d'usage court ; nom de famille seul, ambigu ou non ; alias ; co-intervention ; file et propositions ; décision du gestionnaire ; reprise des alias |
 | `tests/formula_evaluator_test.php` | Opérateurs, fonctions et tables ; chaque erreur de formule et son message ; validation ; détail du calcul ; aucun code exécuté |
 | `tests/config_test.php` | Jeu livré et fixture valides ; formule invalide et référence circulaire refusées avec un message précis ; export JSON puis import identiques ; versions ; enregistrement concurrent refusé ; motif exigé à partir de la déclaration ; campagne clôturée ; brouillon ; reprise ; synthèse et simulation |
@@ -794,8 +940,11 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/behat/deposits.feature` | Un chef de service dépose une source S8, le gestionnaire la rejette avec un motif, le chef redépose, le gestionnaire accepte ; saisie dans la grille en ligne, brouillon puis dépôt ; un agent non désigné n'a pas de page de dépôt ; le gestionnaire ajoute une source attendue, relance un retardataire et personnalise un courriel |
 | `tests/behat/connectors.feature` | Page des connecteurs et réglages des publications ; chargement du jeu de règles, dépôt du fichier d'extraction, compteurs, simulation puis application d'une règle, déplacement et désactivation, contrôles, acceptation du lot ; un agent n'atteint pas les connecteurs |
 | `tests/behat/prefill.feature` | Un gestionnaire génère le préremplissage (tâche ad hoc), lève un contrôle bloquant en donnant un département à un agent, publie la déclaration d'un agent ; l'agent trouve sa déclaration publiée, un agent non publié rien |
+| `tests/declaration_test.php` | Service web `save_line` : commentaire exigé, ligne d'un autre agent, champ verrouillé, rubrique fermée, version périmée refusés ; mode prévisionnel ; ajout et suppression ; soumission bloquée puis faite, accusé unique, rappel ; non déposée, traitement sur l'initiale ; accès de l'agent, du responsable et rubriques confidentielles ; synthèse ; export puis import xlsx sans différence ; 800 lignes dans les limites par défaut de PHP ; rappels J-14, J-7, J-1 et copie aux responsables |
+| `tests/behat/declaration.feature` | Un agent corrige une ligne préremplie (commentaire exigé), ajoute une ligne, voit sa soumission bloquée par une ligne incomplète, la complète, soumet avec l'attestation puis rappelle sa déclaration ; un responsable lit les déclarations de son département sans les rubriques confidentielles ; un agent ne voit que ses lignes ; avec JavaScript, une cellule s'enregistre sur place et l'eqTD et les compteurs suivent |
 
-Les scénarios Behat n'utilisent pas JavaScript.
+Les scénarios Behat n'utilisent pas JavaScript, sauf celui marqué `@javascript` dans
+`declaration.feature`, qui demande un navigateur.
 
 ## Licence
 

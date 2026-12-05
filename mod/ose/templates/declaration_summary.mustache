@@ -1,0 +1,100 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_ose/declaration_summary
+
+    Synthèse d'une déclaration, en lecture seule : situation de l'agent, indicateurs du
+    paramétrage, puis un tableau par contexte et par rubrique pour l'année et un pour le
+    prévisionnel de l'année suivante.
+
+    Context variables required for this template:
+    * identity - Liste de {label, value}.
+    * indicators - Liste de {label, value}.
+    * hasindicators - Au moins un indicateur.
+    * blocks - Liste de {title, showtoconfirm, types: [{label}], rows: [{rubric, context, hours: [{value}],
+      toconfirm, eqtd}], total: {hours: [{value}], toconfirm, eqtd}, hasrows, empty}.
+
+    Example context (json):
+    {
+        "identity": [{"label": "Status", "value": "EC"}],
+        "indicators": [{"label": "Service obligation", "value": "192"}],
+        "hasindicators": true,
+        "blocks": [{"title": "This year", "showtoconfirm": true, "types": [{"label": "CM"}],
+            "rows": [{"rubric": "Teaching", "context": "Institution", "hours": [{"value": "2"}], "toconfirm": "0", "eqtd": "3"}],
+            "total": {"hours": [{"value": "2"}], "toconfirm": "0", "eqtd": "3"}, "hasrows": true, "empty": "No line."}]
+    }
+}}
+<div class="row mb-3">
+    <div class="col-md-6">
+        <h4 class="h5">{{#str}} summaryidentity, mod_ose {{/str}}</h4>
+        <dl class="row mb-0">
+            {{#identity}}
+            <dt class="col-sm-6">{{label}}</dt><dd class="col-sm-6">{{value}}</dd>
+            {{/identity}}
+        </dl>
+    </div>
+    {{#hasindicators}}
+    <div class="col-md-6">
+        <h4 class="h5">{{#str}} summaryindicators, mod_ose {{/str}}</h4>
+        <dl class="row mb-0">
+            {{#indicators}}
+            <dt class="col-sm-6">{{label}}</dt><dd class="col-sm-6">{{value}}</dd>
+            {{/indicators}}
+        </dl>
+    </div>
+    {{/hasindicators}}
+</div>
+{{#blocks}}
+<h4 class="h5">{{title}}</h4>
+{{#hasrows}}
+<div class="table-responsive mb-3">
+    <table class="generaltable table-sm ose-declaration-summary">
+        <thead>
+            <tr>
+                <th scope="col">{{#str}} rubric, mod_ose {{/str}}</th>
+                <th scope="col">{{#str}} summarycontext, mod_ose {{/str}}</th>
+                {{#types}}<th scope="col" class="text-right">{{label}}</th>{{/types}}
+                {{#showtoconfirm}}<th scope="col" class="text-right">{{#str}} summarytoconfirm, mod_ose {{/str}}</th>{{/showtoconfirm}}
+                <th scope="col" class="text-right">{{#str}} eqtd, mod_ose {{/str}}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{#rows}}
+            <tr>
+                <td>{{rubric}}</td>
+                <td>{{context}}</td>
+                {{#hours}}<td class="text-right">{{value}}</td>{{/hours}}
+                {{#showtoconfirm}}<td class="text-right">{{toconfirm}}</td>{{/showtoconfirm}}
+                <td class="text-right">{{eqtd}}</td>
+            </tr>
+            {{/rows}}
+        </tbody>
+        <tfoot>
+            {{#total}}
+            <tr class="font-weight-bold">
+                <th scope="row" colspan="2">{{#str}} summarytotal, mod_ose {{/str}}</th>
+                {{#hours}}<td class="text-right">{{value}}</td>{{/hours}}
+                {{#showtoconfirm}}<td class="text-right">{{toconfirm}}</td>{{/showtoconfirm}}
+                <td class="text-right">{{eqtd}}</td>
+            </tr>
+            {{/total}}
+        </tfoot>
+    </table>
+</div>
+{{/hasrows}}
+{{^hasrows}}<p class="text-muted">{{empty}}</p>{{/hasrows}}
+{{/blocks}}

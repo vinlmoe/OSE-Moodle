@@ -112,7 +112,8 @@ jobs:
         env:
           DB: ${{ matrix.database }}
           MOODLE_BRANCH: ${{ matrix.moodle-branch }}
-          MOODLE_START_BEHAT_SERVERS: 'NO'
+          # Le serveur web et le navigateur (Selenium) ne démarrent que là où Behat tourne.
+          MOODLE_START_BEHAT_SERVERS: ${{ matrix.behat && 'YES' || 'NO' }}
 
       - name: phplint
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -129,6 +130,11 @@ jobs:
       - name: phpdoc
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: moodle-plugin-ci phpdoc --max-warnings=0 ./plugin/mod/ose
+
+      # Le JavaScript compilé (amd/build) doit être celui que produit grunt à partir d'amd/src.
+      - name: grunt
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: moodle-plugin-ci grunt --max-lint-warnings 0 ./plugin/mod/ose
 
       # Le vérificateur refuse les fichiers hors de son dossier : on lui donne la copie installée.
       - name: mustache
@@ -151,11 +157,7 @@ jobs:
           path: coverage.xml
           if-no-files-found: warn
 
-      # Les scénarios n'utilisent pas JavaScript : le serveur intégré de PHP suffit.
+      # Les scénarios @javascript passent par le navigateur que moodle-plugin-ci a démarré.
       - name: behat
         if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.behat }}
-        run: |
-          php -S localhost:8000 -t moodle > /dev/null 2>&1 &
-          moodle-plugin-ci behat --profile default ./plugin/mod/ose
-        env:
-          MOODLE_START_BEHAT_SERVERS: 'NO'
+        run: moodle-plugin-ci behat --profile chrome ./plugin/mod/ose

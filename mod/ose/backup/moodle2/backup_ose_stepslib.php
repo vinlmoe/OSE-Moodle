@@ -119,7 +119,14 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
             'eqtd', 'flags', 'timecreated']);
         $worklines = new backup_nested_element('worklines');
         $workline = new backup_nested_element('workline', ['id'], ['agentid', 'rubric', 'ref', 'origin', 'initialid', 'runid',
-            'data', 'eqtd', 'flags', 'timecreated', 'timemodified', 'usermodified']);
+            'data', 'origdata', 'eqtd', 'flags', 'version', 'status', 'changed', 'timecreated', 'timemodified', 'usermodified']);
+        $linehistories = new backup_nested_element('linehistories');
+        $linehistory = new backup_nested_element('linehistory', ['id'], ['agentid', 'lineid', 'ref', 'action', 'olddata',
+            'newdata', 'oldeqtd', 'neweqtd', 'userid', 'timecreated']);
+        $declarations = new backup_nested_element('declarations');
+        $declaration = new backup_nested_element('declaration', ['id'], ['agentid', 'state', 'duedate', 'submitcount',
+            'timesubmitted', 'submittedby', 'attestation', 'timerecalled', 'treatment', 'timecreated', 'timemodified',
+            'usermodified']);
 
         $notifications = new backup_nested_element('notifications');
         $notification = new backup_nested_element('notification', ['id'], [
@@ -177,7 +184,7 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         foreach (
             [[$prefillruns, $prefillrun], [$linekeys, $linekey], [$prefillproposals, $prefillproposal],
                 [$prefilllines, $prefillline], [$publications, $publication], [$initials, $initial],
-                [$worklines, $workline]] as [$wrapper, $element]
+                [$worklines, $workline], [$linehistories, $linehistory], [$declarations, $declaration]] as [$wrapper, $element]
         ) {
             $campaign->add_child($wrapper);
             $wrapper->add_child($element);
@@ -227,6 +234,8 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
             $publication->set_source_table('ose_publication', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $initial->set_source_table('ose_line_initial', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $workline->set_source_table('ose_line', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $linehistory->set_source_table('ose_line_history', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $declaration->set_source_table('ose_declaration', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
         }
 
         $campaign->annotate_ids('user', 'stateuser');
@@ -255,6 +264,9 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $prefillproposal->annotate_ids('user', 'decidedby');
         $publication->annotate_ids('user', 'userid');
         $workline->annotate_ids('user', 'usermodified');
+        $linehistory->annotate_ids('user', 'userid');
+        $declaration->annotate_ids('user', 'submittedby');
+        $declaration->annotate_ids('user', 'usermodified');
 
         $ose->annotate_files('mod_ose', 'intro', null);
         $batch->annotate_files('mod_ose', 'batchfile', 'id');

@@ -29,4 +29,8 @@ $observers = [
         'eventname' => '\mod_ose\event\batch_accepted',
         'callback' => '\mod_ose\observer::batch_accepted',
     ],
+    [
+        'eventname' => '\mod_ose\event\config_saved',
+        'callback' => '\mod_ose\observer::config_saved',
+    ],
 ];

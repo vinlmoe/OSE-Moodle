@@ -6,6 +6,60 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+## mod_ose 0.6.0 — 2026-12-06
+
+Version 2026120600, alpha. La mise à niveau depuis 0.5.0 ajoute à `ose_line` les champs
+`origdata`, `version`, `status` et `changed`, et crée les tables `ose_line_history` et
+`ose_declaration` ; l'eqTD et l'état des lignes déjà publiées sont recalculés par une tâche ad
+hoc.
+
+### Ajouté
+
+- « Ma déclaration » (`declaration.php`) : en-tête avec badge d'état, phrase sur ce qu'il reste
+  à faire, échéance et compteurs menant aux listes filtrées ; onglets (synthèse d'abord, lignes
+  à traiter, une rubrique par onglet) avec le nombre de lignes « A confirmer ».
+- Synthèse : identité, indicateurs du paramétrage, tableaux par contexte et par rubrique pour
+  l'année et pour le prévisionnel.
+- Grille éditable : enregistrement en haut et en bas, filtres, recherche, tri, pagination
+  au-delà de 100 lignes ajustée à `max_input_vars`, étiquettes pour les lecteurs d'écran,
+  modifications non enregistrées signalées. Module AMD `declaration_grid` : enregistrement de
+  chaque cellule à la sortie par le service web `mod_ose_save_line`, eqTD, état et compteurs mis
+  à jour sur place, annonces pour les lecteurs d'écran.
+- Détail d'une ligne (`declaration_line.php`) : valeur initiale et valeur déclarée côte à côte,
+  détail du calcul, historique ; ajout d'une ligne (`declaration_add.php`) par un formulaire
+  construit à partir du paramétrage.
+- Règles de saisie réunies dans `\mod_ose\local\declaration\line_rules` : commentaire exigé
+  pour une valeur préremplie modifiée et pour toute ligne ajoutée, ligne préremplie jamais
+  supprimée, eqTD des missions saisi, rappel permanent sur les rubriques hors service ; version
+  périmée refusée avec la valeur actuelle, les autres lignes enregistrées.
+- Export et import xlsx au format du formulaire historique (`declaration_xlsx.php`) : aperçu des
+  différences et confirmation, colonnes calculées ignorées, feuille illisible nommée, export en
+  flux.
+- Soumission (`declaration_submit.php`) refusée tant qu'une ligne est « A confirmer » ou
+  incomplète ; récapitulatif des différences avec l'initiale, attestation, horodatage, accusé de
+  réception unique ; rappel de la déclaration avant l'échéance.
+- États de la déclaration, dont « Rouverte » avec sa propre échéance et « Non déposée » après
+  l'échéance ; liste des déclarations du gestionnaire (`declarations.php`) pour traiter une
+  déclaration non déposée sur la base de l'initiale ou la rouvrir.
+- Rappels J-14, J-7, J-1 aux agents qui n'ont pas soumis (réglage
+  `declarationreminderdays`), copie aux responsables de département au dernier.
+- Responsable de département : lecture seule des déclarations, rubriques confidentielles
+  masquées (`confidentialite_responsables`), liste avec recherche, filtre par état et badges.
+- Prévisionnel : seules ses colonnes restent modifiables une fois l'année fermée ; synthèse
+  (`forecast.php`) par agent avec l'écart au service dû, par département, par cursus et module,
+  activités à réattribuer, export xlsx.
+- Événements `line_updated`, `line_added`, `line_deleted`, `declaration_submitted`,
+  `declaration_recalled`, `declaration_viewed` (lecture de la déclaration d'un autre).
+- Paramétrage livré : variables `champ_commentaire`, `champs_realisation`,
+  `champs_previsionnel`, `champ_type_heure`, `champ_contexte`,
+  `champs_regroupement_previsionnel`, `realise_previsionnel_seul`, `previsionnel_a_reattribuer`,
+  `rubriques_sans_ose`, `confidentialite_responsables`, `indicateur_service_du`.
+- Sauvegarde et restauration de l'historique des lignes et des états de déclaration ;
+  confidentialité : export et effacement de la déclaration et de l'historique d'un agent.
+- Contrôle continu : étape `grunt` ; Behat lancé avec un navigateur pour le scénario
+  `@javascript`.
+- Tests : `declaration_test.php` et `declaration.feature`.
+
 ## mod_ose 0.5.0 — 2026-12-05
 
 Version 2026120500, alpha. La mise à niveau depuis 0.4.2 crée les tables `ose_prefill_run`,

@@ -139,5 +139,49 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026120500, 'ose');
     }
 
+    if ($oldversion < 2026120600) {
+        // Déclaration de l'agent : version et état de chaque ligne, historique, état de la déclaration.
+        $table = new xmldb_table('ose_line');
+        $fields = [
+            new xmldb_field('origdata', XMLDB_TYPE_TEXT, null, null, null, null, null, 'usermodified'),
+            new xmldb_field('version', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'origdata'),
+            new xmldb_field('status', XMLDB_TYPE_CHAR, '20', null, XMLDB_NOTNULL, null, 'ok', 'version'),
+            new xmldb_field('changed', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'status'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        foreach (['ose_line_history', 'ose_declaration'] as $name) {
+            if (!$dbman->table_exists($name)) {
+                $dbman->install_one_table_from_xmldb_file($CFG->dirroot . '/mod/ose/db/install.xml', $name);
+            }
+        }
+        // Les lignes déjà publiées partent de leurs valeurs actuelles ; chaque agent publié reçoit
+        // une déclaration à compléter.
+        $DB->execute('UPDATE {ose_line} SET origdata = data WHERE origdata IS NULL');
+        $now = time();
+        $publications = $DB->get_recordset('ose_publication', null, 'id ASC', 'id, campaignid, agentid, userid');
+        foreach ($publications as $publication) {
+            if (
+                !$DB->record_exists('ose_declaration', ['campaignid' => $publication->campaignid,
+                    'agentid' => $publication->agentid])
+            ) {
+                $DB->insert_record('ose_declaration', (object) ['campaignid' => $publication->campaignid,
+                    'agentid' => $publication->agentid, 'state' => 'tocomplete', 'timecreated' => $now,
+                    'timemodified' => $now, 'usermodified' => $publication->userid]);
+            }
+        }
+        $publications->close();
+        // L'état de chaque ligne (à confirmer, incomplète) se calcule avec le paramétrage de sa campagne.
+        foreach ($DB->get_fieldset_sql('SELECT DISTINCT campaignid FROM {ose_line}') as $campaignid) {
+            $task = new \mod_ose\task\refresh_lines();
+            $task->set_custom_data(['campaignid' => (int) $campaignid]);
+            \core\task\manager::queue_adhoc_task($task, true);
+        }
+        upgrade_mod_savepoint(true, 2026120600, 'ose');
+    }
+
     return true;
 }

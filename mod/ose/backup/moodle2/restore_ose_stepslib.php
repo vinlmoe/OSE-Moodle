@@ -68,6 +68,8 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
                 'ose_publication' => 'publications/publication',
                 'ose_line_initial' => 'initials/initial',
                 'ose_line' => 'worklines/workline',
+                'ose_line_history' => 'linehistories/linehistory',
+                'ose_declaration' => 'declarations/declaration',
             ];
             foreach ($prefill as $name => $path) {
                 $paths[] = new restore_path_element($name, '/activity/ose/campaigns/campaign/' . $path);
@@ -609,13 +611,52 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         global $DB;
 
         $data = (object) $data;
+        $oldid = $data->id;
         $data->campaignid = $this->get_new_parentid('ose_campaign');
         $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
         $data->initialid = $data->initialid ? ($this->get_mappingid('ose_line_initial', $data->initialid, null) ?: null) : null;
         $data->runid = (int) $this->get_mappingid('ose_prefill_run', $data->runid, 0);
         $data->usermodified = $this->mapped_user($data->usermodified);
         if ($data->agentid) {
-            $DB->insert_record('ose_line', $data);
+            $this->set_mapping('ose_line', $oldid, $DB->insert_record('ose_line', $data));
+        }
+    }
+
+    /**
+     * Version passée d'une ligne de déclaration.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_line_history($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        // Une ligne supprimée depuis n'a plus de correspondance : son historique garde l'identifiant 0.
+        $data->lineid = (int) $this->get_mappingid('ose_line', $data->lineid, 0);
+        $data->userid = $this->mapped_user($data->userid);
+        if ($data->agentid) {
+            $DB->insert_record('ose_line_history', $data);
+        }
+    }
+
+    /**
+     * État de la déclaration d'un agent.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_declaration($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->submittedby = $this->mapped_user($data->submittedby);
+        $data->usermodified = $this->mapped_user($data->usermodified);
+        if ($data->agentid) {
+            $this->set_mapping('ose_declaration', $oldid, $DB->insert_record('ose_declaration', $data));
         }
     }
 
@@ -634,7 +675,7 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $data->sourcedefid = $data->sourcedefid ? (int) $this->get_mappingid('ose_source_def', $data->sourcedefid, 0) : 0;
         if (in_array($data->type, ['accepted', 'rejected'], true)) {
             $data->refkey = (int) $this->get_mappingid('ose_source_batch', $data->refkey, 0);
-        } else if (in_array($data->type, ['published', 'publishedcopy'], true)) {
+        } else if (in_array($data->type, ['published', 'publishedcopy', 'declremindercopy'], true)) {
             $data->refkey = (int) $this->get_mappingid('ose_agent', $data->refkey, 0);
         } else if ($data->type === 'complement') {
             $data->refkey = (int) $this->get_mappingid('ose_prefill_run', $data->refkey, 0);

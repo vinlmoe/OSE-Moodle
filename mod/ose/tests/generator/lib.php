@@ -25,6 +25,12 @@
 
 use mod_ose\local\campaign_manager;
 use mod_ose\local\config\config_manager;
+use mod_ose\local\declaration\declaration_manager;
+use mod_ose\local\declaration\line_rules;
+use mod_ose\local\declaration\line_store;
+use mod_ose\local\prefill\line_builder;
+use mod_ose\local\prefill\line_keys;
+use mod_ose\local\prefill\settings;
 use mod_ose\local\responsibility;
 
 /**
@@ -298,5 +304,48 @@ class mod_ose_generator extends testing_module_generator {
             config_manager::current_version($campaign->id),
             $reason
         );
+    }
+
+    /**
+     * Ouvre la déclaration d'un agent, comme le fait la publication de son initiale.
+     *
+     * @param stdClass $campaign Campagne.
+     * @param stdClass $agent Agent.
+     * @return stdClass La déclaration.
+     */
+    public function create_declaration(stdClass $campaign, stdClass $agent): stdClass {
+        global $USER;
+
+        if (!declaration_manager::get((int) $campaign->id, (int) $agent->id)) {
+            declaration_manager::create((int) $campaign->id, (int) $agent->id, (int) $USER->id, time());
+        }
+        return declaration_manager::get((int) $campaign->id, (int) $agent->id);
+    }
+
+    /**
+     * Ajoute une ligne à la déclaration d'un agent, comme le ferait la publication.
+     *
+     * @param stdClass $campaign Campagne.
+     * @param stdClass $agent Agent.
+     * @param array $data Champ => valeur.
+     * @param string $rubric Rubrique.
+     * @param string $origin Origine de la ligne.
+     * @return stdClass La ligne.
+     */
+    public function create_declaration_line(
+        stdClass $campaign,
+        stdClass $agent,
+        array $data,
+        string $rubric = 'enseignement',
+        string $origin = 'prefill'
+    ): stdClass {
+        global $USER, $DB;
+
+        $this->create_declaration($campaign, $agent);
+        $rules = new line_rules(new settings((int) $campaign->id));
+        $key = 'TEST:' . $agent->id . ':' . $DB->count_records('ose_line', ['campaignid' => $campaign->id]);
+        $ref = line_keys::ref((int) $campaign->id, $key, line_builder::PREFIXES[$rubric] ?? 'TST');
+        return line_store::insert($rules, $agent, ['rubric' => $rubric, 'ref' => $ref, 'origin' => $origin,
+            'data' => json_encode($data, JSON_UNESCAPED_UNICODE)], (int) $USER->id, time());
     }
 }

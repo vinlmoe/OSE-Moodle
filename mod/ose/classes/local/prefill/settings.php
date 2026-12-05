@@ -19,6 +19,7 @@ namespace mod_ose\local\prefill;
 use mod_ose\local\calc\agent_calculator;
 use mod_ose\local\calc\formula_evaluator;
 use mod_ose\local\calc\scope;
+use mod_ose\local\calc\trace;
 use mod_ose\local\config\config_manager;
 
 /**
@@ -111,6 +112,33 @@ class settings {
     }
 
     /**
+     * Valeurs d'une liste qui comptent comme réalisées (« Oui »).
+     *
+     * @param string $id Liste.
+     * @return string[]
+     */
+    public function realised(string $id): array {
+        $list = config_manager::get_item($this->content, 'lists', $id);
+        return $list ? array_map('strval', array_values($list['realised'] ?? [])) : [];
+    }
+
+    /**
+     * Champ d'une rubrique active.
+     *
+     * @param string $rubricid Rubrique.
+     * @param string $fieldid Champ.
+     * @return array|null Nul si la rubrique ou le champ n'existe pas.
+     */
+    public function field(string $rubricid, string $fieldid): ?array {
+        foreach ($this->rubric($rubricid)['fields'] ?? [] as $field) {
+            if ($field['id'] === $fieldid) {
+                return $field;
+            }
+        }
+        return null;
+    }
+
+    /**
      * Valeur d'une table pour une clé, sans joker.
      *
      * @param string $id Table.
@@ -173,27 +201,39 @@ class settings {
      * @return float|null Nul si la rubrique n'a pas de calcul ou si la formule échoue.
      */
     public function eqtd(string $rubricid, array $data, $agent): ?float {
+        $trace = $this->trace($rubricid, $data, $agent);
+        if (!$trace || $trace->error || !is_numeric($trace->value)) {
+            return null;
+        }
+        return round((float) $trace->value, 4);
+    }
+
+    /**
+     * Détail du calcul de l'eqTD d'une ligne.
+     *
+     * Une rubrique à saisie directe se calcule comme la formule réduite à son champ de base : le
+     * détail montre alors la valeur saisie.
+     *
+     * @param string $rubricid Rubrique.
+     * @param array $data Champs de la ligne.
+     * @param \stdClass|array $agent Agent, dont la formule peut lire les attributs.
+     * @return trace|null Nul si la rubrique n'a pas de calcul.
+     */
+    public function trace(string $rubricid, array $data, $agent): ?trace {
         $rubric = $this->rubric($rubricid);
         if (!$rubric) {
+            return null;
+        }
+        $formula = !empty($rubric['direct']) ? (string) $rubric['base'] : trim((string) $rubric['formula']);
+        if ($formula === '') {
             return null;
         }
         $fields = [];
         foreach ($data as $name => $value) {
             $fields[$name] = config_manager::scalar($value);
         }
-        if (!empty($rubric['direct'])) {
-            $value = $fields[$rubric['base']] ?? '';
-            return is_string($value) ? null : round((float) $value, 4);
-        }
-        if (trim((string) $rubric['formula']) === '') {
-            return null;
-        }
         $values = $fields + $this->variables + agent_calculator::attributes($agent);
-        $trace = $this->evaluator->trace((string) $rubric['formula'], new scope($values, $this->tables));
-        if ($trace->error || !is_numeric($trace->value)) {
-            return null;
-        }
-        return round((float) $trace->value, 4);
+        return $this->evaluator->trace($formula, new scope($values, $this->tables));
     }
 
     /**

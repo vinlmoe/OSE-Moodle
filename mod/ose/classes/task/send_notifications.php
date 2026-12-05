@@ -39,7 +39,7 @@ class send_notifications extends \core\task\scheduled_task {
      * Exécution : rejouer la tâche n'envoie rien deux fois.
      */
     public function execute() {
-        $queued = mailer::queue_reminders(time());
+        $queued = mailer::queue_reminders(time()) + mailer::queue_declaration_reminders(time());
         $sent = mailer::send_pending();
         mtrace("mod_ose: $queued reminder(s) queued, $sent message(s) sent.");
     }

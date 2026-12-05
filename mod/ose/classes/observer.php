@@ -44,4 +44,19 @@ class observer {
             generator::requeue_if_needed($campaign);
         }
     }
+
+    /**
+     * Un paramétrage enregistré change le calcul et l'état des lignes de déclaration : elles sont
+     * recalculées en tâche de fond.
+     *
+     * @param \mod_ose\event\config_saved $event Événement.
+     */
+    public static function config_saved(\mod_ose\event\config_saved $event): void {
+        global $DB;
+
+        $campaignid = (int) $DB->get_field('ose_config', 'campaignid', ['id' => $event->objectid]);
+        if ($campaignid) {
+            \mod_ose\task\refresh_lines::queue($campaignid);
+        }
+    }
 }

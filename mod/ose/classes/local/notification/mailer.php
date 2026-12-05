@@ -18,6 +18,9 @@ namespace mod_ose\local\notification;
 
 use mod_ose\local\agent_manager;
 use mod_ose\local\campaign_manager;
+use mod_ose\local\declaration\declaration_manager;
+use mod_ose\local\declaration\line_store;
+use mod_ose\local\department_manager;
 use mod_ose\local\journal;
 use mod_ose\local\prefill\publisher;
 use mod_ose\local\source\batch_manager;
@@ -50,12 +53,24 @@ class mailer {
     /** Lignes ajoutées par l'établissement à une déclaration publiée. */
     const TYPE_COMPLEMENT = 'complement';
 
+    /** Accusé de réception d'une déclaration soumise. */
+    const TYPE_SUBMITTED = 'submitted';
+    /** Rappel à l'agent qui n'a pas soumis sa déclaration. */
+    const TYPE_DECLREMINDER = 'declreminder';
+    /** Rappel de la veille : copie aux responsables du département de l'agent. */
+    const TYPE_DECLREMINDERCOPY = 'declremindercopy';
+
     /** Courriels de la déclaration, envoyés au nom de la déclaration et non du dépôt des sources. */
-    const DECLARATION_TYPES = [self::TYPE_PUBLISHED, self::TYPE_PUBLISHEDCOPY, self::TYPE_COMPLEMENT];
+    const DECLARATION_TYPES = [self::TYPE_PUBLISHED, self::TYPE_PUBLISHEDCOPY, self::TYPE_COMPLEMENT, self::TYPE_SUBMITTED,
+        self::TYPE_DECLREMINDER, self::TYPE_DECLREMINDERCOPY];
+
+    /** Courriels qui portent sur l'agent désigné par refkey et vont à un autre que lui. */
+    const COPY_TYPES = [self::TYPE_PUBLISHEDCOPY, self::TYPE_DECLREMINDERCOPY];
 
     /** Textes personnalisables. */
     const TEMPLATES = [self::TYPE_OPENING, self::TYPE_REMINDER, self::TYPE_REJECTED, self::TYPE_ACCEPTED,
-        self::TYPE_PUBLISHED, self::TYPE_PUBLISHEDCOPY, self::TYPE_COMPLEMENT];
+        self::TYPE_PUBLISHED, self::TYPE_PUBLISHEDCOPY, self::TYPE_COMPLEMENT, self::TYPE_SUBMITTED, self::TYPE_DECLREMINDER,
+        self::TYPE_DECLREMINDERCOPY];
 
     /** Variables remplacées dans les textes. */
     const PLACEHOLDERS = ['firstname', 'lastname', 'campaign', 'source', 'sources', 'duedate', 'reason', 'url', 'agent',
@@ -217,6 +232,80 @@ class mailer {
                     $count += (int) self::queue($campaign, self::TYPE_REMINDER, (int) $sourcedef->id, $userid, max($triggers));
                 }
             }
+        }
+        return $count;
+    }
+
+    /**
+     * Inscrit les rappels de déclaration dus : à chaque agent dont la déclaration est à compléter
+     * (ou rouverte) et dont l'échéance approche, le dernier rappel dont l'instant est passé ; au
+     * dernier rappel, une copie aux responsables de son département. Un rappel n'est jamais
+     * inscrit deux fois pour la même échéance.
+     *
+     * @param int $now Instant courant.
+     * @return int Nombre d'envois inscrits.
+     */
+    public static function queue_declaration_reminders(int $now): int {
+        global $DB;
+
+        $days = array_values(array_filter(array_map('intval', explode(',', (string) get_config(
+            'mod_ose',
+            'declarationreminderdays'
+        )))));
+        if (!$days) {
+            return 0;
+        }
+        $last = min($days);
+        $count = 0;
+        $states = [campaign_manager::STATE_DECLARATION, campaign_manager::STATE_VERIFICATION];
+        [$insql, $params] = $DB->get_in_or_equal($states, SQL_PARAMS_NAMED);
+        foreach ($DB->get_records_select('ose_campaign', "state $insql", $params) as $campaign) {
+            [$opensql, $openparams] = $DB->get_in_or_equal(declaration_manager::OPEN_STATES, SQL_PARAMS_NAMED);
+            $declarations = $DB->get_recordset_sql(
+                "SELECT d.*, a.userid AS agentuserid, a.deptid
+                                                      FROM {ose_declaration} d
+                                                      JOIN {ose_agent} a ON a.id = d.agentid
+                                                     WHERE d.campaignid = :campaignid AND d.state $opensql AND a.userid > 0",
+                ['campaignid' => $campaign->id] + $openparams
+            );
+            foreach ($declarations as $declaration) {
+                // Pendant la vérification, seules les déclarations rouvertes attendent encore l'agent.
+                if (
+                    $campaign->state === campaign_manager::STATE_VERIFICATION
+                        && $declaration->state !== declaration_manager::STATE_REOPENED
+                ) {
+                    continue;
+                }
+                $due = declaration_manager::due($campaign, $declaration);
+                if (!$due || declaration_manager::past_due($campaign, $declaration, $now)) {
+                    continue;
+                }
+                $triggers = [];
+                foreach ($days as $day) {
+                    if ($due - $day * DAYSECS <= $now) {
+                        $triggers[$due - $day * DAYSECS] = $day;
+                    }
+                }
+                if (!$triggers) {
+                    continue;
+                }
+                $trigger = max(array_keys($triggers));
+                $count += (int) self::queue($campaign, self::TYPE_DECLREMINDER, 0, (int) $declaration->agentuserid, $trigger);
+                if ($triggers[$trigger] === $last && $declaration->deptid) {
+                    foreach (department_manager::heads((int) $declaration->deptid) as $userid) {
+                        if ($userid !== (int) $declaration->agentuserid) {
+                            $count += (int) self::queue(
+                                $campaign,
+                                self::TYPE_DECLREMINDERCOPY,
+                                0,
+                                $userid,
+                                (int) $declaration->agentid
+                            );
+                        }
+                    }
+                }
+            }
+            $declarations->close();
         }
         return $count;
     }
@@ -384,13 +473,34 @@ class mailer {
     ): array {
         global $DB;
 
-        $url = new \moodle_url('/mod/ose/view.php', ['id' => $cm->id]);
-        $values['duedate'] = $campaign->declarationsdue
-            ? userdate($campaign->declarationsdue, get_string('strftimedate', 'langconfig'), $user->timezone) : '';
+        $url = new \moodle_url('/mod/ose/declaration.php', ['id' => $cm->id]);
+        $due = (int) $campaign->declarationsdue;
         if ($notification->type === self::TYPE_COMPLEMENT) {
             $agent = agent_manager::get_for_user((int) $campaign->id, (int) $user->id);
             $values['count'] = $agent ? (string) $DB->count_records('ose_line', ['campaignid' => $campaign->id,
                 'agentid' => $agent->id, 'runid' => $notification->refkey, 'origin' => publisher::ORIGIN_ESTABLISHMENT]) : '';
+        } else if (
+            in_array(
+                $notification->type,
+                [self::TYPE_SUBMITTED, self::TYPE_DECLREMINDER, self::TYPE_DECLREMINDERCOPY],
+                true
+            )
+        ) {
+            $agent = $notification->type === self::TYPE_DECLREMINDERCOPY
+                ? $DB->get_record('ose_agent', ['id' => $notification->refkey])
+                : agent_manager::get_for_user((int) $campaign->id, (int) $user->id);
+            $declaration = $agent ? declaration_manager::get((int) $campaign->id, (int) $agent->id) : null;
+            $due = declaration_manager::due($campaign, $declaration);
+            if ($notification->type === self::TYPE_SUBMITTED) {
+                $values['count'] = $agent ? (string) $DB->count_records('ose_line', ['campaignid' => $campaign->id,
+                    'agentid' => $agent->id]) : '';
+            } else {
+                $counts = $agent ? line_store::counts((int) $campaign->id, (int) $agent->id) : [];
+                $values['count'] = (string) array_sum($counts);
+            }
+            if ($notification->type === self::TYPE_DECLREMINDERCOPY) {
+                $url = new \moodle_url('/mod/ose/department.php', ['id' => $cm->id]);
+            }
         } else {
             $agent = $DB->get_record('ose_agent', ['id' => $notification->refkey]);
             // Avant la publication (aperçu du courriel), les lignes sont encore celles du préremplissage.
@@ -399,6 +509,10 @@ class mailer {
                 $count = $DB->count_records('ose_prefill_line', ['campaignid' => $campaign->id, 'agentid' => $agent->id]);
             }
             $values['count'] = $agent ? (string) $count : '';
+        }
+        $values['duedate'] = $due ? userdate($due, get_string('strftimedate', 'langconfig'), $user->timezone) : '';
+        if ($notification->type === self::TYPE_PUBLISHEDCOPY) {
+            $url = new \moodle_url('/mod/ose/department.php', ['id' => $cm->id]);
         }
         $values['agent'] = $agent ? trim($agent->firstname . ' ' . $agent->lastname) : '';
         $values['url'] = $url->out(false);

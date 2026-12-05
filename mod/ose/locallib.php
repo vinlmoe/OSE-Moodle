@@ -164,7 +164,7 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
     // sont proposés qu'à ceux à qui les données en donnent la responsabilité.
     $destinations = [
         'navcampaign' => ['campaign.php', $manages],
-        'navdeclaration' => ['view.php', has_capability('mod/ose:declare', $context)],
+        'navdeclaration' => ['declaration.php', has_capability('mod/ose:declare', $context)],
         'navdeposits' => ['deposits.php', $campaign && has_capability('mod/ose:deposit', $context)
             && responsibility::sources_to_deposit($campaign->id, $USER->id)],
         'navdepartment' => ['department.php', $campaign && has_capability('mod/ose:viewdepartment', $context)
@@ -179,6 +179,9 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
 
     // Pages rattachées à une destination : elle reste mise en évidence quand on y travaille.
     $children = [
+        'declaration.php' => ['view.php', 'declaration_line.php', 'declaration_add.php', 'declaration_submit.php',
+            'declaration_xlsx.php'],
+        'campaign.php' => ['declarations.php', 'campaign_reopen.php', 'forecast.php'],
         'deposits.php' => ['deposit.php', 'deposit_grid.php'],
         'sources.php' => ['batch.php', 'batch_decide.php', 'source_definitions.php', 'sourcedef_edit.php', 'names.php',
             'name_resolve.php', 'reassign.php', 'reassign_proposal.php'],
@@ -190,7 +193,7 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
         $children['deposits.php'] = array_merge($children['deposits.php'], ['batch.php', 'reassign.php', 'reassign_proposal.php']);
         if (!$destinations['navdeposits'][1]) {
             // Un enseignant y vient depuis sa déclaration.
-            $children['view.php'] = ['reassign.php', 'reassign_proposal.php'];
+            $children['declaration.php'] = array_merge($children['declaration.php'], ['reassign.php', 'reassign_proposal.php']);
         }
     }
     $actions = [];

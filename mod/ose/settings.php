@@ -51,6 +51,16 @@ if ($ADMIN->fulltree) {
         '/^\\d+(\\s*,\\s*\\d+)*$/'
     ));
 
+    // Rappels automatiques aux agents qui n'ont pas soumis leur déclaration, en jours avant
+    // l'échéance ; le dernier part aussi en copie aux responsables de département.
+    $settings->add(new admin_setting_configtext(
+        'mod_ose/declarationreminderdays',
+        get_string('declarationreminderdays', 'mod_ose'),
+        get_string('declarationreminderdays_desc', 'mod_ose'),
+        '14,7,1',
+        '/^\\d+(\\s*,\\s*\\d+)*$/'
+    ));
+
     // Au-delà de ce nombre de lignes, un dépôt est analysé par une tâche et non dans la page.
     $settings->add(new admin_setting_configtext(
         'mod_ose/analysisthreshold',

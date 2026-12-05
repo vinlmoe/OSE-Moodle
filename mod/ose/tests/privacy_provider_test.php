@@ -295,4 +295,54 @@ final class privacy_provider_test extends \advanced_testcase {
         $this->assertEquals(0, $DB->get_field('ose_reassign_proposal', 'arbiterid', ['id' => $proposalid]));
         $this->assertSame('Règle', $DB->get_field('ose_hp_rule', 'name', ['id' => $ruleid]));
     }
+
+    /**
+     * La déclaration de l'agent (lignes, historique, état) s'exporte puis s'efface ; ce qu'un
+     * gestionnaire y a fait est dissocié de lui.
+     */
+    public function test_declaration(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_ose');
+        $generator->transition($this->campaign, campaign_manager::STATE_VALIDEE);
+        $campaign = $generator->create_campaign($this->ose, ['previousid' => $this->campaign->id]);
+        $generator->create_config($campaign, $generator->config_fixture('preset:2025-2026'));
+        $sheet = $generator->create_agent($campaign, ['userid' => $this->agent->id]);
+        $other = $generator->create_agent($campaign, []);
+        $DB->update_record('ose_campaign', (object) ['id' => $campaign->id, 'state' => campaign_manager::STATE_DECLARATION,
+            'declarationsdue' => time() + 10 * DAYSECS]);
+        $campaign = $DB->get_record('ose_campaign', ['id' => $campaign->id]);
+        $values = ['intitule' => 'Cours', 'heures' => '2', 'type_heure' => 'TD', 'realise' => 'Oui'];
+        $line = $generator->create_declaration_line($campaign, $sheet, $values);
+        $kept = $generator->create_declaration_line($campaign, $other, $values);
+        $this->setUser($this->agent);
+        $editor = new \mod_ose\local\declaration\line_editor($campaign);
+        $this->assertTrue($editor->save(
+            (int) $line->id,
+            1,
+            ['realise' => 'Non', 'commentaire' => 'Pas fait'],
+            (int) $this->agent->id
+        )->saved);
+        // Le gestionnaire a touché à la déclaration d'un autre agent.
+        $DB->set_field('ose_declaration', 'usermodified', $this->manager->id, ['agentid' => $other->id]);
+
+        $this->assertContains((int) $this->context->id, array_map('intval', provider::get_contexts_for_userid(
+            $this->agent->id
+        )->get_contextids()));
+        provider::export_user_data(new approved_contextlist($this->agent, 'mod_ose', [$this->context->id]));
+        $data = writer::with_context($this->context)->get_data([get_string('privacy:path:declaration', 'mod_ose')]);
+        $this->assertSame('Non', $data->lines[0]['values']['realise']);
+        $this->assertSame('tocomplete', $data->declarations[0]['state']);
+        $this->assertSame('update', $data->history[0]['action']);
+        writer::reset();
+
+        provider::delete_data_for_user(new approved_contextlist($this->agent, 'mod_ose', [$this->context->id]));
+        foreach (['ose_line', 'ose_line_history', 'ose_declaration'] as $table) {
+            $this->assertSame(0, $DB->count_records($table, ['agentid' => $sheet->id]), $table);
+        }
+        $this->assertTrue($DB->record_exists('ose_line', ['id' => $kept->id]));
+
+        provider::delete_data_for_users(new approved_userlist($this->context, 'mod_ose', [$this->manager->id]));
+        $this->assertEquals(0, $DB->get_field('ose_declaration', 'usermodified', ['agentid' => $other->id]));
+    }
 }

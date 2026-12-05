@@ -133,6 +133,11 @@ if (has_capability('mod/ose:declare', $context)) {
                 $text .= ' ' . get_string('mydeclarationadded', 'mod_ose', $added);
             }
             echo $OUTPUT->notification($text, 'info', false);
+            echo html_writer::div(html_writer::link(
+                new moodle_url('/mod/ose/declaration.php', ['id' => $cm->id, 'campaignid' => $campaign->id]),
+                get_string('declarationopen', 'mod_ose'),
+                ['class' => 'btn btn-primary']
+            ), 'mb-3');
         }
     }
 
