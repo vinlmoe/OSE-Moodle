@@ -6,6 +6,29 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+## mod_ose 0.16.0 — 2026-12-18
+
+Version 2026121800, alpha. Schéma : champ `filedby` de `ose_claim`. Nouvelle capacité
+`mod/ose:manageappeals` (gestionnaire ; reprise des droits de `mod/ose:managecampaign`). Nouvelle
+variable du paramétrage `delai_appel_jours` (60 jours), à la place de `delai_reclamation_mois`,
+encore lue à défaut.
+
+### Ajouté
+
+- Délai d'appel après la mise à disposition de l'OSE individuel (fichier définitif), réglable en
+  jours ; au-delà, l'OSE est définitif : plus d'appel, plus de réouverture de la vérification ni
+  de la déclaration, plus de nouvelle mise à disposition. Aucun retour possible.
+- Page « Appels » du gestionnaire : situation de chaque agent (en délai, appel en cours, appel
+  accepté à remettre à disposition, définitif), jours restants, appels déposés ; décision,
+  dépôt d'un appel pour le compte d'un agent, prolongation motivée d'un délai encore ouvert.
+- Journal : `appeal_opened`, `appeal_decided`, `appeal_extended`.
+
+### Modifié
+
+- Les « réclamations » s'appellent désormais « appels » ; un seul appel par mise à disposition ;
+  la décision revient au gestionnaire (le validateur lit et répond).
+- La clôture de la campagne attend que chaque OSE mis à disposition soit définitif.
+
 ## mod_ose 0.15.1 — 2026-12-17
 
 Version 2026121700, alpha. Schéma : champs `validated` et `validatedby` de `ose_record` ; à la

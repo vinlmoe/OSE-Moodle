@@ -262,9 +262,12 @@ class individual {
         }
         $settings = new settings((int) $campaign->id);
         $calculator = new campaign_calculator($settings);
-        $months = (int) ($settings->number('delai_reclamation_mois') ?? 0);
         $count = 0;
         foreach ($agents as $agent) {
+            if (claim_manager::is_final($agent)) {
+                // OSE définitif : le délai d'appel est échu, plus rien ne se republie.
+                continue;
+            }
             $output = agent_output::compute($calculator, $agent);
             $figures = self::figures($output);
             $hash = self::hash($figures);
@@ -274,7 +277,7 @@ class individual {
             $now = time();
             $record = (object) ['campaignid' => $campaign->id, 'agentid' => $agent->id, 'hash' => $hash,
                 'figures' => json_encode($figures), 'userid' => $userid, 'timepublished' => $now,
-                'claimdue' => $months > 0 ? strtotime('+' . $months . ' months', $now) : 0];
+                'claimdue' => claim_manager::due($settings, $now)];
             $record->id = $DB->insert_record('ose_individual', $record);
             if ($agent->userid) {
                 mailer::queue($campaign, mailer::TYPE_INDIVIDUAL, 0, (int) $agent->userid, (int) $record->id);

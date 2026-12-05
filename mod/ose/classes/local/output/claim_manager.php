@@ -16,12 +16,19 @@
 
 namespace mod_ose\local\output;
 
+use mod_ose\local\journal;
+use mod_ose\local\prefill\settings;
 use mod_ose\local\verification\verification_manager;
 
 /**
- * Réclamations des agents sur leur OSE individuel : formulaire de l'agent, fil de réponses,
- * décision du validateur. Une réclamation acceptée rouvre la vérification de l'agent, avec la
- * réclamation pour motif (réouverture tracée).
+ * Appels des agents sur leur OSE individuel (le fichier définitif) : formulaire de l'agent, fil
+ * de réponses, décision du gestionnaire. Un appel accepté rouvre la vérification de l'agent, avec
+ * l'appel pour motif (réouverture tracée) ; la nouvelle mise à disposition ouvre un nouveau délai.
+ *
+ * Délai d'appel : variable « delai_appel_jours » (à défaut « delai_reclamation_mois »), compté
+ * depuis la mise à disposition. Le délai échu, sans appel en cours ni appel accepté en attente de
+ * nouvelle mise à disposition, l'OSE est définitif : plus d'appel, plus de réouverture de la
+ * vérification ni de la déclaration, plus de nouvelle mise à disposition. Aucun retour possible.
  *
  * @package   mod_ose
  * @copyright 2026 Sébastien Lefebvre
@@ -44,9 +51,194 @@ class claim_manager {
     const BADGES = [self::STATE_OPEN => 'badge-warning', self::STATE_ACCEPTED => 'badge-success',
         self::STATE_REJECTED => 'badge-secondary'];
 
+    /** Situation d'un agent : OSE pas encore mis à disposition. */
+    const STATUS_UNPUBLISHED = 'unpublished';
+    /** Délai d'appel en cours. */
+    const STATUS_WINDOW = 'window';
+    /** Appel déposé, en attente de décision. */
+    const STATUS_APPEAL = 'appeal';
+    /** Appel accepté : vérification rouverte, nouvelle mise à disposition attendue. */
+    const STATUS_REOPENED = 'reopened';
+    /** Délai échu : OSE définitif, aucun retour possible. */
+    const STATUS_FINAL = 'final';
+
+    /** Classes de badge des situations. */
+    const STATUS_BADGES = [self::STATUS_UNPUBLISHED => 'badge-light', self::STATUS_WINDOW => 'badge-info',
+        self::STATUS_APPEAL => 'badge-warning', self::STATUS_REOPENED => 'badge-primary',
+        self::STATUS_FINAL => 'badge-dark'];
+
     /**
-     * L'agent peut-il encore réclamer ? OSE mis à disposition, délai non échu, aucune
-     * réclamation ouverte.
+     * Fin du délai d'appel d'une mise à disposition faite à cet instant : « delai_appel_jours »
+     * s'il est défini, sinon « delai_reclamation_mois » ; un délai nul rend l'OSE définitif dès
+     * sa mise à disposition.
+     *
+     * @param settings $settings Paramétrage.
+     * @param int $now Instant de la mise à disposition.
+     * @return int
+     */
+    public static function due(settings $settings, int $now): int {
+        $days = $settings->number('delai_appel_jours');
+        if ($days !== null) {
+            return $now + max(0, (int) $days) * DAYSECS;
+        }
+        $months = (int) ($settings->number('delai_reclamation_mois') ?? 0);
+        return $months > 0 ? strtotime('+' . $months . ' months', $now) : $now;
+    }
+
+    /**
+     * Situation d'un agent au regard de l'appel.
+     *
+     * @param \stdClass $agent Agent.
+     * @param int|null $now Instant.
+     * @return string Une des constantes STATUS_*.
+     */
+    public static function status(\stdClass $agent, ?int $now = null): string {
+        global $DB;
+
+        $published = individual::published((int) $agent->campaignid, (int) $agent->id);
+        if (!$published) {
+            return self::STATUS_UNPUBLISHED;
+        }
+        $claims = $DB->get_records('ose_claim', ['campaignid' => $agent->campaignid, 'agentid' => $agent->id], 'id DESC');
+        return self::status_of($published, $claims, $now ?? time());
+    }
+
+    /**
+     * Situation à partir de la dernière mise à disposition et des appels de l'agent.
+     *
+     * @param \stdClass $published Dernière mise à disposition.
+     * @param \stdClass[] $claims Appels de l'agent.
+     * @param int $now Instant.
+     * @return string
+     */
+    public static function status_of(\stdClass $published, array $claims, int $now): string {
+        foreach ($claims as $claim) {
+            if ($claim->state === self::STATE_OPEN) {
+                return self::STATUS_APPEAL;
+            }
+            if ($claim->state === self::STATE_ACCEPTED && (int) $claim->individualid === (int) $published->id) {
+                return self::STATUS_REOPENED;
+            }
+        }
+        // Délai nul hérité des premières versions : pas de date limite, donc jamais définitif.
+        if (!(int) $published->claimdue || $now <= (int) $published->claimdue) {
+            return self::STATUS_WINDOW;
+        }
+        return self::STATUS_FINAL;
+    }
+
+    /**
+     * L'OSE de l'agent est-il définitif ?
+     *
+     * @param \stdClass $agent Agent.
+     * @param int|null $now Instant.
+     * @return bool
+     */
+    public static function is_final(\stdClass $agent, ?int $now = null): bool {
+        return self::status($agent, $now) === self::STATUS_FINAL;
+    }
+
+    /**
+     * Refuse tout retour sur un OSE définitif.
+     *
+     * @param int $campaignid Campagne.
+     * @param int $agentid Agent.
+     */
+    public static function require_not_final(int $campaignid, int $agentid): void {
+        global $DB;
+
+        $agent = $DB->get_record('ose_agent', ['id' => $agentid, 'campaignid' => $campaignid]);
+        if ($agent && self::is_final($agent)) {
+            throw new \moodle_exception('error:individualfinal', 'mod_ose');
+        }
+    }
+
+    /**
+     * Situation de chaque agent dont l'OSE a été mis à disposition, avec sa dernière mise à
+     * disposition et son dernier appel.
+     *
+     * @param int $campaignid Campagne.
+     * @param int|null $now Instant.
+     * @return \stdClass[] agentid => {agent, published, claim, status}
+     */
+    public static function deadlines(int $campaignid, ?int $now = null): array {
+        global $DB;
+
+        $now = $now ?? time();
+        $published = [];
+        foreach ($DB->get_records('ose_individual', ['campaignid' => $campaignid], 'timepublished, id') as $record) {
+            $published[(int) $record->agentid] = $record;
+        }
+        if (!$published) {
+            return [];
+        }
+        $claims = [];
+        foreach ($DB->get_records('ose_claim', ['campaignid' => $campaignid], 'id DESC') as $claim) {
+            $claims[(int) $claim->agentid][] = $claim;
+        }
+        [$insql, $params] = $DB->get_in_or_equal(array_keys($published), SQL_PARAMS_NAMED);
+        $agents = $DB->get_records_select('ose_agent', "id $insql", $params, 'lastname, firstname, id');
+        $rows = [];
+        foreach ($agents as $agent) {
+            $own = $claims[(int) $agent->id] ?? [];
+            $rows[(int) $agent->id] = (object) ['agent' => $agent, 'published' => $published[(int) $agent->id],
+                'claim' => $own ? reset($own) : null,
+                'status' => self::status_of($published[(int) $agent->id], $own, $now)];
+        }
+        return $rows;
+    }
+
+    /**
+     * Ce qui empêche de clore la campagne : délais d'appel en cours, appels à décider, appels
+     * acceptés en attente de nouvelle mise à disposition.
+     *
+     * @param int $campaignid Campagne.
+     * @param int|null $now Instant.
+     * @return int[] Situation => nombre d'agents.
+     */
+    public static function pending(int $campaignid, ?int $now = null): array {
+        $counts = [];
+        foreach (self::deadlines($campaignid, $now) as $row) {
+            if (in_array($row->status, [self::STATUS_WINDOW, self::STATUS_APPEAL, self::STATUS_REOPENED], true)) {
+                $counts[$row->status] = ($counts[$row->status] ?? 0) + 1;
+            }
+        }
+        return $counts;
+    }
+
+    /**
+     * Prolonge le délai d'appel d'un agent (gestionnaire), tant qu'il n'est pas échu : un délai
+     * échu ne se rouvre pas.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass $agent Agent.
+     * @param int $due Nouvelle fin du délai.
+     * @param string $reason Motif.
+     * @param int $userid Gestionnaire.
+     */
+    public static function extend(\stdClass $campaign, \stdClass $agent, int $due, string $reason, int $userid): void {
+        global $DB;
+
+        $reason = trim($reason);
+        if ($reason === '') {
+            throw new \moodle_exception('error:reasonrequired', 'mod_ose');
+        }
+        $published = individual::published((int) $campaign->id, (int) $agent->id);
+        $now = time();
+        if (!$published || self::status($agent, $now) === self::STATUS_FINAL) {
+            throw new \moodle_exception('error:individualfinal', 'mod_ose');
+        }
+        if ($due <= max($now, (int) $published->claimdue)) {
+            throw new \moodle_exception('error:appealextend', 'mod_ose');
+        }
+        $DB->set_field('ose_individual', 'claimdue', $due, ['id' => $published->id]);
+        journal::add((int) $campaign->oseid, (int) $campaign->id, 'appeal_extended', 'agent', (int) $agent->id, [
+            'from' => (int) $published->claimdue, 'to' => $due, 'reason' => $reason], $userid);
+    }
+
+    /**
+     * L'agent peut-il encore faire appel ? OSE mis à disposition, délai non échu, aucun appel
+     * déjà déposé sur cette mise à disposition.
      *
      * @param \stdClass $agent Agent.
      * @param int|null $now Instant.
@@ -55,43 +247,52 @@ class claim_manager {
     public static function can_open(\stdClass $agent, ?int $now = null): bool {
         global $DB;
 
+        // Un appel par mise à disposition : après un appel accepté, la nouvelle mise à
+        // disposition ouvre un nouveau délai ; un appel rejeté ne se redépose pas.
+        if (self::status($agent, $now) !== self::STATUS_WINDOW) {
+            return false;
+        }
         $published = individual::published((int) $agent->campaignid, (int) $agent->id);
-        if (!$published) {
-            return false;
-        }
-        if ($published->claimdue && ($now ?? time()) > (int) $published->claimdue) {
-            return false;
-        }
         return !$DB->record_exists('ose_claim', ['campaignid' => $agent->campaignid, 'agentid' => $agent->id,
-            'state' => self::STATE_OPEN]);
+            'individualid' => $published->id]);
     }
 
     /**
-     * Ouvre une réclamation.
+     * Ouvre un appel : par l'agent, ou par le gestionnaire pour son compte (appel reçu par
+     * courrier ou par courriel), dans le délai.
      *
      * @param \stdClass $campaign Campagne.
      * @param \stdClass $agent Agent.
-     * @param string $message Texte de la réclamation.
-     * @param int $userid Auteur (l'agent).
-     * @return \stdClass Réclamation.
+     * @param string $message Texte de l'appel.
+     * @param int $userid Auteur (l'agent, ou le gestionnaire).
+     * @param bool $onbehalf Déposé par le gestionnaire pour le compte de l'agent.
+     * @return \stdClass Appel.
      */
-    public static function open(\stdClass $campaign, \stdClass $agent, string $message, int $userid): \stdClass {
+    public static function open(
+        \stdClass $campaign,
+        \stdClass $agent,
+        string $message,
+        int $userid,
+        bool $onbehalf = false
+    ): \stdClass {
         global $DB;
 
         if (trim($message) === '') {
             throw new \moodle_exception('error:claimempty', 'mod_ose');
         }
-        if (!individual::is_own($agent, $userid) || !self::can_open($agent)) {
+        if ((!$onbehalf && !individual::is_own($agent, $userid)) || !self::can_open($agent)) {
             throw new \moodle_exception('error:claimclosed', 'mod_ose');
         }
         $now = time();
         $published = individual::published((int) $campaign->id, (int) $agent->id);
         $claim = (object) ['campaignid' => $campaign->id, 'agentid' => $agent->id, 'individualid' => $published->id,
-            'state' => self::STATE_OPEN, 'userid' => $userid, 'decision' => null, 'decidedby' => 0, 'timedecided' => 0,
-            'timecreated' => $now, 'timemodified' => $now];
+            'state' => self::STATE_OPEN, 'userid' => $userid, 'filedby' => $onbehalf ? $userid : 0, 'decision' => null,
+            'decidedby' => 0, 'timedecided' => 0, 'timecreated' => $now, 'timemodified' => $now];
         $transaction = $DB->start_delegated_transaction();
         $claim->id = $DB->insert_record('ose_claim', $claim);
         self::add_message($claim, $userid, $message);
+        journal::add((int) $campaign->oseid, (int) $campaign->id, 'appeal_opened', 'agent', (int) $agent->id, [
+            'claim' => (int) $claim->id, 'onbehalf' => $onbehalf], $userid);
         $transaction->allow_commit();
         verification_manager::trigger(\mod_ose\event\claim_opened::class, $campaign, (int) $agent->id, (int) $claim->id);
         return $claim;
@@ -163,6 +364,8 @@ class claim_manager {
         $DB->update_record('ose_claim', (object) ['id' => $claim->id, 'state' => $state, 'decision' => $reason,
             'decidedby' => $userid, 'timedecided' => $now, 'timemodified' => $now]);
         self::add_message($claim, $userid, $reason);
+        journal::add((int) $campaign->oseid, (int) $campaign->id, 'appeal_decided', 'agent', (int) $claim->agentid, [
+            'claim' => (int) $claim->id, 'state' => $state, 'reason' => $reason], $userid);
         verification_manager::trigger(
             \mod_ose\event\claim_decided::class,
             $campaign,

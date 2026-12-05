@@ -910,11 +910,11 @@
             "description": "Au-delà, la ligne du bilan porte le badge « à regarder »."
         },
         {
-            "id": "delai_reclamation_mois",
-            "label": "Délai de réclamation",
-            "value": 2,
-            "unit": "mois",
-            "description": "Compté à partir de la mise à disposition de l'OSE individuel."
+            "id": "delai_appel_jours",
+            "label": "Délai d'appel",
+            "value": 60,
+            "unit": "jours",
+            "description": "Compté à partir de la mise à disposition de l'OSE individuel (fichier définitif). Au-delà, l'OSE est définitif : plus d'appel, aucun retour possible. 0 : définitif dès la mise à disposition."
         },
         {
             "id": "champ_module",

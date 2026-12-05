@@ -182,6 +182,8 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
         'navindividual' => ['individual.php', $campaign && has_capability('mod/ose:declare', $context)
             && \mod_ose\local\agent_manager::get_for_user((int) $campaign->id, (int) $USER->id)],
         'navbilan' => ['bilan.php', has_capability('mod/ose:export', $context) || has_capability('mod/ose:verify', $context)],
+        'navappeals' => ['claims.php', has_capability('mod/ose:manageappeals', $context)
+            || has_capability('mod/ose:verify', $context)],
         'navdashboard' => ['dashboard.php', has_capability('mod/ose:viewdashboard', $context) || ($campaign
             && has_capability('mod/ose:viewdepartment', $context) && responsibility::departments_headed($campaign->id, $USER->id))],
         'navexports' => ['exports.php', has_capability('mod/ose:export', $context)],
@@ -205,8 +207,14 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
         'verification.php' => ['verify_queue.php', 'verify_agent.php', 'verify_decide.php', 'verify_bulk.php',
             'verify_agent_state.php', 'verify_requests.php', 'verify_history.php', 'arbitrations.php', 'arbitration_edit.php'],
         'individual.php' => ['cneca.php', 'claim.php'],
-        'bilan.php' => ['bilan_agent.php', 'individual_publish.php', 'claims.php', 'cneca_fix.php'],
+        'bilan.php' => ['bilan_agent.php', 'individual_publish.php', 'cneca_fix.php'],
+        'claims.php' => ['appeal_extend.php'],
     ];
+    if ($destinations['navappeals'][1]) {
+        // Le gestionnaire ouvre un appel depuis la page des appels.
+        $children['individual.php'] = ['cneca.php'];
+        $children['claims.php'][] = 'claim.php';
+    }
     $current = $PAGE->has_set_url() ? basename((string) $PAGE->url->get_path()) : '';
     if (!$destinations['navsources'][1]) {
         // Sans la page des sources, le rapport d'un dépôt et la réattribution relèvent de « Mes dépôts ».

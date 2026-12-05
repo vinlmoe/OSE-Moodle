@@ -140,11 +140,20 @@ if ($view->januaryentry) {
 }
 echo html_writer::tag('p', implode(' · ', $identity));
 if ($view->published) {
-    $due = $view->published->claimdue ? get_string(
-        'individualclaimdue',
-        'mod_ose',
-        userdate($view->published->claimdue, get_string('strftimedate', 'langconfig'))
-    ) : '';
+    $appealstatus = claim_manager::status($agent);
+    $duedate = userdate((int) $view->published->claimdue, get_string('strftimedate', 'langconfig'));
+    if ($appealstatus === claim_manager::STATUS_FINAL) {
+        // Délai échu : l'OSE est définitif, aucun retour possible.
+        $due = ose_render_status_badge(get_string('appealstatus_final', 'mod_ose'), 'badge-dark') . ' '
+            . get_string('individualfinalsince', 'mod_ose', $duedate);
+    } else if ($appealstatus === claim_manager::STATUS_WINDOW && $view->published->claimdue) {
+        $due = get_string('individualclaimdue', 'mod_ose', $duedate);
+    } else {
+        $due = ose_render_status_badge(
+            get_string('appealstatus_' . $appealstatus, 'mod_ose'),
+            claim_manager::STATUS_BADGES[$appealstatus]
+        );
+    }
     echo html_writer::tag(
         'p',
         get_string(

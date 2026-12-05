@@ -844,6 +844,8 @@ class verification_manager {
         global $DB;
 
         self::require_writable($campaign);
+        // OSE définitif : le délai d'appel est échu, aucun retour possible.
+        \mod_ose\local\output\claim_manager::require_not_final((int) $campaign->id, $agentid);
         $reason = trim($reason);
         if ($reason === '') {
             throw new \moodle_exception('error:reasonrequired', 'mod_ose');

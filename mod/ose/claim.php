@@ -33,6 +33,7 @@ use mod_ose\local\output\individual;
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
 $claimid = optional_param('claimid', 0, PARAM_INT);
+$agentid = optional_param('agentid', 0, PARAM_INT);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -40,20 +41,28 @@ $context = context_module::instance($cm->id);
 require_capability('mod/ose:view', $context);
 $campaign = ose_require_campaign($ose, $cm, $campaignid);
 $base = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$verifier = has_capability('mod/ose:verify', $context);
+// Le gestionnaire décide des appels et en dépose pour le compte d'un agent ; le validateur répond.
+$manager = has_capability('mod/ose:manageappeals', $context);
 
 $claim = $claimid ? $DB->get_record('ose_claim', ['id' => $claimid, 'campaignid' => $campaign->id], '*', MUST_EXIST) : null;
-$agent = $claim ? $DB->get_record('ose_agent', ['id' => $claim->agentid], '*', MUST_EXIST)
-    : agent_manager::get_for_user((int) $campaign->id, (int) $USER->id);
-if (!$agent || !individual::can_view($context, $agent, (int) $USER->id)) {
+if ($claim) {
+    $agent = $DB->get_record('ose_agent', ['id' => $claim->agentid], '*', MUST_EXIST);
+} else if ($agentid && $manager) {
+    $agent = $DB->get_record('ose_agent', ['id' => $agentid, 'campaignid' => $campaign->id], '*', MUST_EXIST);
+} else {
+    $agent = agent_manager::get_for_user((int) $campaign->id, (int) $USER->id);
+}
+if (!$agent || (!$manager && !individual::can_view($context, $agent, (int) $USER->id))) {
     throw new required_capability_exception($context, 'mod/ose:verify', 'nopermissions', '');
 }
 $own = individual::is_own($agent, (int) $USER->id);
-if (!$claim && !$own) {
-    throw new required_capability_exception($context, 'mod/ose:verify', 'nopermissions', '');
+$onbehalf = !$claim && !$own && $manager;
+if (!$claim && !$own && !$onbehalf) {
+    throw new required_capability_exception($context, 'mod/ose:manageappeals', 'nopermissions', '');
 }
 
-$pageurl = new moodle_url('/mod/ose/claim.php', $base + ($claim ? ['claimid' => $claim->id] : []));
+$pageurl = new moodle_url('/mod/ose/claim.php', $base + ($claim ? ['claimid' => $claim->id]
+    : ($onbehalf ? ['agentid' => $agent->id] : [])));
 $PAGE->set_url($pageurl);
 $PAGE->set_context($context);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('claim', 'mod_ose'));
@@ -61,7 +70,7 @@ $PAGE->set_heading(format_string($course->fullname));
 $backurl = $own ? new moodle_url('/mod/ose/individual.php', $base) : new moodle_url('/mod/ose/claims.php', $base);
 
 $form = new \mod_ose\form\claim_form($pageurl, [
-    'mode' => !$claim ? 'open' : ($verifier && !$own ? 'decide' : 'reply'),
+    'mode' => !$claim ? 'open' : ($manager && !$own ? 'decide' : 'reply'),
     'open' => !$claim || $claim->state === claim_manager::STATE_OPEN,
 ]);
 if ($form->is_cancelled()) {
@@ -69,7 +78,7 @@ if ($form->is_cancelled()) {
 }
 if ($data = $form->get_data()) {
     if (!$claim) {
-        $claim = claim_manager::open($campaign, $agent, (string) $data->message, (int) $USER->id);
+        $claim = claim_manager::open($campaign, $agent, (string) $data->message, (int) $USER->id, $onbehalf);
         redirect(
             new moodle_url('/mod/ose/claim.php', $base + ['claimid' => $claim->id]),
             get_string('claimopened', 'mod_ose'),
@@ -77,7 +86,7 @@ if ($data = $form->get_data()) {
             \core\output\notification::NOTIFY_SUCCESS
         );
     }
-    if (!empty($data->decision) && $verifier && !$own) {
+    if (!empty($data->decision) && $manager && !$own) {
         claim_manager::decide(
             $campaign,
             $claim,
@@ -97,15 +106,25 @@ if ($data = $form->get_data()) {
 }
 
 $name = trim($agent->lastname . ' ' . $agent->firstname);
-echo ose_page_header($cm, $context, $claim ? get_string('claimof', 'mod_ose', s($name)) : get_string('claimopen', 'mod_ose'));
+$heading = $claim ? get_string('claimof', 'mod_ose', s($name))
+    : ($onbehalf ? get_string('appealfileonbehalfof', 'mod_ose', s($name)) : get_string('claimopen', 'mod_ose'));
+echo ose_page_header($cm, $context, $heading);
 echo html_writer::div(html_writer::link($backurl, get_string('back')), 'mb-2');
+$published = individual::published((int) $campaign->id, (int) $agent->id);
+if ($published && $published->claimdue) {
+    echo html_writer::tag('p', get_string('appealduefor', 'mod_ose', userdate(
+        (int) $published->claimdue,
+        get_string('strftimedatetimeshort', 'langconfig')
+    )), ['class' => 'text-muted']);
+}
 if (!$claim) {
     if (!claim_manager::can_open($agent)) {
-        echo $OUTPUT->notification(get_string('error:claimclosed', 'mod_ose'), 'info');
+        echo $OUTPUT->notification(get_string(claim_manager::is_final($agent) ? 'error:individualfinal'
+            : 'error:claimclosed', 'mod_ose'), 'info');
         echo $OUTPUT->footer();
         die();
     }
-    echo html_writer::tag('p', get_string('claimintro', 'mod_ose'));
+    echo html_writer::tag('p', get_string($onbehalf ? 'appealonbehalfintro' : 'claimintro', 'mod_ose'));
 } else {
     echo html_writer::tag('p', ose_render_status_badge(
         get_string('claimstate_' . $claim->state, 'mod_ose'),

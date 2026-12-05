@@ -847,6 +847,7 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $data->individualid = (int) $this->get_mappingid('ose_individual', $data->individualid, 0);
         $data->userid = $this->mapped_user($data->userid);
         $data->decidedby = $this->mapped_user($data->decidedby);
+        $data->filedby = $this->mapped_user($data->filedby ?? 0);
         if ($data->agentid) {
             $this->set_mapping('ose_claim', $oldid, $DB->insert_record('ose_claim', $data));
         }

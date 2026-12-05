@@ -495,6 +495,16 @@ class campaign_manager {
         if ($from === self::STATE_DECLARATION && $to === self::STATE_CONTROLE && self::has_submitted_declarations($campaign)) {
             throw new \moodle_exception('error:declarationssubmitted', 'mod_ose');
         }
+        // Clôture : seulement quand chaque OSE mis à disposition est définitif (délais d'appel
+        // échus, appels décidés, appels acceptés remis à disposition).
+        if ($to === self::STATE_CLOTUREE) {
+            $pending = \mod_ose\local\output\claim_manager::pending((int) $campaign->id);
+            if ($pending) {
+                throw new \moodle_exception('error:appealspending', 'mod_ose', '', (object) [
+                    'window' => $pending['window'] ?? 0, 'appeal' => $pending['appeal'] ?? 0,
+                    'reopened' => $pending['reopened'] ?? 0]);
+            }
+        }
     }
 
     /**
@@ -526,6 +536,11 @@ class campaign_manager {
         }
         if ($deadline <= time()) {
             throw new \moodle_exception('error:deadlinepast', 'mod_ose');
+        }
+        // OSE définitif : aucun retour possible (le paramètre désigne le compte de l'agent).
+        $sheet = \mod_ose\local\agent_manager::get_for_user($campaignid, $agentid);
+        if ($sheet && \mod_ose\local\output\claim_manager::is_final($sheet)) {
+            throw new \moodle_exception('error:individualfinal', 'mod_ose');
         }
         $reason = trim($reason);
         if ($reason === '') {

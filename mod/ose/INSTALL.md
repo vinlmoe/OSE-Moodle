@@ -1453,14 +1453,36 @@ Mise à disposition (`individual_publish.php`, `mod/ose:verify`, campagne valid�
 une mise à disposition par agent et par version des chiffres (`ose_individual`, empreinte) ;
 l'agent reçoit le courriel « OSE individuel » et chaque responsable de son département une
 copie (textes dans « Courriels »), avec le résumé « X eqTD retenues pour une obligation de Y,
-soit Z heqTD à payer » et la fin du délai de réclamation (`delai_reclamation_mois`, 2 mois).
+soit Z heqTD à payer » et la fin du délai d'appel (`delai_appel_jours`, 60 jours ; à défaut,
+l'ancienne variable `delai_reclamation_mois`).
 L'agent ne lit son OSE qu'une fois mis à disposition ; le validateur, `mod/ose:viewall` et le
 responsable de son département le lisent toujours (événement « consulté par un tiers »).
 
-Réclamations (`claim.php`, `claims.php`) : l'agent ouvre une réclamation dans le délai, une à
-la fois ; un fil de messages ; le validateur répond, accepte (réouverture tracée de la
-vérification de l'agent, avec sa réponse pour motif) ou rejette. Les réclamations ouvertes
-figurent dans les actions en attente du validateur.
+### Appels et OSE définitif
+
+L'OSE individuel mis à disposition est le fichier définitif. Sa mise à disposition ouvre un
+**délai d'appel**, réglé par le gestionnaire dans le paramétrage (`delai_appel_jours`, 60 jours
+dans le jeu 2025-2026 ; `0` rend l'OSE définitif dès sa mise à disposition).
+
+- **Pendant le délai** : l'agent fait appel (`claim.php`), une fois par mise à disposition ; un
+  fil de messages ; le validateur peut y répondre.
+- **Décision du gestionnaire** (`mod/ose:manageappeals`, donnée à l'installation à ceux qui ont
+  `mod/ose:managecampaign`) : accepter rouvre la vérification de l'agent (réouverture tracée,
+  avec la réponse pour motif) ; la nouvelle mise à disposition ouvre un nouveau délai. Rejeter
+  clôt l'appel.
+- **Page « Appels »** (`claims.php`, entrée de la barre) : compteurs (en délai, appel en cours,
+  appel accepté à remettre à disposition, définitif), délai de chaque agent avec les jours
+  restants, appels déposés (déposant, décision, auteur). Le gestionnaire y **dépose un appel pour
+  le compte d'un agent** (reçu par courrier ou courriel, enregistré avec lui pour déposant) et
+  **prolonge un délai** encore ouvert (`appeal_extend.php`, nouvelle date et motif).
+- **Au-delà du délai, aucun retour possible** : sans appel en cours ni appel accepté en attente,
+  l'OSE est définitif. Plus d'appel ni de prolongation ; la vérification de l'agent ne se rouvre
+  plus, sa déclaration non plus ; une nouvelle mise à disposition l'ignore, même si les chiffres
+  ont changé. L'agent voit « Définitif » sur son OSE.
+- **Clôture de la campagne** : refusée tant qu'un délai court, qu'un appel attend sa décision ou
+  qu'un OSE rouvert n'a pas été remis à disposition.
+- **Trace** : journal `appeal_opened`, `appeal_decided`, `appeal_extended` ; événements « Appel
+  déposé » et « Appel décidé ».
 
 ## 15. Tableau CNECA
 
@@ -1751,7 +1773,7 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/behat/calc.feature` | Un gestionnaire lance un recalcul complet en déclaration, lit le rapport qui attend sa confirmation, confirme, et le recalcul s'applique ; un autre rapport est écarté ; un agent n'atteint pas la page ; un agent ouvre le détail du calcul d'un indicateur de sa synthèse |
 | `tests/payment_test.php` | Paramétrage de paiement 2025-2026 sur fixtures : agent sous son service, au-delà du plafond HC, dérogatoires imputées sur un solde négatif et au-delà, TC été au-delà de 20, circuits pour information hors montant, congés, refus hors bilan ; cohérence lignes retenues = sous_plafond + CongSpe + TC été + dérogatoires + nonverif à 0,01 près ; colonnes déduites du paramétrage ; rôles contrôlés ; comparatif avec la campagne précédente |
 | `tests/annual_extract_test.php` | Extrait annuel HTML autonome (aucune ressource extérieure, contenu déclaré échappé), chiffres identiques à ceux de l'OSE individuel ; logo de l'extrait puis des PDF, SVG admis, fichier non image ignoré ; tableau CNECA en image conforme filigranée au logo, aperçu sans édition avant la mise à disposition, une seule édition par version des chiffres ; archive des enseignants-chercheurs et export « extraits » ; graphiques SVG |
-| `tests/outputs_test.php` | Ventilation CNECA d'un agent fictif couvrant chaque ligne et chaque colonne, sous-totaux, totaux, congés exclus ; « Non classé » et corrections tracées ; édition, code unique, page de vérification muette pour un code inconnu et « modifié » après changement ; PDF CNECA et OSE individuel fidèles à la page ; accès de l'agent à son seul OSE et à son seul tableau, par les pages et par l'adresse des fichiers ; mise à disposition et notifications une fois par version, réclamation acceptée qui rouvre l'agent, délai ; extrait et archive CNECA ; export du bilan de 300 agents en tâche ad hoc dans la mémoire par défaut ; tableaux de bord ; charges enregistrées avec le bilan identiques au calcul de chaque agent |
+| `tests/outputs_test.php` | Ventilation CNECA d'un agent fictif couvrant chaque ligne et chaque colonne, sous-totaux, totaux, congés exclus ; « Non classé » et corrections tracées ; édition, code unique, page de vérification muette pour un code inconnu et « modifié » après changement ; PDF CNECA et OSE individuel fidèles à la page ; accès de l'agent à son seul OSE et à son seul tableau, par les pages et par l'adresse des fichiers ; mise à disposition et notifications une fois par version, appel accepté qui rouvre l'agent et retient la clôture ; délai d'appel de 60 jours, appel déposé par le gestionnaire pour le compte de l'agent, rejet, un seul appel par mise à disposition, prolongation motivée, OSE définitif à l'échéance (ni appel, ni prolongation, ni réouverture de la vérification ou de la déclaration, ni republication), clôture refusée puis permise ; fin du délai en jours, en mois à défaut, situation de chaque cas ; extrait et archive CNECA ; export du bilan de 300 agents en tâche ad hoc dans la mémoire par défaut ; tableaux de bord ; charges enregistrées avec le bilan identiques au calcul de chaque agent |
 | `tests/behat/outputs.feature` | Un agent ne voit son OSE qu'une fois mis à disposition, le lit et télécharge son PDF ; un gestionnaire consulte le bilan et l'exporte |
 | `tests/activity_test.php` | Formation obligatoire réalisée dans l'OSE individuel ; preuve de l'agent manquante puis versée ; lot S13 en lignes de formation à preuve versée ; deux affectations de mission en deux lignes préremplies avec leurs eqTD ; quotes-parts (eqTD et points C2 au prorata, valeur saisie prioritaire, quote-part refusée hors de ]0 ; 100], somme au-delà de 100 %), RIPEC C2 (plafond le plus élevé des groupes de l'agent, montant plafonné, enveloppe répartie au prorata des points avec report de ce que les plafonds retiennent, reliquat), export RH, quote-part dans la ligne préremplie ; reprise des missions ; instantané des référents sur deux activités `mod_stage`, rejoué sans nouveau lot, enseignant sans fiche signalé ; thèses filtrées par période et état minimal, titre confidentiel non copié ; confidentialité ; services web refusés à un tiers |
 | `tests/behat/activities.feature` | Un gestionnaire constitue le catalogue des missions, affecte deux agents (eqTD par défaut et accordé), verse au préremplissage puis rejoue sans nouveau lot ; une mission partagée à 60/40 donne eqTD, points C2 et montant par quote-part, un montant au-delà du plafond G1 est ramené à 18 000 € ; tableaux partagés vides puis onglet des thèses ; un agent ne voit que ses lignes et n'atteint pas les missions |

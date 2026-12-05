@@ -31,6 +31,7 @@ use mod_ose\local\output\export_manager;
 use mod_ose\local\output\individual;
 use mod_ose\local\output\individual_view;
 use mod_ose\local\output\vocabulary;
+use mod_ose\local\verification\verification_manager;
 
 /**
  * Sorties : tableau CNECA (ventilation, édition, vérification, correction), OSE individuel
@@ -397,6 +398,127 @@ final class outputs_test extends \advanced_testcase {
     }
 
     /**
+     * Délai d'appel : appel déposé par le gestionnaire pour le compte de l'agent, rejet, un seul
+     * appel par mise à disposition, prolongation tant que le délai court ; délai échu : OSE
+     * définitif, plus d'appel, de réouverture ni de republication ; clôture alors permise.
+     */
+    public function test_appeal_period_and_final(): void {
+        global $DB;
+
+        $user = $this->getDataGenerator()->create_user();
+        [$agent] = $this->cneca_agent(['userid' => $user->id]);
+        $campaignid = (int) $this->campaign->id;
+        $this->assertSame(claim_manager::STATUS_UNPUBLISHED, claim_manager::status($agent));
+        $this->assertSame(1, individual::publish($this->campaign, [$agent], 2));
+        $published = individual::published($campaignid, (int) $agent->id);
+        $this->assertSame((int) $published->timepublished + 60 * DAYSECS, (int) $published->claimdue, 'Délai de 60 jours.');
+        $this->assertSame(claim_manager::STATUS_WINDOW, claim_manager::status($agent));
+        $this->assertSame(['window' => 1], claim_manager::pending($campaignid));
+
+        // Clôture refusée tant que le délai court.
+        try {
+            campaign_manager::transition($campaignid, campaign_manager::STATE_VALIDEE, campaign_manager::STATE_CLOTUREE);
+            $this->fail('Clôture pendant le délai d\'appel.');
+        } catch (\moodle_exception $error) {
+            $this->assertSame('error:appealspending', $error->errorcode);
+        }
+
+        // Le gestionnaire dépose l'appel reçu par courrier, pour le compte de l'agent.
+        $claim = claim_manager::open($this->campaign, $agent, 'Courrier du 3 janvier.', 2, true);
+        $this->assertSame(2, (int) $DB->get_field('ose_claim', 'filedby', ['id' => $claim->id]));
+        $this->assertSame(claim_manager::STATUS_APPEAL, claim_manager::status($agent));
+        $this->assertFalse(claim_manager::can_open($agent));
+        $this->assertTrue($DB->record_exists('ose_log', ['action' => 'appeal_opened', 'objectid' => $agent->id]));
+        // Hors de ce cas, nul ne dépose pour un autre.
+        $other = $this->getDataGenerator()->create_user();
+        [$second] = $this->cneca_agent(['userid' => $other->id]);
+        individual::publish($this->campaign, [$second], 2);
+        try {
+            claim_manager::open($this->campaign, $second, 'Pour un collègue.', (int) $user->id);
+            $this->fail('Appel déposé pour un autre agent.');
+        } catch (\moodle_exception $error) {
+            $this->assertSame('error:claimclosed', $error->errorcode);
+        }
+
+        // Rejet : le délai court encore, mais un seul appel par mise à disposition.
+        claim_manager::decide($this->campaign, $DB->get_record('ose_claim', ['id' => $claim->id]), false, 'Non fondé.', 2);
+        $this->assertSame(claim_manager::STATUS_WINDOW, claim_manager::status($agent));
+        $this->assertFalse(claim_manager::can_open($agent));
+        $this->assertTrue($DB->record_exists('ose_log', ['action' => 'appeal_decided', 'objectid' => $agent->id]));
+
+        // Prolongation motivée, plus tard seulement.
+        $due = (int) $published->claimdue + 10 * DAYSECS;
+        claim_manager::extend($this->campaign, $agent, $due, 'Congé de maladie.', 2);
+        $this->assertSame($due, (int) individual::published($campaignid, (int) $agent->id)->claimdue);
+        $this->assertTrue($DB->record_exists('ose_log', ['action' => 'appeal_extended', 'objectid' => $agent->id]));
+        try {
+            claim_manager::extend($this->campaign, $agent, $due - DAYSECS, 'Erreur.', 2);
+            $this->fail('Prolongation vers une date antérieure.');
+        } catch (\moodle_exception $error) {
+            $this->assertSame('error:appealextend', $error->errorcode);
+        }
+
+        // Délai échu : définitif, aucun retour possible.
+        $DB->set_field('ose_individual', 'claimdue', time() - 1, ['campaignid' => $campaignid]);
+        $this->assertTrue(claim_manager::is_final($agent));
+        $this->assertFalse(claim_manager::can_open($agent));
+        $this->assertSame(claim_manager::STATUS_FINAL, claim_manager::deadlines($campaignid)[(int) $agent->id]->status);
+        foreach (['extend', 'reopen', 'declaration'] as $gesture) {
+            try {
+                if ($gesture === 'extend') {
+                    claim_manager::extend($this->campaign, $agent, time() + DAYSECS, 'Trop tard.', 2);
+                } else if ($gesture === 'reopen') {
+                    verification_manager::reopen_agent($this->campaign, (int) $agent->id, 'Correction.', 2);
+                } else {
+                    $DB->set_field('ose_campaign', 'state', campaign_manager::STATE_VERIFICATION, ['id' => $campaignid]);
+                    try {
+                        campaign_manager::reopen_declaration($campaignid, (int) $user->id, time() + DAYSECS, 'Correction.');
+                    } finally {
+                        $DB->set_field('ose_campaign', 'state', campaign_manager::STATE_VALIDEE, ['id' => $campaignid]);
+                    }
+                }
+                $this->fail('Retour sur un OSE définitif (' . $gesture . ').');
+            } catch (\moodle_exception $error) {
+                $this->assertSame('error:individualfinal', $error->errorcode, $gesture);
+            }
+        }
+        // Republication refusée, même si les chiffres ont changé.
+        $DB->set_field('ose_individual', 'hash', 'autre', ['campaignid' => $campaignid, 'agentid' => $agent->id]);
+        $this->assertSame(0, individual::publish($this->campaign, [$agent, $second], 2));
+        $this->assertSame(1, $DB->count_records('ose_individual', ['campaignid' => $campaignid, 'agentid' => $agent->id]));
+
+        // Tout est définitif : la campagne se clôture.
+        $this->assertSame([], claim_manager::pending($campaignid));
+        $closed = campaign_manager::transition($campaignid, campaign_manager::STATE_VALIDEE, campaign_manager::STATE_CLOTUREE);
+        $this->assertSame(campaign_manager::STATE_CLOTUREE, $closed->state);
+    }
+
+    /**
+     * Fin du délai d'appel : en jours, à défaut en mois, nul : définitif dès la mise à disposition.
+     */
+    public function test_appeal_due(): void {
+        $settings = new \mod_ose\local\prefill\settings((int) $this->campaign->id);
+        $now = make_timestamp(2026, 7, 1, 12);
+        $this->assertSame($now + 60 * DAYSECS, claim_manager::due($settings, $now));
+        $published = (object) ['id' => 1, 'claimdue' => $now];
+        $this->assertSame(claim_manager::STATUS_WINDOW, claim_manager::status_of($published, [], $now));
+        $this->assertSame(claim_manager::STATUS_FINAL, claim_manager::status_of($published, [], $now + 1));
+        $rejected = (object) ['state' => claim_manager::STATE_REJECTED, 'individualid' => 1];
+        $this->assertSame(claim_manager::STATUS_FINAL, claim_manager::status_of($published, [$rejected], $now + 1));
+        $accepted = (object) ['state' => claim_manager::STATE_ACCEPTED, 'individualid' => 1];
+        $this->assertSame(claim_manager::STATUS_REOPENED, claim_manager::status_of($published, [$accepted], $now + 1));
+        // Un appel accepté sur une mise à disposition antérieure ne retient plus la nouvelle.
+        $accepted->individualid = 0;
+        $this->assertSame(claim_manager::STATUS_FINAL, claim_manager::status_of($published, [$accepted], $now + 1));
+        // Délai hérité sans date : jamais définitif.
+        $this->assertSame(claim_manager::STATUS_WINDOW, claim_manager::status_of(
+            (object) ['id' => 1, 'claimdue' => 0],
+            [],
+            $now
+        ));
+    }
+
+    /**
      * Mise à disposition : une notification à l'agent et une copie au responsable, une seule
      * fois par version des chiffres ; réclamation : fil, acceptation qui rouvre l'agent.
      */
@@ -427,6 +549,9 @@ final class outputs_test extends \advanced_testcase {
         $verif = $DB->get_record('ose_verif_agent', ['agentid' => $agent->id]);
         $this->assertNotSame('validated', $verif->state);
         $this->assertStringContainsString('Mission ajoutée', (string) $verif->reopenreason);
+        // Appel accepté : l'OSE attend une nouvelle mise à disposition, la clôture aussi.
+        $this->assertSame(claim_manager::STATUS_REOPENED, claim_manager::status($agent));
+        $this->assertSame(['reopened' => 1], claim_manager::pending((int) $this->campaign->id));
 
         // Hors délai, plus de réclamation.
         $this->assertFalse(claim_manager::can_open($agent, (int) $published->claimdue + 1));

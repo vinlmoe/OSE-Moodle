@@ -157,8 +157,8 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $individual = new backup_nested_element('individual', ['id'], ['agentid', 'hash', 'figures', 'userid', 'timepublished',
             'claimdue']);
         $claims = new backup_nested_element('claims');
-        $claim = new backup_nested_element('claim', ['id'], ['agentid', 'individualid', 'state', 'userid', 'decision',
-            'decidedby', 'timedecided', 'timecreated', 'timemodified']);
+        $claim = new backup_nested_element('claim', ['id'], ['agentid', 'individualid', 'state', 'userid', 'filedby',
+            'decision', 'decidedby', 'timedecided', 'timecreated', 'timemodified']);
         $claimmessages = new backup_nested_element('claimmessages');
         $claimmessage = new backup_nested_element('claimmessage', ['id'], ['userid', 'message', 'timecreated']);
         $cnecaeditions = new backup_nested_element('cnecaeditions');
@@ -389,6 +389,7 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $individual->annotate_ids('user', 'userid');
         $claim->annotate_ids('user', 'userid');
         $claim->annotate_ids('user', 'decidedby');
+        $claim->annotate_ids('user', 'filedby');
         $claimmessage->annotate_ids('user', 'userid');
         $cnecaedition->annotate_ids('user', 'userid');
         $cnecafix->annotate_ids('user', 'userid');

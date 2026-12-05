@@ -85,7 +85,7 @@ class provider implements
             'ose_arbitration' => ['agentid', 'data', 'eqtd', 'reason', 'userid', 'revokedby'],
             'ose_export' => ['userid', 'filename', 'timecreated'],
             'ose_individual' => ['agentid', 'figures', 'userid', 'timepublished'],
-            'ose_claim' => ['agentid', 'userid', 'state', 'decision', 'decidedby', 'timecreated'],
+            'ose_claim' => ['agentid', 'userid', 'filedby', 'state', 'decision', 'decidedby', 'timecreated'],
             'ose_claim_message' => ['userid', 'message', 'timecreated'],
             'ose_cneca_edition' => ['agentid', 'token', 'userid', 'timecreated'],
             'ose_cneca_fix' => ['agentid', 'rowid', 'colid', 'reason', 'userid', 'revokedby'],
@@ -182,6 +182,7 @@ class provider implements
             "SELECT c.oseid, t.userid FROM {ose_individual} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.userid FROM {ose_claim} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.decidedby AS userid FROM {ose_claim} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.filedby AS userid FROM {ose_claim} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, m.userid FROM {ose_claim_message} m JOIN {ose_claim} t ON t.id = m.claimid
                JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.userid FROM {ose_cneca_edition} t JOIN {ose_campaign} c ON c.id = t.campaignid",
@@ -945,7 +946,7 @@ class provider implements
         foreach (
             ['ose_verif_decision' => ['userid', 'revokedby'], 'ose_verif_agent' => ['userid', 'reopenedby'],
                 'ose_confirm_request' => ['userid', 'askedby'], 'ose_arbitration' => ['userid', 'revokedby'],
-                'ose_export' => ['userid'], 'ose_individual' => ['userid'], 'ose_claim' => ['userid', 'decidedby'],
+                'ose_export' => ['userid'], 'ose_individual' => ['userid'], 'ose_claim' => ['userid', 'decidedby', 'filedby'],
                 'ose_cneca_edition' => ['userid'], 'ose_cneca_fix' => ['userid', 'revokedby']] as $table => $fields
         ) {
             foreach ($fields as $field) {

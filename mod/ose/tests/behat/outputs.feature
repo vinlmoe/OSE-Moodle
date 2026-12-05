@@ -54,7 +54,8 @@ Feature: The agent reads their validated individual OSE and a manager exports th
     And I should not see "Quality mission"
     And following "Download the PDF" should download between "2000" and "2000000" bytes
     And following "Download the annual extract (HTML)" should download between "5000" and "5000000" bytes
-    And I should see "File a claim"
+    And I should see "Appeal possible until"
+    And "Appeal" "button" should exist
 
   Scenario: A manager exports the payment bilan
     Given I am on the "Service statements" "mod_ose > Payment bilan" page logged in as admin
@@ -71,7 +72,7 @@ Feature: The agent reads their validated individual OSE and a manager exports th
     Then I should see "annual-extracts"
     And following "annual-extracts" should download between "100" and "5000000" bytes
 
-  Scenario: Dashboards, CNECA table, public check and a claim accepted by the validator
+  Scenario: Dashboards, CNECA table, public check and an appeal accepted by the manager
     Given I am on the "Service statements" "mod_ose > Dashboards" page logged in as admin
     Then I should see "Breakdown by charge type"
     And I should see "Continuing education"
@@ -92,17 +93,18 @@ Feature: The agent reads their validated individual OSE and a manager exports th
     Then I should see "This code matches no issued table."
     And I should not see "Bernard"
     When I am on the "Service statements" "mod_ose > My individual OSE" page logged in as agent1
-    And I press "File a claim"
-    And I set the field "Your claim" to "A mission is missing."
-    And I press "Send the claim"
-    Then I should see "Claim sent."
+    And I press "Appeal"
+    And I set the field "Your appeal" to "A mission is missing."
+    And I press "Send the appeal"
+    Then I should see "Appeal sent."
     When I am on the "Service statements" "mod_ose > Verification" page logged in as admin
-    Then I should see "Open claims on individual OSEs"
-    When I follow "Handle the claims"
+    Then I should see "Pending appeals on individual OSEs"
+    When I follow "See the appeals"
     Then I should see "Bernard Luc"
-    When I follow "See the thread"
+    And I should see "Appeal pending"
+    When I follow "Decide"
     Then I should see "A mission is missing."
-    When I set the field "Validator answer" to "Mission added."
+    When I set the field "Manager's answer" to "Mission added."
     And I set the field "Decision" to "Accept: reopen the verification"
     And I press "Save changes"
-    Then I should see "Claim accepted: the agent's verification is reopened."
+    Then I should see "Appeal accepted: the agent's verification is reopened."

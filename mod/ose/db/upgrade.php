@@ -334,5 +334,15 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026121700, 'ose');
     }
 
+    if ($oldversion < 2026121800) {
+        // Appels : déposé par le gestionnaire pour le compte de l'agent.
+        $table = new xmldb_table('ose_claim');
+        $field = new xmldb_field('filedby', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'userid');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026121800, 'ose');
+    }
+
     return true;
 }

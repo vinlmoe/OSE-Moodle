@@ -125,4 +125,12 @@ $capabilities = [
         // Sur un site en place, ceux qui gèrent la campagne tiennent aussi le dossier permanent.
         'clonepermissionsfrom' => 'mod/ose:managecampaign',
     ],
+    'mod/ose:manageappeals' => [
+        'riskbitmask' => RISK_PERSONAL,
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_MODULE,
+        'archetypes' => ['editingteacher' => CAP_ALLOW, 'manager' => CAP_ALLOW],
+        // Le gestionnaire décide des appels, en dépose pour le compte d'un agent, prolonge un délai.
+        'clonepermissionsfrom' => 'mod/ose:managecampaign',
+    ],
 ];

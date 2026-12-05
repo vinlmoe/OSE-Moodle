@@ -42,12 +42,14 @@ avant/après à confirmer. La version 0.8.0 ajoute la vérification : rapprochem
 déclaration et de l'initiale, validation d'office paramétrée, décisions du validateur,
 demandes de confirmation, arbitrages manuels et clôture par agent. La version 0.9.0 ajoute les
 sorties : bilan de paiement paramétré et son export, OSE individuel validé (page, PDF,
-notification, réclamations), tableau CNECA avec code de vérification, tableaux de bord et
+notification, appels), tableau CNECA avec code de vérification, tableaux de bord et
 exports groupés. La version 0.14.0 ajoute l'extrait annuel HTML, autonome et sauvegardable, à
 l'en-tête de l'établissement, avec le tableau CNECA conforme en image filigranée (logo et texte). La
 version 0.15.0 ajoute le dossier permanent : formations et expertises déclarées à tout moment, par
 l'agent ou la direction, conservées d'une année sur l'autre et tracées ; depuis la 0.15.1, une
-entrée validée par la direction n'est plus modifiable que par elle. La clôture
+entrée validée par la direction n'est plus modifiable que par elle. La version 0.16.0 ajoute le
+délai d'appel après le fichier définitif, géré par le gestionnaire : au-delà, l'OSE est
+définitif, sans retour possible. La clôture
 vient avec le prompt 10.
 
 ## Le circuit
