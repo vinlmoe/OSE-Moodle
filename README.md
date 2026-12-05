@@ -35,8 +35,10 @@ contrôles avant publication, publication d'un instantané initial immuable avec
 complément après publication. La version 0.6.0 ajoute la déclaration des agents : grille
 éditable qui s'enregistre cellule par cellule, détail et ajout de lignes, export et import xlsx,
 soumission avec attestation, rappels avant l'échéance, lecture par les responsables de
-département, synthèse du prévisionnel. Le moteur de calcul complet, la vérification et les
-sorties viennent avec les prompts 7 à 10.
+département, synthèse du prévisionnel. La version 0.7.0 ajoute le moteur de calcul : langage de formules
+exact et borné, sans règle métier dans le code, plafonds et indicateurs de synthèse par agent,
+trois jeux de résultats (initial, déclaré, validé), recalcul complet reprenable avec rapport
+avant/après à confirmer. La vérification et les sorties viennent avec les prompts 8 à 10.
 
 ## Le circuit
 

@@ -78,7 +78,7 @@ class line_presenter {
      * @return string
      */
     public static function eqtd($eqtd): string {
-        return $eqtd === null || $eqtd === '' ? '–' : format_float((float) $eqtd, 2, true, true);
+        return $eqtd === null || $eqtd === '' ? '–' : \mod_ose\local\calc\decimal::format($eqtd, 2);
     }
 
     /**

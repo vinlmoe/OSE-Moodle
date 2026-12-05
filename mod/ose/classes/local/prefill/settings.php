@@ -39,6 +39,9 @@ class settings {
     /** @var array Paramétrage de la campagne. */
     public $content;
 
+    /** @var int Version du paramétrage ; 0 pour un paramétrage essayé sans être enregistré. */
+    public $version = 0;
+
     /** @var array Variables : identifiant => valeur. */
     private $variables;
 
@@ -58,7 +61,13 @@ class settings {
      * @param array|null $content Paramétrage, pour l'essayer sans l'enregistrer.
      */
     public function __construct(int $campaignid, ?array $content = null) {
-        $this->content = $content ?? config_manager::content($campaignid);
+        if ($content === null) {
+            $current = config_manager::current($campaignid);
+            $this->version = $current ? (int) $current->version : 0;
+            $content = $current ? config_manager::normalise((array) json_decode($current->content, true))
+                : config_manager::empty_content();
+        }
+        $this->content = $content;
         $this->variables = agent_calculator::variables($this->content);
         $this->tables = agent_calculator::tables($this->content);
         foreach ($this->content['rubrics'] ?? [] as $rubric) {
@@ -66,7 +75,34 @@ class settings {
                 $this->rubrics[$rubric['id']] = $rubric;
             }
         }
-        $this->evaluator = new formula_evaluator();
+        $this->evaluator = new formula_evaluator($this->version ?: null);
+    }
+
+    /**
+     * Interpréteur des formules de ce paramétrage.
+     *
+     * @return formula_evaluator
+     */
+    public function evaluator(): formula_evaluator {
+        return $this->evaluator;
+    }
+
+    /**
+     * Tables du paramétrage, par identifiant.
+     *
+     * @return array
+     */
+    public function tables(): array {
+        return $this->tables;
+    }
+
+    /**
+     * Variables du paramétrage.
+     *
+     * @return array Identifiant => valeur.
+     */
+    public function variables(): array {
+        return $this->variables;
     }
 
     /**
@@ -233,7 +269,9 @@ class settings {
             $fields[$name] = config_manager::scalar($value);
         }
         $values = $fields + $this->variables + agent_calculator::attributes($agent);
-        return $this->evaluator->trace($formula, new scope($values, $this->tables));
+        $trace = $this->evaluator->trace($formula, new scope($values, $this->tables, agent_calculator::lists($this->content)));
+        $trace->label = (string) $rubric['label'];
+        return $trace;
     }
 
     /**

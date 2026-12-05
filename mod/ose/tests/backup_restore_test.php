@@ -468,6 +468,7 @@ final class backup_restore_test extends \advanced_testcase {
             'state' => 'submitted', 'duedate' => 0, 'submitcount' => 1, 'timesubmitted' => $now, 'submittedby' => $agent->id,
             'attestation' => 1, 'timerecalled' => 0, 'treatment' => '', 'timecreated' => $now, 'timemodified' => $now,
             'usermodified' => $agent->id]);
+        \mod_ose\local\calc\result_store::refresh_agent((int) $campaign->id, (int) $sheet->id);
         return $campaign;
     }
 
@@ -529,6 +530,28 @@ final class backup_restore_test extends \advanced_testcase {
         $declaration = $DB->get_record('ose_declaration', ['campaignid' => $campaign->id], '*', MUST_EXIST);
         $this->assertEquals([$sheet->id, 'submitted', 1, $agent->id], [$declaration->agentid, $declaration->state,
             $declaration->submitcount, $declaration->submittedby]);
+
+        // Les résultats ne sont pas sauvegardés : un recalcul, lancé par la restauration, les reconstitue.
+        $this->assertGreaterThan(0, $DB->count_records('ose_result', ['campaignid' => $original->id]));
+        $this->assertSame(0, $DB->count_records('ose_result', ['campaignid' => $campaign->id]));
+        $recalc = \mod_ose\local\calc\recalc_manager::latest((int) $campaign->id);
+        $this->assertNotNull($recalc);
+        $this->runAdhocTasks(\mod_ose\task\recalculate::class);
+        $this->assertGreaterThan(0, $DB->count_records('ose_result', ['campaignid' => $campaign->id, 'agentid' => $sheet->id]));
+        $this->assertEquals(
+            $DB->get_records_menu(
+                'ose_result',
+                ['campaignid' => $original->id, 'kind' => 'declared'],
+                'mode, item',
+                $DB->sql_concat('mode', "'|'", 'item') . ', value'
+            ),
+            $DB->get_records_menu(
+                'ose_result',
+                ['campaignid' => $campaign->id, 'kind' => 'declared'],
+                'mode, item',
+                $DB->sql_concat('mode', "'|'", 'item') . ', value'
+            )
+        );
     }
 
     /**
@@ -555,11 +578,14 @@ final class backup_restore_test extends \advanced_testcase {
         global $DB;
 
         [, $ose, $agent] = $this->prepare();
-        $this->add_prefill($ose, $agent);
+        $original = $this->add_prefill($ose, $agent);
+        $run = \mod_ose\local\calc\recalc_manager::start((int) $original->id, (int) $agent->id, true);
+        $DB->insert_record('ose_recalc_item', (object) ['runid' => $run->id, 'agentid' => $agent->id, 'lineid' => 0,
+            'kind' => 'declared', 'mode' => 'realised', 'item' => 'x', 'oldvalue' => null, 'newvalue' => 1, 'payload' => '{}']);
         $tables = ['ose', 'ose_campaign', 'ose_dept', 'ose_dept_head', 'ose_source_def', 'ose_reopening', 'ose_log', 'ose_agent',
             'ose_alias', 'ose_unmatched', 'ose_config', 'ose_config_draft', 'ose_import', 'ose_import_map', 'ose_source_batch',
             'ose_source_line', 'ose_notification', 'ose_mail_template', 'ose_hp_rule', 'ose_connector_state', 'ose_line_reassign',
-            'ose_reassign_proposal', ...self::PREFILL_TABLES];
+            'ose_reassign_proposal', ...self::PREFILL_TABLES, 'ose_result', 'ose_recalc_run', 'ose_recalc_item'];
         foreach ($tables as $table) {
             $this->assertGreaterThan(0, $DB->count_records($table), $table);
         }

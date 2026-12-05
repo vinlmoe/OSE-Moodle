@@ -46,8 +46,8 @@ class observer {
     }
 
     /**
-     * Un paramétrage enregistré change le calcul et l'état des lignes de déclaration : elles sont
-     * recalculées en tâche de fond.
+     * Un paramétrage enregistré change le calcul des lignes de déclaration et des résultats des
+     * agents : un recalcul complet est lancé en tâche de fond, avec son rapport avant/après.
      *
      * @param \mod_ose\event\config_saved $event Événement.
      */
@@ -55,8 +55,23 @@ class observer {
         global $DB;
 
         $campaignid = (int) $DB->get_field('ose_config', 'campaignid', ['id' => $event->objectid]);
+        if ($campaignid && $DB->record_exists('ose_agent', ['campaignid' => $campaignid])) {
+            \mod_ose\local\calc\recalc_manager::start($campaignid, (int) $event->userid);
+        }
+    }
+
+    /**
+     * Les attributs d'un agent (statut, quotité, entrée au 1er janvier, eqTD de congé…) entrent
+     * dans ses calculs : ses résultats sont recalculés.
+     *
+     * @param \mod_ose\event\agent_saved $event Événement.
+     */
+    public static function agent_saved(\mod_ose\event\agent_saved $event): void {
+        global $DB;
+
+        $campaignid = (int) $DB->get_field('ose_agent', 'campaignid', ['id' => $event->objectid]);
         if ($campaignid) {
-            \mod_ose\task\refresh_lines::queue($campaignid);
+            \mod_ose\local\calc\result_store::refresh_agent($campaignid, (int) $event->objectid);
         }
     }
 }

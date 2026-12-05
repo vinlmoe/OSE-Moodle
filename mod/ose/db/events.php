@@ -33,4 +33,8 @@ $observers = [
         'eventname' => '\mod_ose\event\config_saved',
         'callback' => '\mod_ose\observer::config_saved',
     ],
+    [
+        'eventname' => '\mod_ose\event\agent_saved',
+        'callback' => '\mod_ose\observer::agent_saved',
+    ],
 ];

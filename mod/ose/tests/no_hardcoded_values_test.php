@@ -102,6 +102,12 @@ final class no_hardcoded_values_test extends \advanced_testcase {
                     unset($content['variables'][$index]);
                 }
             }
+            // De même pour une liste d'identifiants (les rubriques de cours, par exemple) : ses valeurs ne sont pas des libellés.
+            foreach ($content['lists'] as $index => $list) {
+                if ($list['values'] && !array_diff($list['values'], $ids)) {
+                    $content['lists'][$index]['values'] = [];
+                }
+            }
             foreach (['lists', 'variables', 'tables'] as $section) {
                 foreach ($content[$section] as $item) {
                     $collect($item['label']);
@@ -156,7 +162,8 @@ final class no_hardcoded_values_test extends \advanced_testcase {
         foreach (glob($CFG->dirroot . '/mod/ose/db/presets/*.json') as $file) {
             $content = json_decode(file_get_contents($file), true);
             array_walk_recursive($content, static function ($value, $key) use (&$formulas): void {
-                if ($key === 'formula' && is_string($value) && trim($value) !== '') {
+                // Une formule réduite à un identifiant le nomme seulement : le code peut le nommer aussi.
+                if ($key === 'formula' && is_string($value) && trim($value) !== '' && !preg_match('/^\s*\w+\s*$/u', $value)) {
                     $formulas[$value] = true;
                 }
             });

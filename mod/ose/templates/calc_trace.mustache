@@ -17,16 +17,20 @@
 {{!
     @template mod_ose/calc_trace
 
-    Détail d'un calcul : la formule, le résultat ou la raison de son absence, les valeurs lues
-    et les tables consultées.
+    Détail d'un calcul : la formule, le résultat ou la raison de son absence, les valeurs lues,
+    les tables consultées, les agrégats sur les lignes et la version du paramétrage. Le même
+    gabarit sert à l'agent, au validateur et au banc d'essai.
 
     Context variables required for this template:
+    * label - Élément calculé (rubrique, plafond, indicateur), s'il y a lieu.
     * formula - Formule calculée.
     * hasresult - Vrai si la formule a donné un résultat.
     * result - Résultat, mis en forme.
     * error - Message disant pourquoi la formule n'est pas calculable.
     * substitutions - Valeurs lues : name, value.
     * lookups - Tables consultées : table, keys, value, found.
+    * aggregates - Agrégats : function, field, criteria, count, value.
+    * version - Version du paramétrage, s'il y a lieu.
 
     Example context (json):
     {
@@ -35,12 +39,15 @@
         "result": "1,125",
         "error": "",
         "substitutions": [{"name": "heures", "value": "0,75"}, {"name": "type_heure", "value": "CM"}],
-        "lookups": [{"table": "coefficients", "keys": "CM", "value": "1,5", "found": true}]
+        "lookups": [{"table": "coefficients", "keys": "CM", "value": "1,5", "found": true}],
+        "aggregates": [{"function": "SOMME_SI", "field": "eqtd", "criteria": "compte = VRAI", "count": 3, "value": "12"}],
+        "label": "Heures d'enseignement",
+        "version": 3
     }
 }}
 <div class="ose-calc-trace card mb-3">
     <div class="card-body">
-        <h4 class="h6 card-title">{{#str}}calctrace, mod_ose{{/str}}</h4>
+        <h4 class="h6 card-title">{{#str}}calctrace, mod_ose{{/str}}{{#label}} · {{{label}}}{{/label}}</h4>
         <p><code>{{formula}}</code></p>
         {{#hasresult}}
         <p><strong>{{#str}}calcresult, mod_ose{{/str}}</strong> <span class="ose-calc-result">{{result}}</span></p>
@@ -70,5 +77,19 @@
             </tbody>
         </table>
         {{/lookups.0}}
+        {{#aggregates.0}}
+        <table class="generaltable">
+            <caption class="sr-only">{{#str}}calcaggregates, mod_ose{{/str}}</caption>
+            <thead><tr><th scope="col">{{#str}}calcfunction, mod_ose{{/str}}</th><th scope="col">{{#str}}calccriteria, mod_ose{{/str}}</th><th scope="col">{{#str}}calclines, mod_ose{{/str}}</th><th scope="col">{{#str}}calcvalue, mod_ose{{/str}}</th></tr></thead>
+            <tbody>
+                {{#aggregates}}
+                <tr><td><code>{{function}}{{#field}}("{{field}}"){{/field}}</code></td><td>{{criteria}}</td><td>{{count}}</td><td>{{value}}</td></tr>
+                {{/aggregates}}
+            </tbody>
+        </table>
+        {{/aggregates.0}}
+        {{#version}}
+        <p class="small text-muted mb-0">{{#str}}calcversion, mod_ose, {{version}}{{/str}}</p>
+        {{/version}}
     </div>
 </div>

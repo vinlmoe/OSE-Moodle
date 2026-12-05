@@ -16,8 +16,8 @@
 
 namespace mod_ose\local\declaration;
 
-use mod_ose\local\calc\agent_calculator;
-use mod_ose\local\calc\formula_evaluator;
+use mod_ose\local\calc\campaign_calculator;
+use mod_ose\local\calc\result_store;
 
 /**
  * Synthèse d'une déclaration : indicateurs du paramétrage (obligation de service, plafond…),
@@ -38,7 +38,7 @@ class synthesis {
      * @param line_rules $rules Règles de la campagne.
      * @param \stdClass $agent Agent.
      * @param string[] $hidden Rubriques à ne pas montrer.
-     * @return \stdClass indicators ([id, label, value]), types (valeurs du type d'heure présentes),
+     * @return \stdClass indicators ([id, label, value (réalisé), forecast]), types (valeurs du type d'heure présentes),
      *      realised et forecast (rows : [rubric, rubriclabel, context, hours (type => h), toconfirm,
      *      eqtd] ; total), lines (nombre).
      */
@@ -120,11 +120,18 @@ class synthesis {
             $result->$name = (object) ['rows' => $rows, 'total' => $total];
         }
 
-        // Indicateurs : ceux du paramétrage, dans son ordre.
-        $values = agent_calculator::synthesis(new formula_evaluator(), $settings->content, $agent);
+        // Indicateurs : ceux du paramétrage, dans son ordre, sur le réalisé et sur le prévisionnel.
+        $calculator = new campaign_calculator($settings);
+        $records = result_store::lines(campaign_calculator::KIND_DECLARED, (int) $agent->campaignid, (int) $agent->id) ?? [];
+        $computed = $calculator->agent($agent, $calculator->prepare($records, $agent));
         foreach ($settings->content['synthesis'] ?? [] as $indicator) {
+            $values = [];
+            foreach (campaign_calculator::MODES as $mode) {
+                $trace = $computed[$mode]['indicators'][$indicator['id']] ?? null;
+                $values[$mode] = $trace && !$trace->error ? ($trace->exact ?? $trace->value) : null;
+            }
             $result->indicators[] = ['id' => $indicator['id'], 'label' => format_string($indicator['label']),
-                'value' => $values[$indicator['id']] ?? null];
+                'value' => $values[campaign_calculator::MODE_REALISED], 'forecast' => $values[campaign_calculator::MODE_FORECAST]];
         }
         return $result;
     }

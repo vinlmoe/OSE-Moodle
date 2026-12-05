@@ -37,6 +37,21 @@ class agent_calculator {
         'eqtd_conge' => 'leaveeqtd',
     ];
 
+    /** Type de chaque attribut, pour l'analyse des formules. */
+    const ATTRIBUTE_TYPES = [
+        'statut' => analyser::STRING,
+        'campus' => analyser::STRING,
+        'corps' => analyser::STRING,
+        'quotite' => analyser::NUMBER,
+        'temps_partiel' => analyser::BOOL,
+        'entree_janvier' => analyser::BOOL,
+        'en_conge' => analyser::BOOL,
+        'eqtd_conge' => analyser::NUMBER,
+    ];
+
+    /** @var array Ordre de calcul des indicateurs, par empreinte de la synthèse. */
+    private static $orders = [];
+
     /**
      * Valeurs qu'une formule lit d'un agent.
      *
@@ -83,23 +98,99 @@ class agent_calculator {
     }
 
     /**
-     * Calcule les indicateurs de synthèse d'un agent, chacun pouvant lire les précédents.
+     * Listes de valeurs d'un paramétrage, par identifiant.
+     *
+     * @param array $content Paramétrage.
+     * @return array Identifiant => valeurs.
+     */
+    public static function lists(array $content): array {
+        $lists = [];
+        foreach ($content['lists'] ?? [] as $list) {
+            $lists[$list['id']] = array_values((array) ($list['values'] ?? []));
+        }
+        return $lists;
+    }
+
+    /**
+     * Ordre de calcul des indicateurs de synthèse : chacun après ceux qu'il lit.
+     *
+     * @param array $content Paramétrage.
+     * @return array[] Indicateurs dans l'ordre de calcul ; dans l'ordre du paramétrage s'il y a
+     *      une référence circulaire (l'enregistrement l'aurait refusée).
+     */
+    public static function ordered_synthesis(array $content): array {
+        $items = [];
+        foreach ($content['synthesis'] ?? [] as $indicator) {
+            $items[(string) $indicator['id']] = $indicator;
+        }
+        $key = sha1(json_encode($items));
+        if (!isset(self::$orders[$key])) {
+            $parser = new parser();
+            $reads = [];
+            foreach ($items as $id => $indicator) {
+                try {
+                    $validation = new validation();
+                    $context = analysis_context::untyped([], []);
+                    $context->identifiers = array_fill_keys(array_map('mb_strtolower', array_keys($items)), analyser::ANY);
+                    (new analyser())->analyse($parser->parse((string) $indicator['formula']), $context, $validation);
+                    $reads[$id] = array_intersect($validation->references, array_keys($items));
+                } catch (formula_exception $e) {
+                    $reads[$id] = [];
+                }
+            }
+            try {
+                self::$orders[$key] = order::sort(array_keys($items), $reads);
+            } catch (formula_exception $e) {
+                self::$orders[$key] = array_keys($items);
+            }
+        }
+        return array_map(static function (string $id) use ($items): array {
+            return $items[$id];
+        }, self::$orders[$key]);
+    }
+
+    /**
+     * Calcule les indicateurs de synthèse d'un agent, chacun après ceux qu'il lit.
      *
      * @param evaluator $evaluator Interpréteur.
      * @param array $content Paramétrage.
      * @param \stdClass|array $agent Agent.
+     * @param line_source|null $lines Lignes de l'agent pour les agrégats ; sans elles, aucune.
      * @return array Identifiant d'indicateur => valeur, ou nul s'il n'est pas calculable.
      */
-    public static function synthesis(evaluator $evaluator, array $content, $agent): array {
-        $values = self::variables($content) + self::attributes($agent);
-        $tables = self::tables($content);
+    public static function synthesis(evaluator $evaluator, array $content, $agent, ?line_source $lines = null): array {
         $results = [];
-        foreach ($content['synthesis'] ?? [] as $indicator) {
-            $trace = $evaluator->trace((string) $indicator['formula'], new scope($values, $tables));
-            $results[$indicator['id']] = $trace->error ? null : $trace->value;
-            $values[$indicator['id']] = $results[$indicator['id']];
+        foreach (self::synthesis_traces($evaluator, $content, $agent, $lines) as $id => $trace) {
+            $results[$id] = $trace->error ? null : $trace->value;
         }
         return $results;
+    }
+
+    /**
+     * Calcule les indicateurs de synthèse d'un agent, avec le détail de chaque calcul.
+     *
+     * @param evaluator $evaluator Interpréteur.
+     * @param array $content Paramétrage.
+     * @param \stdClass|array $agent Agent.
+     * @param line_source|null $lines Lignes de l'agent pour les agrégats.
+     * @return trace[] Identifiant d'indicateur => trace, dans l'ordre du paramétrage.
+     */
+    public static function synthesis_traces(evaluator $evaluator, array $content, $agent, ?line_source $lines = null): array {
+        $values = self::variables($content) + self::attributes($agent);
+        $tables = self::tables($content);
+        $lists = self::lists($content);
+        $traces = [];
+        foreach (self::ordered_synthesis($content) as $indicator) {
+            $trace = $evaluator->trace((string) $indicator['formula'], new scope($values, $tables, $lists, $lines));
+            $trace->label = (string) ($indicator['label'] ?? $indicator['id']);
+            $traces[$indicator['id']] = $trace;
+            $values[$indicator['id']] = $trace->error ? null : ($trace->exact ?? $trace->value);
+        }
+        $ordered = [];
+        foreach ($content['synthesis'] ?? [] as $indicator) {
+            $ordered[$indicator['id']] = $traces[$indicator['id']];
+        }
+        return $ordered;
     }
 
     /**

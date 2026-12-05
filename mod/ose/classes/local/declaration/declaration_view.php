@@ -238,9 +238,10 @@ class declaration_view {
      *
      * @param \stdClass $access Résultat de access().
      * @param bool $sensitive La personne lit-elle les dates d'absence ?
+     * @param \moodle_url|null $detail Page du détail d'un calcul, à compléter par la période et l'indicateur.
      * @return array
      */
-    public static function summary(\stdClass $access, bool $sensitive): array {
+    public static function summary(\stdClass $access, bool $sensitive, ?\moodle_url $detail = null): array {
         $agent = $access->agent;
         $result = synthesis::compute($access->rules, $agent, $access->hidden);
         $depts = \mod_ose\local\department_manager::menu((int) $agent->campaignid);
@@ -263,8 +264,14 @@ class declaration_view {
         }
         $indicators = [];
         foreach ($result->indicators as $indicator) {
-            $indicators[] = ['label' => $indicator['label'], 'value' => $indicator['value'] === null ? '–'
-                : format_float((float) $indicator['value'], 2, true, true)];
+            $row = ['label' => $indicator['label']];
+            foreach (['value' => 'realised', 'forecast' => 'forecast'] as $key => $mode) {
+                $row[$key] = $indicator[$key] === null ? '–' : (is_bool($indicator[$key])
+                    ? get_string($indicator[$key] ? 'yes' : 'no') : line_presenter::eqtd($indicator[$key]));
+                $row[$key . 'url'] = $detail ? (new \moodle_url($detail, ['mode' => $mode, 'item' => $indicator['id']]))->out(false)
+                    : '';
+            }
+            $indicators[] = $row;
         }
         $blocks = [];
         foreach (['realised' => true, 'forecast' => false] as $name => $toconfirm) {

@@ -258,23 +258,124 @@ Une campagne sans paramétrage propose de charger le jeu livré « 2025-2026 »
 l'onglet « Versions ». Les valeurs du jeu livré dont la description porte la mention « [À CONFIRMER] »
 doivent être relues avant l'ouverture de la déclaration, notamment la période de TC d'été.
 
-### Formules
+### Langage de formules
 
-Une formule s'écrit avec les identifiants listés sous le formulaire (variables, tables, champs de
-la rubrique, données de l'agent, indicateurs) et :
+Une formule s'écrit avec les identifiants listés sous le formulaire : variables, tables, listes,
+champs de la rubrique, données de l'agent et indicateurs déjà calculés. L'interpréteur
+(`\mod_ose\local\calc`) ne contient aucune règle métier : il lit la formule, la vérifie et la
+calcule, rien de plus. Une formule n'est jamais exécutée comme du code et aucune fonction PHP ne
+lui est accessible.
 
-- les nombres, avec virgule ou point décimal ; les textes entre guillemets droits ;
-- `+ - * /` et les parenthèses ; les comparaisons `= <> < <= > >=` ; `ET`, `OU`, `NON`, `VRAI`,
-  `FAUX` ;
-- les fonctions `SI(condition; alors; sinon)`, `MIN`, `MAX`, `ABS`, `ARRONDI(valeur; décimales)`,
-  `PLAFOND(valeur; plafond)`, `VIDE(valeur)`, `DANS(valeur; choix…)` et
-  `TABLE(table; clé…; défaut)`, les arguments étant séparés par des points-virgules.
+**Valeurs.** Les nombres s'écrivent avec une virgule ou un point décimal (`0,75` ou `0.75`) ; les
+textes entre guillemets droits (`"TD"`) ; `VRAI` et `FAUX`. Une valeur absente est vide.
 
-Données de l'agent utilisables : `statut`, `campus`, `corps`, `quotite`, `temps_partiel`,
-`entree_janvier`, `en_conge`, `eqtd_conge`. Une formule n'est jamais exécutée comme du code.
+**Opérateurs**, du moins au plus prioritaire :
 
-À l'envoi, chaque formule est vérifiée : syntaxe, identifiants et tables inconnus, références
-circulaires entre indicateurs. Le message dit quel élément est en cause et pourquoi.
+| Opérateur | Sens |
+|---|---|
+| `OU` | l'une ou l'autre condition |
+| `ET` | les deux conditions |
+| `NON(…)` | le contraire |
+| `= <> < <= > >=` | comparaison de deux nombres ou de deux textes |
+| `+ -` | addition, soustraction |
+| `* /` (ou `×` `÷`) | multiplication, division |
+| `-` devant une valeur | opposé |
+
+Les parenthèses changent l'ordre. Les arguments d'une fonction sont séparés par des
+points-virgules.
+
+**Fonctions.**
+
+| Fonction | Résultat |
+|---|---|
+| `SI(condition; alors; sinon)` | `alors` si la condition est vraie, sinon `sinon` |
+| `MIN(a; b; …)`, `MAX(a; b; …)` | plus petite, plus grande valeur |
+| `ABS(a)` | valeur absolue |
+| `ARRONDI(a; décimales)` | arrondi au plus proche, à mi-chemin loin de zéro |
+| `PLAFOND(a; plafond)` | `a`, sans dépasser le plafond |
+| `VIDE(a)` | vrai si la valeur est absente |
+| `DANS(a; choix1; choix2; …)` | vrai si `a` vaut l'un des choix ; un choix peut être `LISTE("id")` |
+| `TABLE(table; clé1; …)` | valeur de la ligne de la table qui convient aux clés ; `*` convient à tout |
+| `LISTE("id")` | valeurs d'une liste du paramétrage, pour `DANS` et les critères d'agrégat |
+| `SOMME("champ")` | somme d'un champ sur toutes les lignes de l'agent |
+| `SOMME_SI("champ"; "attribut"; valeur; …)` | somme d'un champ sur les lignes qui remplissent tous les critères |
+| `NOMBRE("attribut"; valeur; …)` | nombre de lignes qui remplissent tous les critères |
+
+Les agrégats (`SOMME`, `SOMME_SI`, `NOMBRE`) ne s'emploient que dans les indicateurs de synthèse
+et les repères : ils portent sur les lignes d'un agent, période par période. Un critère compare
+un attribut de la ligne à une valeur, ou à une liste avec `LISTE("id")`. Attributs lisibles :
+les champs des rubriques, et
+
+| Attribut | Valeur |
+|---|---|
+| `rubrique` | identifiant de la rubrique |
+| `eqtd` | eqTD retenu, après les plafonds par agent |
+| `eqtd_ligne` | eqTD de la ligne, avant les plafonds |
+| `compte` | vrai si la ligne compte pour la période (réalisée cette année, prévue l'an prochain) |
+| `a_confirmer` | vrai si la ligne attend la confirmation de l'agent |
+| `circuit` | circuit de la ligne (onglet « Circuits et paiement ») |
+
+Données de l'agent : `statut`, `campus`, `corps`, `quotite`, `temps_partiel`, `entree_janvier`,
+`en_conge`, `eqtd_conge`. Dans une formule de plafond, `total` est la somme des eqTD des lignes
+de l'agent que le plafond concerne.
+
+**Exemples commentés**, tirés du jeu livré :
+
+```text
+heures * TABLE(coef_type_heure; type_heure) + SI(VIDE(heures_deplacement); 0; heures_deplacement) / div_deplacement
+```
+
+eqTD d'une heure d'enseignement : les heures multipliées par le coefficient du type d'heure, plus
+les heures de déplacement divisées par le diviseur (4,2). Sans déplacement, rien n'est ajouté.
+
+```text
+heures / TABLE(diviseur_reunion; statut_reunion; instance) + SI(VIDE(heures_deplacement); 0; heures_deplacement)
+```
+
+Une réunion : la table à deux clés donne le diviseur selon le statut et l'instance ; la ligne
+`* / *` sert de défaut.
+
+```text
+TABLE(base_service; statut) * quotite / 100 * SI(entree_janvier; coef_janvier; 1)
+```
+
+Obligation de service : base du statut, proratisée par la quotité, réduite pour une entrée au
+1er janvier.
+
+```text
+SOMME_SI("eqtd"; "compte"; VRAI; "rubrique"; LISTE("rubriques_cours"); "contexte"; contexte_defaut)
+```
+
+eqTD de l'établissement : somme de l'eqTD retenu des lignes comptées des rubriques de cours dont
+le contexte est celui de l'établissement.
+
+**Calcul exact.** Les nombres sont des décimaux exacts (BCMath s'il est installé, sinon un calcul
+en entiers qui donne le même résultat), calculés à vingt décimales. L'eqTD d'une ligne et chaque
+résultat s'enregistrent au dix-millième ; l'arrondi d'affichage se fait en un seul endroit
+(`decimal::format`). Tout se calcule en PHP, jamais en SQL : le résultat ne dépend pas de la
+base de données.
+
+**Limites.** Une formule fait au plus 2 000 caractères et 40 niveaux d'imbrication ; un calcul
+s'arrête au-delà de 500 000 étapes.
+
+**Erreurs à l'enregistrement.** Chaque formule est analysée à l'envoi : syntaxe, identifiants,
+tables, listes et attributs inconnus, nombre d'arguments ou de clés, types incompatibles (un texte
+dans une multiplication), agrégat hors de la synthèse, références circulaires entre indicateurs.
+Le message dit quel élément est en cause et à quel caractère. L'ordre de calcul des indicateurs
+s'en déduit : chacun après ceux qu'il lit.
+
+**Erreurs au calcul.** Elles ne bloquent rien : le résultat est « non calculable » et le détail en
+donne la raison.
+
+| Cas | Ce qui est affiché |
+|---|---|
+| Champ ou valeur absent | la liste des valeurs manquantes |
+| Clé absente d'une table sans ligne `*` | la table et les clés cherchées |
+| Division par zéro | la position dans la formule |
+
+**Détail du calcul.** Chaque résultat garde sa trace : formule, valeurs substituées, lectures de
+tables, agrégats (critères, nombre de lignes, valeur) et version du paramétrage. Le même gabarit
+(`mod_ose/calc_trace`) l'affiche à l'agent, au validateur et dans le banc d'essai.
 
 ### Brouillon, banc d'essai, simulation, version
 
@@ -301,6 +402,37 @@ reprend ses modifications à partir de la version en vigueur.
 
 L'export JSON suivi d'un import redonne un paramétrage identique. Un import remplace le
 brouillon, jamais la version en vigueur : il passe par la simulation comme toute modification.
+
+### Résultats et recalcul
+
+Pour chaque agent, l'eqTD de chaque ligne vient de la formule de sa rubrique. Puis, pour l'année
+en cours et pour le prévisionnel, séparément : les plafonds par agent de chaque rubrique d'abord
+(les lignes d'un plafond dépassé sont réduites en proportion), puis les indicateurs de synthèse
+dans leur ordre de calcul. Les résultats (`ose_result`) forment trois jeux qui ne se mêlent
+jamais :
+
+| Jeu | Calculé sur |
+|---|---|
+| Initial | la déclaration préremplie publiée |
+| Déclaré | la déclaration de l'agent |
+| Validé | la déclaration validée (fournie par la vérification, prompt 8) |
+
+Les résultats d'un agent sont recalculés à chaque modification d'une de ses lignes et de sa
+fiche. Un nouveau paramétrage lance un **recalcul complet** de la campagne : « Campagne » →
+« Recalcul complet » (`recalc.php`, `mod/ose:managecampaign`), où il se lance aussi à la main.
+Il s'exécute en tâche ad hoc, par lots de 25 agents, et reprend où il s'était arrêté après une
+panne. Il produit un rapport avant/après : agents et lignes changés, écart total d'eqTD, plus
+forts écarts par agent, indicateurs changés. Avant l'état « Déclaration », le recalcul s'applique
+seul. À partir de la déclaration, rien n'est remplacé avant que le gestionnaire ait lu le
+rapport et confirmé ; il peut aussi l'écarter. Une ligne modifiée par l'agent pendant le
+recalcul n'est pas écrasée : son enregistrement l'a déjà recalculée.
+
+Les propositions d'arbitrage P1 à P5 ne sont jamais des formules. Les repères d'arbitrage sont
+calculés à la demande, pour l'affichage seulement.
+
+Les résultats calculés ne sont pas sauvegardés : après une restauration, un recalcul complet les
+reconstitue. L'export des données personnelles d'un agent comprend ses résultats ; leur
+effacement les supprime. La personne qui a lancé ou confirmé un recalcul en est dissociée.
 
 ## 6. Collecte des sources
 
@@ -917,8 +1049,11 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/responsibility_test.php` | Un agent sans responsabilité ne dépose ni ne lit ; désigné, il le peut dans son seul périmètre ; la responsabilité retirée, il ne le peut plus |
 | `tests/navigation_test.php` | Barre de navigation par rôle et par responsabilité, page courante mise en évidence ; frise des états ; filtres de liste ; boutons d'action et badges |
 | `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions, règles de classement, préremplissage, publications, instantanés, historique des lignes et états des déclarations compris ; suppression de l'instance |
-| `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant ; auteur d'une règle de classement ; réattributions d'un agent et de leur auteur ; propositions et réponses d'un agent exportées puis dissociées ; déclaration et historique des lignes d'un agent exportés puis effacés |
+| `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant ; auteur d'une règle de classement ; réattributions d'un agent et de leur auteur ; propositions et réponses d'un agent exportées puis dissociées ; déclaration, historique des lignes et résultats d'un agent exportés puis effacés |
 | `tests/name_matcher_test.php` | Normalisation ; accents, noms composés, particules, ordre inversé, civilités ; nom d'usage court ; nom de famille seul, ambigu ou non ; alias ; co-intervention ; file et propositions ; décision du gestionnaire ; reprise des alias |
+| `tests/calc_interpreter_test.php` | Interpréteur sans règle métier : priorités, virgule décimale, fonctions, tables et défaut, agrégats filtrés et listes ; erreurs non bloquantes (valeurs manquantes, clé absente, division par zéro) et leur position ; trace ; analyse statique (identifiants, types, listes, attributs, agrégats interdits) ; ordre de calcul et référence circulaire ; tentatives d'injection ; profondeur, longueur et nombre d'étapes bornés ; décimaux exacts identiques par entiers et par BCMath ; affichage |
+| `tests/calc_preset_test.php` | Jeu livré 2025-2026 contre `tests/fixtures/calc_2025_2026.json` : eqTD de chaque ligne type (CM, TD, TC, asynchrone, NP, déplacement, réunions, encadrement, coordination, innovation et son plafond), obligation de service et plafond d'heures complémentaires à temps plein et à 80 % avec entrée au 1er janvier, indicateurs de synthèse ; par entiers et par BCMath ; changer une formule et une table change les résultats sans toucher au code |
+| `tests/calc_runtime_test.php` | Résultats enregistrés au dix-millième et relus à l'identique, trois jeux séparés ; recalcul à l'enregistrement d'une ligne ; recalcul complet appliqué seul avant la déclaration, en attente de confirmation ensuite, écarté, repris après une panne ; rapport ; tâche ad hoc ; 300 agents et 60 000 lignes dans la mémoire par défaut |
 | `tests/formula_evaluator_test.php` | Opérateurs, fonctions et tables ; chaque erreur de formule et son message ; validation ; détail du calcul ; aucun code exécuté |
 | `tests/config_test.php` | Jeu livré et fixture valides ; formule invalide et référence circulaire refusées avec un message précis ; export JSON puis import identiques ; versions ; enregistrement concurrent refusé ; motif exigé à partir de la déclaration ; campagne clôturée ; brouillon ; reprise ; synthèse et simulation |
 | `tests/agent_test.php` | Dates d'absence lues seulement avec `managehr` ou `verify`, ou par l'agent pour les siennes ; journal sans valeur sensible ; seul le responsable d'un département lit les fiches de ses collègues ; règles de saisie ; filtres, agents sans département, doublons ; reprise ; départements |
@@ -942,6 +1077,7 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/behat/prefill.feature` | Un gestionnaire génère le préremplissage (tâche ad hoc), lève un contrôle bloquant en donnant un département à un agent, publie la déclaration d'un agent ; l'agent trouve sa déclaration publiée, un agent non publié rien |
 | `tests/declaration_test.php` | Service web `save_line` : commentaire exigé, ligne d'un autre agent, champ verrouillé, rubrique fermée, version périmée refusés ; mode prévisionnel ; ajout et suppression ; soumission bloquée puis faite, accusé unique, rappel ; non déposée, traitement sur l'initiale ; accès de l'agent, du responsable et rubriques confidentielles ; synthèse ; export puis import xlsx sans différence ; 800 lignes dans les limites par défaut de PHP ; rappels J-14, J-7, J-1 et copie aux responsables |
 | `tests/behat/declaration.feature` | Un agent corrige une ligne préremplie (commentaire exigé), ajoute une ligne, voit sa soumission bloquée par une ligne incomplète, la complète, soumet avec l'attestation puis rappelle sa déclaration ; un responsable lit les déclarations de son département sans les rubriques confidentielles ; un agent ne voit que ses lignes ; avec JavaScript, une cellule s'enregistre sur place et l'eqTD et les compteurs suivent |
+| `tests/behat/calc.feature` | Un gestionnaire lance un recalcul complet en déclaration, lit le rapport qui attend sa confirmation, confirme, et le recalcul s'applique ; un autre rapport est écarté ; un agent n'atteint pas la page ; un agent ouvre le détail du calcul d'un indicateur de sa synthèse |
 
 Les scénarios Behat n'utilisent pas JavaScript, sauf celui marqué `@javascript` dans
 `declaration.feature`, qui demande un navigateur.

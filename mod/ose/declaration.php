@@ -163,7 +163,9 @@ echo declaration_view::tabs($cm, $campaign, $access, $bystatus, $tab === declara
 
 if ($tab === declaration_view::TAB_SUMMARY) {
     $sensitive = agent_manager::can_view_sensitive($context, $agent, (int) $USER->id);
-    echo $OUTPUT->render_from_template('mod_ose/declaration_summary', declaration_view::summary($access, $sensitive));
+    $detail = new moodle_url('/mod/ose/declaration_calc.php', ['id' => $cm->id, 'campaignid' => $campaign->id]
+        + ($access->own ? [] : ['agentid' => $agent->id]));
+    echo $OUTPUT->render_from_template('mod_ose/declaration_summary', declaration_view::summary($access, $sensitive, $detail));
     echo $OUTPUT->footer();
     die();
 }

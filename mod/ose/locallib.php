@@ -180,8 +180,8 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
     // Pages rattachées à une destination : elle reste mise en évidence quand on y travaille.
     $children = [
         'declaration.php' => ['view.php', 'declaration_line.php', 'declaration_add.php', 'declaration_submit.php',
-            'declaration_xlsx.php'],
-        'campaign.php' => ['declarations.php', 'campaign_reopen.php', 'forecast.php'],
+            'declaration_xlsx.php', 'declaration_calc.php'],
+        'campaign.php' => ['declarations.php', 'campaign_reopen.php', 'forecast.php', 'recalc.php'],
         'deposits.php' => ['deposit.php', 'deposit_grid.php'],
         'sources.php' => ['batch.php', 'batch_decide.php', 'source_definitions.php', 'sourcedef_edit.php', 'names.php',
             'name_resolve.php', 'reassign.php', 'reassign_proposal.php'],
@@ -414,7 +414,10 @@ function ose_render_calc_trace(\mod_ose\local\calc\trace $trace): string {
         if (is_bool($value)) {
             return get_string($value ? 'yes' : 'no');
         }
-        return is_float($value) || is_int($value) ? format_float($value, 4, true, true) : (string) $value;
+        if ($value instanceof \mod_ose\local\calc\decimal || is_float($value) || is_int($value)) {
+            return \mod_ose\local\calc\decimal::format($value, 4);
+        }
+        return (string) $value;
     };
     $substitutions = [];
     foreach ($trace->substitutions as $name => $value) {
@@ -425,13 +428,22 @@ function ose_render_calc_trace(\mod_ose\local\calc\trace $trace): string {
         $lookups[] = ['table' => $lookup['table'], 'keys' => implode(' ; ', $lookup['keys']), 'found' => $lookup['found'],
             'value' => $format($lookup['value'])];
     }
+    $aggregates = [];
+    foreach ($trace->aggregates as $aggregate) {
+        $aggregates[] = ['function' => $aggregate['function'], 'field' => $aggregate['field'],
+            'criteria' => $aggregate['criteria'], 'count' => $aggregate['count'],
+            'value' => \mod_ose\local\calc\decimal::format($aggregate['value'], 4)];
+    }
     return $OUTPUT->render_from_template('mod_ose/calc_trace', [
+        'label' => $trace->label !== '' ? format_string($trace->label) : '',
         'formula' => $trace->formula,
         'hasresult' => !$trace->error,
-        'result' => $format($trace->value),
+        'result' => $format($trace->exact ?? $trace->value),
         'error' => $trace->error ? $trace->error->get_message() : '',
         'substitutions' => $substitutions,
         'lookups' => $lookups,
+        'aggregates' => $aggregates,
+        'version' => $trace->version,
     ]);
 }
 

@@ -126,6 +126,11 @@ class line_editor {
             $transaction = $DB->start_delegated_transaction();
             $DB->update_record('ose_line', $after);
             line_store::history($line, $after, 'update', $userid, $now);
+            \mod_ose\local\calc\result_store::refresh_agent(
+                (int) $this->campaign->id,
+                (int) $agent->id,
+                [\mod_ose\local\calc\campaign_calculator::KIND_DECLARED]
+            );
             $transaction->allow_commit();
             declaration_manager::trigger(line_updated::class, $this->campaign, $agent, $declaration, ['ref' => $line->ref]);
             $result->saved = true;
@@ -172,6 +177,11 @@ class line_editor {
             $line = line_store::insert($this->rules, $agent, ['rubric' => $rubricid, 'ref' => $ref,
                 'origin' => line_rules::ORIGIN_AGENT, 'data' => json_encode($data, JSON_UNESCAPED_UNICODE)], $userid, $now);
             line_store::history(null, $line, 'add', $userid, $now);
+            \mod_ose\local\calc\result_store::refresh_agent(
+                (int) $this->campaign->id,
+                (int) $agent->id,
+                [\mod_ose\local\calc\campaign_calculator::KIND_DECLARED]
+            );
             $transaction->allow_commit();
             declaration_manager::trigger(line_added::class, $this->campaign, $agent, $declaration, ['ref' => $ref]);
             return (object) ['saved' => true, 'errors' => [], 'line' => $line];
@@ -206,6 +216,11 @@ class line_editor {
             $transaction = $DB->start_delegated_transaction();
             $DB->delete_records('ose_line', ['id' => $line->id]);
             line_store::history($line, null, 'delete', $userid, $now);
+            \mod_ose\local\calc\result_store::refresh_agent(
+                (int) $this->campaign->id,
+                (int) $agent->id,
+                [\mod_ose\local\calc\campaign_calculator::KIND_DECLARED]
+            );
             $transaction->allow_commit();
             declaration_manager::trigger(line_deleted::class, $this->campaign, $agent, $declaration, ['ref' => $line->ref]);
         });

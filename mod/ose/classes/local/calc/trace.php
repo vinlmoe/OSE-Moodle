@@ -17,8 +17,8 @@
 namespace mod_ose\local\calc;
 
 /**
- * Détail d'un calcul : la formule, les valeurs qu'elle a lues, les tables consultées, le
- * résultat ou la raison pour laquelle il n'y en a pas.
+ * Détail d'un calcul : la formule, les valeurs qu'elle a lues, les tables consultées, les
+ * agrégats, la version du paramétrage, le résultat ou la raison pour laquelle il n'y en a pas.
  *
  * @package   mod_ose
  * @copyright 2026 Sébastien Lefebvre
@@ -42,4 +42,19 @@ class trace {
 
     /** @var string[] Identifiants lus alors qu'ils étaient vides. */
     public $missing = [];
+
+    /** @var array Agrégats calculés : [['function', 'field', 'criteria', 'count', 'value']]. */
+    public $aggregates = [];
+
+    /** @var string|null Résultat exact arrondi au dix-millième, s'il est un nombre. */
+    public $decimal = null;
+
+    /** @var decimal|null Résultat exact, sans arrondi, pour les calculs qui le reprennent. */
+    public $exact = null;
+
+    /** @var int|null Version du paramétrage qui a servi au calcul. */
+    public $version = null;
+
+    /** @var string Libellé de l'élément calculé (rubrique, plafond, indicateur), s'il y a lieu. */
+    public $label = '';
 }

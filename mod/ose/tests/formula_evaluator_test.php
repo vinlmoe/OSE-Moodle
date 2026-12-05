@@ -130,7 +130,7 @@ final class formula_evaluator_test extends \advanced_testcase {
             'incomplète' => ['heures +', 'incomplete'],
             'parenthèse manquante' => ['(heures + 1', 'expected'],
             'reste inattendu' => ['heures 2', 'unexpected'],
-            'fonction inconnue' => ['SOMME(1; 2)', 'unknownfunction'],
+            'fonction inconnue' => ['MOYENNE(1; 2)', 'unknownfunction'],
             'identifiant sans valeur' => ['heures * inconnu', 'missingvalues'],
             'table inconnue' => ['TABLE(absente; statut)', 'unknowntable'],
             'nombre de clés' => ['TABLE(diviseur; statut)', 'tablekeycount'],

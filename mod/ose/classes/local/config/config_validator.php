@@ -17,7 +17,11 @@
 namespace mod_ose\local\config;
 
 use mod_ose\local\calc\agent_calculator;
+use mod_ose\local\calc\analyser;
+use mod_ose\local\calc\analysis_context;
 use mod_ose\local\calc\evaluator;
+use mod_ose\local\calc\formula_evaluator;
+use mod_ose\local\calc\line_attributes;
 
 /**
  * Contrôle d'un paramétrage avant son enregistrement : structure, identifiants, formules,
@@ -65,7 +69,7 @@ class config_validator {
         $attributes = array_keys(agent_calculator::ATTRIBUTES);
         $tables = [];
         foreach ($content['tables'] as $table) {
-            $tables[$table['id']] = count($table['keys']);
+            $tables[$table['id']] = ['keys' => count($table['keys']), 'type' => self::table_type($table)];
             $this->check_table($table);
         }
         $lists = array_column($content['lists'], 'id');
@@ -74,11 +78,15 @@ class config_validator {
                 $this->error('config:realisednotinlist', $list['id']);
             }
         }
+        $base = [];
         foreach ($content['variables'] as $variable) {
             if (trim((string) $variable['value']) === '') {
                 $this->error('config:variableempty', $variable['id']);
             }
+            $base[$variable['id']] = is_numeric(str_replace(',', '.', trim((string) $variable['value'])))
+                ? analyser::NUMBER : analyser::STRING;
         }
+        $base += agent_calculator::ATTRIBUTE_TYPES;
 
         // Un même identifiant ne peut pas désigner deux choses dans une formule.
         $indicators = [];
@@ -90,31 +98,55 @@ class config_validator {
             $this->error('config:ambiguousid', $duplicate);
         }
 
+        // Attributs de ligne que lisent les agrégats : les champs de toutes les rubriques et ceux
+        // que le moteur ajoute. Un champ de types différents selon la rubrique n'a pas de type sûr.
         $allfields = [];
+        $rubricfields = [];
         foreach ($content['rubrics'] as $rubric) {
-            $fields = $this->check_rubric($rubric, $lists);
-            $allfields = array_merge($allfields, $fields);
-            $known = array_merge($variables, $attributes, $fields);
+            $rubricfields[$rubric['id']] = $this->check_rubric($rubric, $lists);
+            foreach ($rubric['fields'] as $field) {
+                $type = self::field_type((string) $field['type']);
+                $known = $allfields[$field['id']] ?? $type;
+                $allfields[$field['id']] = $known === $type ? $type : analyser::ANY;
+            }
+        }
+        $lineattributes = line_attributes::NAMES + $allfields;
+
+        foreach ($content['rubrics'] as $rubric) {
+            $fields = [];
+            foreach ($rubric['fields'] as $field) {
+                $fields[$field['id']] = self::field_type((string) $field['type']);
+            }
+            $context = $this->context($base + $fields, $tables, $lists, null);
             // Une rubrique sans formule n'ouvre droit à rien, ou reçoit son eqTD par saisie directe.
             if (trim((string) $rubric['formula']) !== '') {
-                $this->check_formula($rubric['formula'], $known, $tables, $rubric['id']);
+                $this->check_formula($rubric['formula'], $context, $rubric['id']);
             }
             foreach ($rubric['caps'] as $cap) {
                 $label = $rubric['id'] . ' / ' . $cap['id'];
                 if (trim((string) $cap['condition']) !== '') {
-                    $this->check_formula($cap['condition'], $known, $tables, $label);
+                    $this->check_formula($cap['condition'], $context, $label);
                 }
-                $this->check_formula($cap['formula'], array_merge($variables, $attributes, [self::CAP_TOTAL]), $tables, $label);
+                $capcontext = $this->context($base + [self::CAP_TOTAL => analyser::NUMBER], $tables, $lists, null);
+                $this->check_formula($cap['formula'], $capcontext, $label);
             }
         }
 
         $graph = [];
+        $indicatortypes = array_fill_keys($indicators, analyser::ANY);
         foreach (config_manager::FORMULA_SECTIONS as $section) {
-            // La synthèse ne lit que l'agent ; les autres sections pourront aussi lire une ligne.
-            $known = array_merge($variables, $attributes, $indicators, $section === 'synthesis' ? [] : $allfields);
+            // La synthèse lit l'agent et ses lignes par les agrégats ; un circuit se décide ligne
+            // par ligne ; les autres sections pourront lire une ligne et l'agent.
+            if ($section === 'synthesis') {
+                $context = $this->context($base + $indicatortypes, $tables, $lists, $lineattributes);
+            } else if ($section === 'circuits') {
+                $context = $this->context($base + $indicatortypes + $allfields, $tables, $lists, null);
+            } else {
+                $context = $this->context($base + $indicatortypes + $allfields, $tables, $lists, $lineattributes);
+            }
             foreach ($content[$section] as $item) {
-                $validation = $this->check_formula($item['formula'], $known, $tables, $item['id']);
-                $graph[$item['id']] = $validation ? array_intersect($validation->references, $indicators) : [];
+                $validation = $this->check_formula($item['formula'], $context, $item['id']);
+                $graph[$item['id']] = $validation ? array_values(array_intersect($validation->references, $indicators)) : [];
             }
         }
         $this->check_cycles($graph);
@@ -197,17 +229,79 @@ class config_validator {
      * Contrôle une formule et rapporte ses erreurs en nommant l'élément qui la porte.
      *
      * @param string $formula Formule.
-     * @param string[] $known Identifiants permis.
-     * @param int[] $tables Tables : identifiant => nombre de clés.
+     * @param analysis_context $context Ce que la formule peut lire.
      * @param string $owner Élément qui porte la formule.
      * @return \mod_ose\local\calc\validation|null Nul si la formule est fautive.
      */
-    private function check_formula(string $formula, array $known, array $tables, string $owner) {
-        $validation = $this->evaluator->validate($formula, $known, $tables);
+    private function check_formula(string $formula, analysis_context $context, string $owner) {
+        if ($this->evaluator instanceof formula_evaluator) {
+            $validation = $this->evaluator->analyse($formula, $context);
+        } else {
+            $keys = array_map(static function (array $table): int {
+                return $table['keys'];
+            }, $context->tables);
+            $validation = $this->evaluator->validate($formula, array_keys($context->identifiers), $keys);
+        }
         foreach ($validation->messages() as $message) {
             $this->error('config:formulaerror', ['owner' => $owner, 'message' => $message]);
         }
         return $validation->is_valid() ? $validation : null;
+    }
+
+    /**
+     * Contexte d'analyse d'une formule.
+     *
+     * @param array $identifiers Identifiant => type.
+     * @param array $tables Table => ['keys', 'type'].
+     * @param string[] $lists Listes.
+     * @param array|null $lineattributes Attributs de ligne des agrégats ; nul si les agrégats sont refusés.
+     * @return analysis_context
+     */
+    private function context(array $identifiers, array $tables, array $lists, ?array $lineattributes): analysis_context {
+        $context = new analysis_context();
+        foreach ($identifiers as $name => $type) {
+            $context->identifiers[mb_strtolower((string) $name)] = $type;
+        }
+        foreach ($tables as $name => $table) {
+            $context->tables[mb_strtolower((string) $name)] = $table;
+        }
+        $context->lists = array_values($lists);
+        $context->aggregates = $lineattributes !== null;
+        $context->lineattributes = $lineattributes === null ? [] : array_change_key_case($lineattributes, CASE_LOWER);
+        return $context;
+    }
+
+    /**
+     * Type d'un champ de rubrique dans une formule.
+     *
+     * @param string $type Type du champ.
+     * @return string
+     */
+    private static function field_type(string $type): string {
+        switch ($type) {
+            case 'number':
+                return analyser::NUMBER;
+            case 'bool':
+                return analyser::BOOL;
+        }
+        return analyser::STRING;
+    }
+
+    /**
+     * Type des valeurs d'une table : nombre si toutes en sont, texte si aucune n'en est.
+     *
+     * @param array $table Table.
+     * @return string
+     */
+    private static function table_type(array $table): string {
+        $numeric = 0;
+        foreach ($table['rows'] as $row) {
+            $numeric += is_numeric(str_replace(',', '.', trim((string) ($row['value'] ?? '')))) ? 1 : 0;
+        }
+        if ($table['rows'] && $numeric === count($table['rows'])) {
+            return analyser::NUMBER;
+        }
+        return $numeric === 0 && $table['rows'] ? analyser::STRING : analyser::ANY;
     }
 
     /**

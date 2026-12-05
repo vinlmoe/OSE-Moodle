@@ -151,6 +151,12 @@ $actions[get_string('forecastsummary', 'mod_ose')] = new moodle_url('/mod/ose/fo
     'id' => $cm->id,
     'campaignid' => $campaign->id,
 ]);
+if (has_capability('mod/ose:managecampaign', $context)) {
+    $actions[get_string('recalc', 'mod_ose')] = new moodle_url('/mod/ose/recalc.php', [
+        'id' => $cm->id,
+        'campaignid' => $campaign->id,
+    ]);
+}
 $journalparams = ['id' => $cm->id, 'campaignid' => $campaign->id];
 $actions[get_string('journal', 'mod_ose')] = new moodle_url('/mod/ose/journal.php', $journalparams);
 echo html_writer::div(ose_render_actions($actions, 'btn btn-secondary mr-1 mb-1'), 'mb-4');

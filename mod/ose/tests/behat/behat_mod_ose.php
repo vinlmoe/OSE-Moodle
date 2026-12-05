@@ -35,7 +35,8 @@ class behat_mod_ose extends behat_base {
      * Types reconnus : Activity (page d'arrivée), Campaign (suivi de la campagne), New campaign,
      * Administration, Dashboards, Log, Agents, Departments, Parameters, Parameter versions, Names,
      * My deposits, Sources, Expected sources, Emails, Connectors, Timetable rules, Timetable checks,
-     * Publications, Reassign, Pre-filling.
+     * Publications, Reassign, Pre-filling, My declaration, Declarations, My department, Forecast summary,
+     * Full recalculation.
      *
      * @param string $type Type de page.
      * @param string $identifier Nom ou idnumber de l'activité.
@@ -68,6 +69,7 @@ class behat_mod_ose extends behat_base {
             'declarations' => 'declarations.php',
             'my department' => 'department.php',
             'forecast summary' => 'forecast.php',
+            'full recalculation' => 'recalc.php',
         ];
         $key = strtolower($type);
         if (!isset($pages[$key])) {

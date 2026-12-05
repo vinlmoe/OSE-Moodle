@@ -6,6 +6,67 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+## mod_ose 0.7.0 — 2026-12-07
+
+Version 2026120700, alpha. La mise à niveau depuis 0.6.0 crée les tables `ose_result`,
+`ose_recalc_run` et `ose_recalc_item`, puis lance, pour chaque campagne qui a des lignes, un
+recalcul complet en tâche ad hoc qui remplit les résultats.
+
+### Ajouté
+
+- Interpréteur de formules en classes pures, sans accès à la base ni aux globales de Moodle
+  (`\mod_ose\local\calc` : `decimal`, `lexer`, `parser`, `node`, `interpreter`, `analyser`,
+  `order`, `trace`) : nombres à virgule ou à point, textes, `+ - × ÷`, parenthèses,
+  comparaisons, `ET`/`OU`/`NON` ; fonctions `SI`, `MIN`, `MAX`, `ABS`, `ARRONDI`, `PLAFOND`,
+  `VIDE`, `DANS`, `TABLE`, `LISTE` ; agrégats `SOMME`, `NOMBRE`, `SOMME_SI` sur les lignes d'un
+  agent, filtrés par attribut ou par liste. Jamais d'`eval()`, aucune fonction PHP accessible ;
+  longueur, profondeur et nombre d'étapes bornés.
+- Arithmétique décimale exacte : BCMath s'il est présent, sinon un calcul en entiers qui donne le
+  même résultat ; enregistrement au dix-millième ; arrondi d'affichage par une seule fonction
+  (`decimal::format`).
+- Trace de chaque évaluation : formule, valeurs substituées, tables lues, agrégats, version du
+  paramétrage ; gabarit `mod_ose/calc_trace` commun à l'agent, au validateur et au banc d'essai.
+- Erreurs non bloquantes : « non calculable » avec la liste des valeurs manquantes, clé de table
+  absente sans défaut, division par zéro ; messages en français et en anglais avec la position
+  dans la formule et l'identifiant en cause.
+- Analyse statique à l'enregistrement du paramétrage : identifiants, listes et attributs de
+  ligne inconnus, types incompatibles, agrégats hors de la synthèse, références circulaires ;
+  ordre de calcul des indicateurs déduit de leurs dépendances.
+- Exécution (`campaign_calculator`) : eqTD de la ligne par la formule de sa rubrique ; pour un
+  agent, plafonds par rubrique puis indicateurs de synthèse dans l'ordre, pour le réalisé et pour
+  le prévisionnel. Lignes lues par l'interface `line_source`, remplaçable dans les tests.
+- Trois jeux de résultats jamais mêlés (`ose_result`) : initial, déclaré, validé (ce dernier
+  fourni par la vérification, prompt 8). Recalcul des résultats d'un agent à chaque
+  modification d'une ligne, de sa fiche, à la publication et au complément.
+- Recalcul complet d'une campagne (`recalc.php`, tâche ad hoc `recalculate`) : par lots,
+  reprenable, rapport avant/après (agents et lignes changés, écart total, plus forts écarts,
+  indicateurs changés) ; à partir de l'état « Déclaration », rien n'est remplacé avant que le
+  rapport soit confirmé. Lancé à l'enregistrement d'une version du paramétrage et après une
+  restauration.
+- Synthèse de la déclaration : indicateurs de l'année et du prévisionnel, chacun lié au détail de
+  son calcul (`declaration_calc.php`), avec les plafonds de l'agent.
+- Jeu livré 2025-2026 : listes `rubriques_cours`, `rubriques_activites`, `contextes_derogatoires`
+  et indicateurs du B8 (`eqtd_etablissement`, `eqtd_activites`, `eqtd_conges`, `eqtd_cours`,
+  `total_realise`, `total_sous_plafond`, `eqtd_derogatoires`, `hc_derogatoires`, `tc_ete_hc`,
+  `hc_sous_plafond`, `eqtd_a_confirmer`).
+- Confidentialité : export et effacement des résultats d'un agent ; la personne qui a lancé ou
+  confirmé un recalcul en est dissociée. Les résultats ne sont pas sauvegardés : la restauration
+  les recalcule.
+- Tests : `calc_interpreter_test.php`, `calc_preset_test.php` (valeurs attendues dans
+  `tests/fixtures/calc_2025_2026.json`), `calc_runtime_test.php`.
+
+### Modifié
+
+- `formula_evaluator` devient une façade de l'interpréteur ; son interface ne change pas.
+- La tâche `refresh_lines` passe par le recalcul complet.
+
+### À confirmer
+
+Les points marqués « [À CONFIRMER] » dans le barème (B2, B4, B8, statut PRAG) ne touchent que
+le fichier de paramétrage `db/presets/2025-2026.json` : les corriger ne demande aucune
+modification du code, et une campagne déjà en cours les reçoit par une nouvelle version de son
+paramétrage, suivie du recalcul complet.
+
 ## mod_ose 0.6.0 — 2026-12-06
 
 Version 2026120600, alpha. La mise à niveau depuis 0.5.0 ajoute à `ose_line` les champs

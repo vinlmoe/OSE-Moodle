@@ -17,7 +17,8 @@
 namespace mod_ose\local\calc;
 
 /**
- * Ce qu'une formule peut lire : des valeurs nommées et des tables de correspondance.
+ * Ce qu'une formule peut lire : des valeurs nommées, des tables de correspondance, des listes de
+ * valeurs et, pour les agrégats, les lignes d'un agent.
  *
  * @package   mod_ose
  * @copyright 2026 Sébastien Lefebvre
@@ -30,19 +31,50 @@ class scope {
     /** @var array Identifiant de table => ['keys' => string[], 'rows' => [['keys' => string[], 'value' => mixed]]]. */
     private $tables = [];
 
+    /** @var array Identifiant de liste => valeurs. */
+    private $lists = [];
+
+    /** @var line_source|null Lignes de l'agent, pour les agrégats. */
+    private $lines = null;
+
     /**
      * Constructeur.
      *
      * @param array $values Identifiant => valeur.
      * @param array $tables Tables, telles que le paramétrage les décrit.
+     * @param array $lists Identifiant de liste => valeurs.
+     * @param line_source|null $lines Lignes de l'agent ; sans elles, un agrégat ne voit aucune ligne.
      */
-    public function __construct(array $values = [], array $tables = []) {
+    public function __construct(array $values = [], array $tables = [], array $lists = [], ?line_source $lines = null) {
         foreach ($values as $name => $value) {
             $this->values[mb_strtolower((string) $name)] = $value;
         }
         foreach ($tables as $name => $table) {
             $this->tables[mb_strtolower((string) $name)] = $table;
         }
+        foreach ($lists as $name => $list) {
+            $this->lists[mb_strtolower((string) $name)] = array_values((array) $list);
+        }
+        $this->lines = $lines;
+    }
+
+    /**
+     * Valeurs d'une liste.
+     *
+     * @param string $name Identifiant de liste.
+     * @return array|null Nul si la liste n'existe pas.
+     */
+    public function list(string $name): ?array {
+        return $this->lists[mb_strtolower($name)] ?? null;
+    }
+
+    /**
+     * Lignes de l'agent.
+     *
+     * @return iterable
+     */
+    public function lines(): iterable {
+        return $this->lines ? $this->lines->lines() : [];
     }
 
     /**

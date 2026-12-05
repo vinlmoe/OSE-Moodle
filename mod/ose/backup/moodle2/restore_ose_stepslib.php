@@ -686,7 +686,7 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
     }
 
     /**
-     * Fichiers de l'activité, et liens entre lots.
+     * Fichiers de l'activité, liens entre lots et recalcul des résultats.
      */
     protected function after_execute() {
         global $DB;
@@ -702,6 +702,15 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         foreach ($DB->get_records_sql($sql, ['oseid' => $this->task->get_activityid()]) as $batch) {
             $newid = $this->get_mappingid('ose_source_batch', $batch->replacedby, null);
             $DB->set_field('ose_source_batch', 'replacedby', $newid ?: null, ['id' => $batch->id]);
+        }
+
+        // Les résultats calculés ne sont pas sauvegardés : un recalcul les reconstitue.
+        $sql = "SELECT DISTINCT c.id
+                  FROM {ose_campaign} c
+                  JOIN {ose_agent} a ON a.campaignid = c.id
+                 WHERE c.oseid = :oseid";
+        foreach ($DB->get_fieldset_sql($sql, ['oseid' => $this->task->get_activityid()]) as $campaignid) {
+            \mod_ose\local\calc\recalc_manager::start((int) $campaignid, 0, false);
         }
     }
 }

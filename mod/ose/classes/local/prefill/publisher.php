@@ -239,6 +239,12 @@ class publisher {
                 $DB->set_field('ose_publication', 'linecount', $count, ['id' => $publicationid]);
                 declaration_manager::create((int) $campaign->id, (int) $agent->id, (int) $USER->id, $now);
                 self::queue_mails($campaign, $agent, mailer::TYPE_PUBLISHED, (int) $agent->id, true);
+                // Les résultats initial et déclaré partent de l'instantané qui vient d'être figé.
+                \mod_ose\local\calc\result_store::refresh_agent(
+                    (int) $campaign->id,
+                    (int) $agent->id,
+                    [\mod_ose\local\calc\campaign_calculator::KIND_INITIAL, \mod_ose\local\calc\campaign_calculator::KIND_DECLARED]
+                );
                 $transaction->allow_commit();
             } catch (\Throwable $e) {
                 // Une autre publication du même agent passée entre-temps est arrêtée par l'index unique.
@@ -346,6 +352,11 @@ class publisher {
             if (!$agent) {
                 continue;
             }
+            \mod_ose\local\calc\result_store::refresh_agent(
+                (int) $campaign->id,
+                (int) $agentid,
+                [\mod_ose\local\calc\campaign_calculator::KIND_DECLARED]
+            );
             self::queue_mails($campaign, $agent, mailer::TYPE_COMPLEMENT, (int) $run->id, false);
             journal::add($campaign->oseid, $campaign->id, 'complement_added', 'agent', $agentid, ['lines' => $count,
                 'runid' => (int) $run->id]);

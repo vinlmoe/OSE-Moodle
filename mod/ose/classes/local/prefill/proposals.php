@@ -535,6 +535,7 @@ class proposals {
                 $eqtd = $proposal->value !== null ? (float) $proposal->value : (float) $data['weekly'];
                 $DB->update_record('ose_agent', (object) ['id' => $proposal->agentid, 'leaveeqtd' => $eqtd,
                     'timemodified' => time(), 'usermodified' => $USER->id]);
+                \mod_ose\local\calc\result_store::refresh_agent((int) $proposal->campaignid, (int) $proposal->agentid);
                 break;
             case self::P5:
                 $DB->update_record('ose_agent', (object) ['id' => $proposal->agentid, 'included' => 0,

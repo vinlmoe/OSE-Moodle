@@ -23,7 +23,8 @@
 
     Context variables required for this template:
     * identity - Liste de {label, value}.
-    * indicators - Liste de {label, value}.
+    * indicators - Liste de {label, value, valueurl, forecast, forecasturl} : réalisé et prévisionnel,
+      avec le lien vers le détail du calcul.
     * hasindicators - Au moins un indicateur.
     * blocks - Liste de {title, showtoconfirm, types: [{label}], rows: [{rubric, context, hours: [{value}],
       toconfirm, eqtd}], total: {hours: [{value}], toconfirm, eqtd}, hasrows, empty}.
@@ -31,7 +32,7 @@
     Example context (json):
     {
         "identity": [{"label": "Status", "value": "EC"}],
-        "indicators": [{"label": "Service obligation", "value": "192"}],
+        "indicators": [{"label": "Service obligation", "value": "192", "valueurl": "#", "forecast": "192", "forecasturl": "#"}],
         "hasindicators": true,
         "blocks": [{"title": "This year", "showtoconfirm": true, "types": [{"label": "CM"}],
             "rows": [{"rubric": "Teaching", "context": "Institution", "hours": [{"value": "2"}], "toconfirm": "0", "eqtd": "3"}],
@@ -50,11 +51,24 @@
     {{#hasindicators}}
     <div class="col-md-6">
         <h4 class="h5">{{#str}} summaryindicators, mod_ose {{/str}}</h4>
-        <dl class="row mb-0">
-            {{#indicators}}
-            <dt class="col-sm-6">{{label}}</dt><dd class="col-sm-6">{{value}}</dd>
-            {{/indicators}}
-        </dl>
+        <table class="generaltable table-sm ose-indicators">
+            <thead>
+                <tr>
+                    <th scope="col">{{#str}} summaryindicator, mod_ose {{/str}}</th>
+                    <th scope="col" class="text-right">{{#str}} summaryrealised, mod_ose {{/str}}</th>
+                    <th scope="col" class="text-right">{{#str}} summaryforecast, mod_ose {{/str}}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {{#indicators}}
+                <tr>
+                    <th scope="row">{{label}}</th>
+                    <td class="text-right">{{#valueurl}}<a href="{{valueurl}}" title="{{#str}} calctrace, mod_ose {{/str}}">{{value}}</a>{{/valueurl}}{{^valueurl}}{{value}}{{/valueurl}}</td>
+                    <td class="text-right">{{#forecasturl}}<a href="{{forecasturl}}" title="{{#str}} calctrace, mod_ose {{/str}}">{{forecast}}</a>{{/forecasturl}}{{^forecasturl}}{{forecast}}{{/forecasturl}}</td>
+                </tr>
+                {{/indicators}}
+            </tbody>
+        </table>
     </div>
     {{/hasindicators}}
 </div>

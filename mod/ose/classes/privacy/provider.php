@@ -76,6 +76,8 @@ class provider implements
             'ose_line' => ['agentid', 'data', 'origdata', 'eqtd', 'usermodified'],
             'ose_line_history' => ['agentid', 'olddata', 'newdata', 'userid', 'timecreated'],
             'ose_declaration' => ['agentid', 'state', 'timesubmitted', 'submittedby', 'attestation', 'usermodified'],
+            'ose_result' => ['agentid', 'kind', 'item', 'value'],
+            'ose_recalc_run' => ['userid', 'confirmedby'],
         ];
         foreach ($tables as $table => $fields) {
             $privacyfields = [];
@@ -132,6 +134,8 @@ class provider implements
             "SELECT c.oseid, h.userid FROM {ose_line_history} h JOIN {ose_campaign} c ON c.id = h.campaignid",
             "SELECT c.oseid, d.submittedby AS userid FROM {ose_declaration} d JOIN {ose_campaign} c ON c.id = d.campaignid",
             "SELECT c.oseid, d.usermodified AS userid FROM {ose_declaration} d JOIN {ose_campaign} c ON c.id = d.campaignid",
+            "SELECT c.oseid, r.userid FROM {ose_recalc_run} r JOIN {ose_campaign} c ON c.id = r.campaignid",
+            "SELECT c.oseid, r.confirmedby AS userid FROM {ose_recalc_run} r JOIN {ose_campaign} c ON c.id = r.campaignid",
         ];
     }
 
@@ -403,9 +407,26 @@ class provider implements
                     'date' => transform::datetime($row->timecreated),
                 ];
             }
-            if ($lines || $declarations || $history) {
+            $sql = "SELECT r.id, c.label, r.kind, r.mode, r.item, r.value, r.timemodified
+                      FROM {ose_result} r
+                      JOIN {ose_agent} a ON a.id = r.agentid
+                      JOIN {ose_campaign} c ON c.id = r.campaignid
+                     WHERE c.oseid = :oseid AND a.userid = :userid
+                  ORDER BY c.id, r.kind, r.mode, r.item";
+            $results = [];
+            foreach ($DB->get_records_sql($sql, ['oseid' => $oseid, 'userid' => $user->id]) as $row) {
+                $results[] = [
+                    'campaign' => $row->label,
+                    'set' => $row->kind,
+                    'mode' => $row->mode,
+                    'item' => $row->item,
+                    'value' => $row->value,
+                    'date' => transform::datetime($row->timemodified),
+                ];
+            }
+            if ($lines || $declarations || $history || $results) {
                 $writer->export_data([get_string('privacy:path:declaration', 'mod_ose')], (object) ['lines' => $lines,
-                    'declarations' => $declarations, 'history' => $history]);
+                    'declarations' => $declarations, 'history' => $history, 'results' => $results]);
             }
 
             $entries = [];
@@ -548,7 +569,7 @@ class provider implements
         // Sa déclaration préremplie, publiée et de travail, avec les propositions qui le concernent.
         foreach (
             ['ose_prefill_line', 'ose_prefill_proposal', 'ose_line', 'ose_line_initial', 'ose_publication', 'ose_line_history',
-                'ose_declaration'] as $table
+                'ose_declaration', 'ose_result', 'ose_recalc_item'] as $table
         ) {
             $DB->delete_records_select(
                 $table,
@@ -572,6 +593,9 @@ class provider implements
         $DB->set_field_select('ose_line_history', 'userid', 0, "campaignid $campsql AND $usersql", $campparams + $userparams);
         $DB->set_field_select('ose_prefill_run', 'userid', 0, "campaignid $campsql AND $usersql", $campparams + $userparams);
         $DB->set_field_select('ose_publication', 'userid', 0, "campaignid $campsql AND $usersql", $campparams + $userparams);
+        $DB->set_field_select('ose_recalc_run', 'userid', 0, "campaignid $campsql AND $usersql", $campparams + $userparams);
+        [$sql, $params] = $who('confirmedby');
+        $DB->set_field_select('ose_recalc_run', 'confirmedby', 0, "campaignid $campsql AND $sql", $campparams + $params);
         [$sql, $params] = $who('decidedby');
         $DB->set_field_select('ose_prefill_proposal', 'decidedby', 0, "campaignid $campsql AND $sql", $campparams + $params);
         [$sql, $params] = $who('createdby');

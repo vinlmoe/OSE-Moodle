@@ -1,0 +1,437 @@
+{
+    "description": "Valeurs attendues du préréglage 2025-2026 (prompt 7). Les valeurs sont arrondies au dix-millième, comme elles sont enregistrées.",
+    "preset": "2025-2026",
+    "lines": [
+        {
+            "label": "CM 0,75 h",
+            "rubric": "enseignement",
+            "data": {
+                "heures": 0.75,
+                "type_heure": "CM",
+                "contexte": "Heures de l'établissement ou d'une formation co-accréditée",
+                "realise": "Oui",
+                "previsionnel": "Non"
+            },
+            "eqtd": "1.1250"
+        },
+        {
+            "label": "TD 4 h",
+            "rubric": "enseignement",
+            "data": {
+                "heures": 4,
+                "type_heure": "TD",
+                "contexte": "Heures de l'établissement ou d'une formation co-accréditée",
+                "realise": "Oui",
+                "previsionnel": "Non"
+            },
+            "eqtd": "4.0000"
+        },
+        {
+            "label": "TC 13 h",
+            "rubric": "enseignement",
+            "data": {
+                "heures": 13,
+                "type_heure": "TC",
+                "contexte": "Heures de l'établissement ou d'une formation co-accréditée",
+                "realise": "Oui",
+                "previsionnel": "Non"
+            },
+            "eqtd": "9.7500"
+        },
+        {
+            "label": "CM Asynchrone 10 h",
+            "rubric": "enseignement",
+            "data": {
+                "heures": 10,
+                "type_heure": "CM Asynchrone",
+                "contexte": "Heures de l'établissement ou d'une formation co-accréditée",
+                "realise": "Oui",
+                "previsionnel": "Non"
+            },
+            "eqtd": "1.5000"
+        },
+        {
+            "label": "NP non décompté",
+            "rubric": "enseignement",
+            "data": {
+                "heures": 2,
+                "type_heure": "NP",
+                "contexte": "Heures de l'établissement ou d'une formation co-accréditée",
+                "realise": "Oui",
+                "previsionnel": "Non"
+            },
+            "eqtd": null
+        },
+        {
+            "label": "TD 2 h et 4,2 h de déplacement",
+            "rubric": "enseignement",
+            "data": {
+                "heures": 2,
+                "type_heure": "TD",
+                "contexte": "Heures de l'établissement ou d'une formation co-accréditée",
+                "realise": "Oui",
+                "previsionnel": "Non",
+                "heures_deplacement": 4.2
+            },
+            "eqtd": "3.0000"
+        },
+        {
+            "label": "Réunion 3 h, élu",
+            "rubric": "reunions",
+            "data": {
+                "instance": "Conseil d'administration",
+                "heures": 3,
+                "statut_reunion": "Elu (titulaire ou suppléant)",
+                "presence": "Oui",
+                "previsionnel": "Non"
+            },
+            "eqtd": "1.4286"
+        },
+        {
+            "label": "Réunion 3 h, membre du département, 3 h de déplacement",
+            "rubric": "reunions",
+            "data": {
+                "instance": "Conseil de département",
+                "heures": 3,
+                "statut_reunion": "Membre du département",
+                "heures_deplacement": 3,
+                "presence": "Oui",
+                "previsionnel": "Non"
+            },
+            "eqtd": "3.7317"
+        },
+        {
+            "label": "AE Veto 1 h, enseignant",
+            "rubric": "reunions",
+            "data": {
+                "instance": "AE Veto",
+                "heures": 1,
+                "statut_reunion": "Enseignant",
+                "presence": "Oui",
+                "previsionnel": "Non"
+            },
+            "eqtd": "0.4762"
+        },
+        {
+            "label": "Directeur de thèse × 1",
+            "rubric": "encadrement",
+            "data": {
+                "type_encadrement": "Directeur de thèse ou 1er assesseur de thèse d'exercice vétérinaire",
+                "nombre": 1,
+                "realise": "Oui",
+                "previsionnel": "Non"
+            },
+            "eqtd": "6.0000"
+        },
+        {
+            "label": "Enseignant référent × 10",
+            "rubric": "encadrement",
+            "data": {
+                "type_encadrement": "Enseignant référent",
+                "nombre": 10,
+                "realise": "Oui",
+                "previsionnel": "Non"
+            },
+            "eqtd": "5.0000"
+        },
+        {
+            "label": "Coordination 15,75 h",
+            "rubric": "coordination",
+            "data": {
+                "module": "M1",
+                "heures_etudiantes": 15.75,
+                "nb_enseignants": 3,
+                "enseignant_exterieur": "Non",
+                "charge_edt": "Non",
+                "realise": "Oui",
+                "previsionnel": "Non"
+            },
+            "eqtd": "0.7875"
+        },
+        {
+            "label": "Ressources numériques 9 h",
+            "rubric": "innovation",
+            "data": {
+                "type_innovation": "Conception de ressources numériques",
+                "heures": 9,
+                "realise": "Oui",
+                "previsionnel": "Non"
+            },
+            "eqtd": "27.0000"
+        },
+        {
+            "label": "Maquettes 30 h",
+            "rubric": "innovation",
+            "data": {
+                "type_innovation": "Conception, création ou refontes de maquettes pédagogiques",
+                "heures": 30,
+                "realise": "Oui",
+                "previsionnel": "Non"
+            },
+            "eqtd": "6.0000"
+        }
+    ],
+    "agents": [
+        {
+            "label": "EC à temps plein",
+            "agent": {
+                "status": "EC",
+                "quota": 100,
+                "januaryentry": 0
+            },
+            "lines": [
+                {
+                    "label": "CM 0,75 h",
+                    "rubric": "enseignement",
+                    "data": {
+                        "heures": 0.75,
+                        "type_heure": "CM",
+                        "contexte": "Heures de l'établissement ou d'une formation co-accréditée",
+                        "realise": "Oui",
+                        "previsionnel": "Non"
+                    }
+                },
+                {
+                    "label": "TD 4 h",
+                    "rubric": "enseignement",
+                    "data": {
+                        "heures": 4,
+                        "type_heure": "TD",
+                        "contexte": "Heures de l'établissement ou d'une formation co-accréditée",
+                        "realise": "Oui",
+                        "previsionnel": "Non"
+                    }
+                },
+                {
+                    "label": "TC 13 h",
+                    "rubric": "enseignement",
+                    "data": {
+                        "heures": 13,
+                        "type_heure": "TC",
+                        "contexte": "Heures de l'établissement ou d'une formation co-accréditée",
+                        "realise": "Oui",
+                        "previsionnel": "Non"
+                    }
+                },
+                {
+                    "label": "CM Asynchrone 10 h",
+                    "rubric": "enseignement",
+                    "data": {
+                        "heures": 10,
+                        "type_heure": "CM Asynchrone",
+                        "contexte": "Heures de l'établissement ou d'une formation co-accréditée",
+                        "realise": "Oui",
+                        "previsionnel": "Non"
+                    }
+                },
+                {
+                    "label": "NP non décompté",
+                    "rubric": "enseignement",
+                    "data": {
+                        "heures": 2,
+                        "type_heure": "NP",
+                        "contexte": "Heures de l'établissement ou d'une formation co-accréditée",
+                        "realise": "Oui",
+                        "previsionnel": "Non"
+                    }
+                },
+                {
+                    "label": "TD 2 h et 4,2 h de déplacement",
+                    "rubric": "enseignement",
+                    "data": {
+                        "heures": 2,
+                        "type_heure": "TD",
+                        "contexte": "Heures de l'établissement ou d'une formation co-accréditée",
+                        "realise": "Oui",
+                        "previsionnel": "Non",
+                        "heures_deplacement": 4.2
+                    }
+                },
+                {
+                    "label": "Réunion 3 h, élu",
+                    "rubric": "reunions",
+                    "data": {
+                        "instance": "Conseil d'administration",
+                        "heures": 3,
+                        "statut_reunion": "Elu (titulaire ou suppléant)",
+                        "presence": "Oui",
+                        "previsionnel": "Non"
+                    }
+                },
+                {
+                    "label": "Réunion 3 h, membre du département, 3 h de déplacement",
+                    "rubric": "reunions",
+                    "data": {
+                        "instance": "Conseil de département",
+                        "heures": 3,
+                        "statut_reunion": "Membre du département",
+                        "heures_deplacement": 3,
+                        "presence": "Oui",
+                        "previsionnel": "Non"
+                    }
+                },
+                {
+                    "label": "AE Veto 1 h, enseignant",
+                    "rubric": "reunions",
+                    "data": {
+                        "instance": "AE Veto",
+                        "heures": 1,
+                        "statut_reunion": "Enseignant",
+                        "presence": "Oui",
+                        "previsionnel": "Non"
+                    }
+                },
+                {
+                    "label": "Directeur de thèse × 1",
+                    "rubric": "encadrement",
+                    "data": {
+                        "type_encadrement": "Directeur de thèse ou 1er assesseur de thèse d'exercice vétérinaire",
+                        "nombre": 1,
+                        "realise": "Oui",
+                        "previsionnel": "Non"
+                    }
+                },
+                {
+                    "label": "Enseignant référent × 10",
+                    "rubric": "encadrement",
+                    "data": {
+                        "type_encadrement": "Enseignant référent",
+                        "nombre": 10,
+                        "realise": "Oui",
+                        "previsionnel": "Non"
+                    }
+                },
+                {
+                    "label": "Coordination 15,75 h",
+                    "rubric": "coordination",
+                    "data": {
+                        "module": "M1",
+                        "heures_etudiantes": 15.75,
+                        "nb_enseignants": 3,
+                        "enseignant_exterieur": "Non",
+                        "charge_edt": "Non",
+                        "realise": "Oui",
+                        "previsionnel": "Non"
+                    }
+                },
+                {
+                    "label": "Ressources numériques 9 h",
+                    "rubric": "innovation",
+                    "data": {
+                        "type_innovation": "Conception de ressources numériques",
+                        "heures": 9,
+                        "realise": "Oui",
+                        "previsionnel": "Non"
+                    }
+                },
+                {
+                    "label": "Maquettes 30 h",
+                    "rubric": "innovation",
+                    "data": {
+                        "type_innovation": "Conception, création ou refontes de maquettes pédagogiques",
+                        "heures": 30,
+                        "realise": "Oui",
+                        "previsionnel": "Non"
+                    }
+                },
+                {
+                    "label": "TC été 8 h",
+                    "rubric": "enseignement",
+                    "data": {
+                        "heures": 8,
+                        "type_heure": "TC été",
+                        "contexte": "Heures de l'établissement ou d'une formation co-accréditée",
+                        "realise": "Oui",
+                        "previsionnel": "Non"
+                    }
+                },
+                {
+                    "label": "TD 4 h à confirmer",
+                    "rubric": "enseignement",
+                    "data": {
+                        "heures": 4,
+                        "type_heure": "TD",
+                        "contexte": "Heures de l'établissement ou d'une formation co-accréditée",
+                        "realise": "A confirmer",
+                        "previsionnel": "Oui"
+                    }
+                }
+            ],
+            "expected": {
+                "realised": {
+                    "obligation_service": "192.0000",
+                    "plafond_hc": "50.0000",
+                    "eqtd_etablissement": "25.3750",
+                    "eqtd_activites": "35.4240",
+                    "eqtd_conges": "0.0000",
+                    "eqtd_cours": "25.3750",
+                    "total_realise": "60.7990",
+                    "total_sous_plafond": "60.7990",
+                    "eqtd_derogatoires": "0.0000",
+                    "hc_derogatoires": "0.0000",
+                    "tc_ete_hc": "6.0000",
+                    "hc_sous_plafond": "0.0000",
+                    "eqtd_a_confirmer": "4.0000",
+                    "cap:innovation:ressources": "12.0000",
+                    "cap:innovation:maquettes": "6.0000"
+                },
+                "forecast": {
+                    "eqtd_cours": "4.0000",
+                    "eqtd_activites": "0.0000",
+                    "eqtd_a_confirmer": "0.0000"
+                }
+            }
+        },
+        {
+            "label": "EC à 80 %, entré au 1er janvier",
+            "agent": {
+                "status": "EC",
+                "quota": 80,
+                "januaryentry": 1
+            },
+            "lines": [
+                {
+                    "label": "TD 140 h",
+                    "rubric": "enseignement",
+                    "data": {
+                        "heures": 140,
+                        "type_heure": "TD",
+                        "contexte": "Heures de l'établissement ou d'une formation co-accréditée",
+                        "realise": "Oui",
+                        "previsionnel": "Oui"
+                    }
+                },
+                {
+                    "label": "TD 10 h en FC",
+                    "rubric": "enseignement",
+                    "data": {
+                        "heures": 10,
+                        "type_heure": "TD",
+                        "contexte": "FC",
+                        "realise": "Oui",
+                        "previsionnel": "Non"
+                    }
+                }
+            ],
+            "expected": {
+                "realised": {
+                    "obligation_service": "102.9120",
+                    "plafond_hc": "26.8000",
+                    "eqtd_etablissement": "140.0000",
+                    "eqtd_cours": "150.0000",
+                    "eqtd_activites": "0.0000",
+                    "total_realise": "150.0000",
+                    "total_sous_plafond": "140.0000",
+                    "eqtd_derogatoires": "10.0000",
+                    "hc_derogatoires": "10.0000",
+                    "tc_ete_hc": "0.0000",
+                    "hc_sous_plafond": "26.8000"
+                },
+                "forecast": {
+                    "eqtd_cours": "140.0000",
+                    "eqtd_etablissement": "140.0000"
+                }
+            }
+        }
+    ]
+}

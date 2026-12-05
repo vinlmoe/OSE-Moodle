@@ -258,6 +258,40 @@
                 "CHELS"
             ],
             "realised": []
+        },
+        {
+            "id": "rubriques_cours",
+            "label": "Rubriques des cours (B8 : tous les contextes)",
+            "values": [
+                "enseignement",
+                "fc_chels"
+            ],
+            "realised": []
+        },
+        {
+            "id": "rubriques_activites",
+            "label": "Rubriques des activités (B8 : A, rubriques 4 à 9)",
+            "values": [
+                "reunions",
+                "encadrement",
+                "coordination",
+                "innovation",
+                "visites",
+                "missions"
+            ],
+            "realised": []
+        },
+        {
+            "id": "contextes_derogatoires",
+            "label": "Contextes des heures dérogatoires (B8 : contextes d à h)",
+            "values": [
+                "Heures Réalisées en surcharge RH",
+                "Heure d'une formation co-accréditée rémunérée",
+                "FC ENSV",
+                "FC",
+                "CHELS"
+            ],
+            "realised": []
         }
     ],
     "variables": [
@@ -1706,6 +1740,72 @@
             "id": "plafond_hc",
             "label": "Plafond d'heures complémentaires",
             "formula": "TABLE(plafonds_hc; statut) * quotite / 100 * SI(entree_janvier; coef_janvier; 1)",
+            "description": "B8"
+        },
+        {
+            "id": "eqtd_etablissement",
+            "label": "E · eqTD réalisés de l'établissement",
+            "formula": "SOMME_SI(\"eqtd\"; \"compte\"; VRAI; \"rubrique\"; LISTE(\"rubriques_cours\"); \"contexte\"; contexte_defaut)",
+            "description": "B8"
+        },
+        {
+            "id": "eqtd_activites",
+            "label": "A · eqTD réalisés des activités",
+            "formula": "SOMME_SI(\"eqtd\"; \"compte\"; VRAI; \"rubrique\"; LISTE(\"rubriques_activites\"))",
+            "description": "B8"
+        },
+        {
+            "id": "eqtd_conges",
+            "label": "Cg · eqTD de congés spéciaux et d'arrêt maladie",
+            "formula": "eqtd_conge",
+            "description": "B8"
+        },
+        {
+            "id": "eqtd_cours",
+            "label": "eqTD réalisés des cours, tous contextes",
+            "formula": "SOMME_SI(\"eqtd\"; \"compte\"; VRAI; \"rubrique\"; LISTE(\"rubriques_cours\"))",
+            "description": "B8"
+        },
+        {
+            "id": "total_realise",
+            "label": "Total réalisé",
+            "formula": "eqtd_cours + eqtd_activites + eqtd_conges",
+            "description": "B8"
+        },
+        {
+            "id": "total_sous_plafond",
+            "label": "Total sous plafond de l'établissement",
+            "formula": "eqtd_etablissement + eqtd_activites",
+            "description": "B8"
+        },
+        {
+            "id": "eqtd_derogatoires",
+            "label": "eqTD des contextes dérogatoires",
+            "formula": "SOMME_SI(\"eqtd\"; \"compte\"; VRAI; \"rubrique\"; LISTE(\"rubriques_cours\"); \"contexte\"; LISTE(\"contextes_derogatoires\"))",
+            "description": "B8"
+        },
+        {
+            "id": "hc_derogatoires",
+            "label": "Heures complémentaires dérogatoires",
+            "formula": "MAX(0; eqtd_derogatoires - MAX(0; obligation_service - total_sous_plafond))",
+            "description": "B8"
+        },
+        {
+            "id": "tc_ete_hc",
+            "label": "TC d'été en heures complémentaires",
+            "formula": "MIN(plafond_tc_ete; SOMME_SI(\"heures\"; \"compte\"; VRAI; \"rubrique\"; LISTE(\"rubriques_cours\"); \"type_heure\"; tc_ete_type) * coef_tc_ete)",
+            "description": "B8"
+        },
+        {
+            "id": "hc_sous_plafond",
+            "label": "Heures complémentaires sous plafond",
+            "formula": "MIN(plafond_hc; MAX(0; eqtd_etablissement + eqtd_activites + eqtd_conges - tc_ete_hc - obligation_service))",
+            "description": "B8"
+        },
+        {
+            "id": "eqtd_a_confirmer",
+            "label": "eqTD à confirmer (hors de tout total)",
+            "formula": "SOMME_SI(\"eqtd\"; \"a_confirmer\"; VRAI)",
             "description": "B8"
         }
     ],

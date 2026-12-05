@@ -33,6 +33,12 @@ class validation {
     /** @var string[] Tables consultées par la formule. */
     public $tables = [];
 
+    /** @var string Type du résultat (analyser::NUMBER, STRING, BOOL ou ANY). */
+    public $type = analyser::ANY;
+
+    /** @var bool La formule lit-elle les lignes de l'agent (SOMME, NOMBRE, SOMME_SI) ? */
+    public $aggregates = false;
+
     /**
      * Dit si la formule est acceptable.
      *

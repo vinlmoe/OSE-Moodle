@@ -16,12 +16,10 @@
 
 namespace mod_ose\task;
 
-use mod_ose\local\declaration\line_store;
-
 /**
- * Recalcule l'eqTD et l'état des lignes de déclaration d'une campagne quand ce qui les détermine
- * change (paramétrage enregistré, mise à niveau du module). Sans effet de bord : rejouée, elle
- * ne change rien de plus.
+ * Recalcule l'eqTD et l'état des lignes de déclaration d'une campagne (mise à niveau 0.6.0).
+ * Depuis la 0.7.0, elle lance un recalcul complet (\mod_ose\local\calc\recalc_manager), qui
+ * recalcule aussi les résultats des agents ; elle reste pour les tâches déjà inscrites.
  *
  * @package   mod_ose
  * @copyright 2026 Sébastien Lefebvre
@@ -47,12 +45,11 @@ class refresh_lines extends \core\task\adhoc_task {
         if (!$DB->record_exists('ose_campaign', ['id' => $campaignid])) {
             return;
         }
-        $changed = line_store::refresh_campaign($campaignid);
-        mtrace('mod_ose: ' . $changed . ' declaration line(s) recalculated in campaign ' . $campaignid . '.');
+        \mod_ose\local\calc\recalc_manager::start($campaignid, 0, false);
     }
 
     /**
-     * Inscrit le recalcul d'une campagne qui a des lignes de déclaration.
+     * Inscrit le recalcul d'une campagne qui a des lignes de déclaration (mise à niveau 0.6.0).
      *
      * @param int $campaignid Campagne.
      */

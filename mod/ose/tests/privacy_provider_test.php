@@ -297,8 +297,8 @@ final class privacy_provider_test extends \advanced_testcase {
     }
 
     /**
-     * La déclaration de l'agent (lignes, historique, état) s'exporte puis s'efface ; ce qu'un
-     * gestionnaire y a fait est dissocié de lui.
+     * La déclaration de l'agent (lignes, historique, état, résultats) s'exporte puis s'efface ;
+     * ce qu'un gestionnaire y a fait est dissocié de lui.
      */
     public function test_declaration(): void {
         global $DB;
@@ -325,6 +325,15 @@ final class privacy_provider_test extends \advanced_testcase {
         )->saved);
         // Le gestionnaire a touché à la déclaration d'un autre agent.
         $DB->set_field('ose_declaration', 'usermodified', $this->manager->id, ['agentid' => $other->id]);
+        // Il a lancé et confirmé un recalcul.
+        $runid = $DB->insert_record('ose_recalc_run', (object) ['campaignid' => $campaign->id, 'configversion' => 1,
+            'status' => 'applied', 'needsconfirm' => 1, 'position' => 0, 'agents' => 2, 'done' => 2,
+            'userid' => $this->manager->id, 'confirmedby' => $this->manager->id, 'timecreated' => time(),
+            'timemodified' => time()]);
+        $this->assertTrue($DB->record_exists('ose_result', ['agentid' => $sheet->id]));
+        $this->assertContains((int) $this->context->id, array_map('intval', provider::get_contexts_for_userid(
+            $this->manager->id
+        )->get_contextids()));
 
         $this->assertContains((int) $this->context->id, array_map('intval', provider::get_contexts_for_userid(
             $this->agent->id
@@ -334,15 +343,20 @@ final class privacy_provider_test extends \advanced_testcase {
         $this->assertSame('Non', $data->lines[0]['values']['realise']);
         $this->assertSame('tocomplete', $data->declarations[0]['state']);
         $this->assertSame('update', $data->history[0]['action']);
+        $this->assertNotEmpty($data->results);
+        $this->assertContains('obligation_service', array_column($data->results, 'item'));
         writer::reset();
 
         provider::delete_data_for_user(new approved_contextlist($this->agent, 'mod_ose', [$this->context->id]));
-        foreach (['ose_line', 'ose_line_history', 'ose_declaration'] as $table) {
+        foreach (['ose_line', 'ose_line_history', 'ose_declaration', 'ose_result'] as $table) {
             $this->assertSame(0, $DB->count_records($table, ['agentid' => $sheet->id]), $table);
         }
         $this->assertTrue($DB->record_exists('ose_line', ['id' => $kept->id]));
 
         provider::delete_data_for_users(new approved_userlist($this->context, 'mod_ose', [$this->manager->id]));
         $this->assertEquals(0, $DB->get_field('ose_declaration', 'usermodified', ['agentid' => $other->id]));
+        $run = $DB->get_record('ose_recalc_run', ['id' => $runid]);
+        $this->assertEquals(0, $run->userid);
+        $this->assertEquals(0, $run->confirmedby);
     }
 }
