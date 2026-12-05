@@ -17,7 +17,7 @@
 /**
  * OSE individuel validé : identité, indicateurs, du réalisé au paiement, répartitions, lignes
  * retenues et non comptées, arbitrages, thèses et jurys, formations, expertises, publications,
- * tableau CNECA, réclamations ; export PDF. L'agent lit le sien une fois mis à disposition ; le
+ * tableau CNECA, réclamations ; export PDF et extrait annuel HTML autonome. L'agent lit le sien une fois mis à disposition ; le
  * validateur et le responsable de département lisent ceux qu'ils suivent.
  *
  * @package   mod_ose
@@ -74,6 +74,13 @@ if (!$own) {
         (int) $agent->id,
         (int) $agent->id
     );
+}
+if ($format === 'html') {
+    // Extrait annuel autonome : une fois l'OSE mis à disposition, son tableau CNECA est une
+    // édition conforme (créée au besoin, une seule par version des chiffres).
+    $html = \mod_ose\local\output\annual_extract::render($campaign, $agent, $view, (int) $USER->id);
+    send_file($html, \mod_ose\local\output\annual_extract::filename($campaign, $agent), 0, 0, true, true, 'text/html');
+    die();
 }
 if ($format === 'pdf') {
     $pdf = new \mod_ose\pdf\ose_pdf($view);
@@ -152,7 +159,12 @@ if ($view->published) {
 }
 // Le PDF est un lien : il se télécharge, s'ouvre dans un onglet ou s'enregistre sous.
 $pdfurl = new moodle_url($pageurl, ['format' => 'pdf']);
-$buttons = [html_writer::link($pdfurl, get_string('individualpdf', 'mod_ose'), ['class' => 'btn btn-secondary mr-1 mb-1'])];
+$buttons = [html_writer::link($pdfurl, get_string('individualpdf', 'mod_ose'), ['class' => 'btn btn-secondary mr-1 mb-1']),
+    html_writer::link(
+        new moodle_url($pageurl, ['format' => 'html']),
+        get_string('extractdownload', 'mod_ose'),
+        ['class' => 'btn btn-secondary mr-1 mb-1']
+    )];
 if ($view->cneca) {
     $buttons[] = $OUTPUT->single_button(
         new moodle_url('/mod/ose/cneca.php', $base + ['agentid' => $agent->id]),

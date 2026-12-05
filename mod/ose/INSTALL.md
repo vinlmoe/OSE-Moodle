@@ -1337,6 +1337,40 @@ les mêmes blocs ; un test compare ses chiffres à ceux de la page.
 Logo et mentions des PDF : Administration du site › Plugins › Modules d'activité › OSE
 (`mod_ose/pdflogo`, zone de fichiers ; `mod_ose/pdfmentions`).
 
+### Extrait annuel HTML
+
+« Télécharger l'extrait annuel (HTML) » (`individual.php?format=html`, mêmes droits que la
+page) produit un fichier HTML unique et autonome, à l'en-tête de l'établissement, que l'agent
+garde et rouvre sans connexion : tuiles, du réalisé au paiement, tableau CNECA, bilan
+recherche, formation et expertise, thèses et jurys, publications, formations, répartitions,
+lignes retenues (blocs repliables), déclarations non comptées, arbitrages, rappel du tableau
+CNECA de l'année précédente. Les chiffres sont ceux de l'OSE individuel (`individual_view`), que
+la page et le PDF lisent aussi. Tout est intégré au fichier (classe
+`mod_ose\local\output\annual_extract`, gabarit `mod_ose/annual_extract`, feuille de style et
+script de `extract/`) : logo en data URI, graphiques SVG dessinés par le serveur
+(`svg_chart`, valeur au survol, chacun doublé de son tableau), aucune ressource extérieure.
+Sans JavaScript tout se lit ; le script ajoute « Imprimer ou enregistrer en PDF » et « Copier le
+tableau pour Word ».
+
+Le tableau CNECA y figure aussi en image conforme (`cneca_svg`), sur le modèle du PDF : logo,
+titre, nom et département, date d'édition, tableau, mention de conformité, code de
+vérification, mentions de l'établissement, sous un double filigrane : le logo de l'école, grand
+et pâle au centre, et le texte « nom de l'établissement · CONFORME OSE » en travers. Le logo du
+filigrane est un réglage à part (`mod_ose/watermarklogo`, zone `watermarklogo`) : le logo de
+l'école seul, sans le bloc « République française » du logo officiel ; sans lui, le filigrane
+n'est que du texte, jamais le logo d'en-tête.
+Le logo en filigrane est réservé à cette image : les autres pages de l'extrait n'en portent pas.
+Une fois l'OSE mis à disposition, l'image porte une édition conforme (`ose_cneca_edition`)
+: celle dont l'empreinte correspond aux chiffres, créée au premier extrait sinon, une seule par
+version des chiffres ; avant, elle est filigranée « APERÇU » et sans code. L'image se télécharge
+en SVG sans script ; le script ajoute sa copie (PNG, pour la coller dans un rapport) et son
+téléchargement en JPEG, convertis par le navigateur sans rien redessiner.
+
+Réglages (Administration du site › Plugins › Modules d'activité › OSE) : `mod_ose/institution`
+(nom de l'établissement, à côté du logo, dans le filigrane et comme texte de remplacement) et
+`mod_ose/extractlogo` (zone `extractlogo` du contexte système : PNG, JPEG, GIF, WebP ou SVG,
+1 Mo au plus) ; sans logo propre à l'extrait, celui des PDF est repris.
+
 Mise à disposition (`individual_publish.php`, `mod/ose:verify`, campagne validée ou clôturée) :
 une mise à disposition par agent et par version des chiffres (`ose_individual`, empreinte) ;
 l'agent reçoit le courriel « OSE individuel » et chaque responsable de son département une
@@ -1397,8 +1431,9 @@ prochain recalcul de la campagne (page « Recalcul »).
 ## 17. Exports et API
 
 `exports.php` (`mod/ose:export`) : bilan de paiement (xlsx), extrait CNECA (xlsx, une ligne par
-agent et par cellule non nulle) et archive des tableaux CNECA conformes (zip), pour un
-département ou l'établissement. Chaque export est un fichier horodaté et numéroté de la zone
+agent et par cellule non nulle), archive des tableaux CNECA conformes (zip) et extraits
+annuels HTML des enseignants-chercheurs (zip : un extrait par agent des statuts de
+`statuts_cneca` dont la vérification est validée), pour un département ou l'établissement. Chaque export est un fichier horodaté et numéroté de la zone
 `export`, avec son auteur ; il n'est jamais écrasé. Au-delà de `seuil_export_differe` agents
 (100), il est préparé par la tâche ad hoc `generate_export`. Les fichiers sont écrits en flux
 (OpenSpout), un agent à la fois : l'export de 300 agents prend environ 8 Mo de mémoire. Le
@@ -1636,6 +1671,7 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/behat/verification.feature` | Un validateur part de sa page d'arrivée, ouvre l'agent depuis la file, ramène une ligne à l'initiale (motif exigé), envoie une demande de confirmation à l'agent qui répond, valide la ligne, enregistre une ligne manuelle et valide l'agent ; registre et historique consultables ; l'agent voit l'arbitrage dans sa déclaration |
 | `tests/behat/calc.feature` | Un gestionnaire lance un recalcul complet en déclaration, lit le rapport qui attend sa confirmation, confirme, et le recalcul s'applique ; un autre rapport est écarté ; un agent n'atteint pas la page ; un agent ouvre le détail du calcul d'un indicateur de sa synthèse |
 | `tests/payment_test.php` | Paramétrage de paiement 2025-2026 sur fixtures : agent sous son service, au-delà du plafond HC, dérogatoires imputées sur un solde négatif et au-delà, TC été au-delà de 20, circuits pour information hors montant, congés, refus hors bilan ; cohérence lignes retenues = sous_plafond + CongSpe + TC été + dérogatoires + nonverif à 0,01 près ; colonnes déduites du paramétrage ; rôles contrôlés ; comparatif avec la campagne précédente |
+| `tests/annual_extract_test.php` | Extrait annuel HTML autonome (aucune ressource extérieure, contenu déclaré échappé), chiffres identiques à ceux de l'OSE individuel ; logo de l'extrait puis des PDF, SVG admis, fichier non image ignoré ; tableau CNECA en image conforme filigranée au logo, aperçu sans édition avant la mise à disposition, une seule édition par version des chiffres ; archive des enseignants-chercheurs et export « extraits » ; graphiques SVG |
 | `tests/outputs_test.php` | Ventilation CNECA d'un agent fictif couvrant chaque ligne et chaque colonne, sous-totaux, totaux, congés exclus ; « Non classé » et corrections tracées ; édition, code unique, page de vérification muette pour un code inconnu et « modifié » après changement ; PDF CNECA et OSE individuel fidèles à la page ; accès de l'agent à son seul OSE et à son seul tableau, par les pages et par l'adresse des fichiers ; mise à disposition et notifications une fois par version, réclamation acceptée qui rouvre l'agent, délai ; extrait et archive CNECA ; export du bilan de 300 agents en tâche ad hoc dans la mémoire par défaut ; tableaux de bord ; charges enregistrées avec le bilan identiques au calcul de chaque agent |
 | `tests/behat/outputs.feature` | Un agent ne voit son OSE qu'une fois mis à disposition, le lit et télécharge son PDF ; un gestionnaire consulte le bilan et l'exporte |
 | `tests/activity_test.php` | Formation obligatoire réalisée dans l'OSE individuel ; preuve de l'agent manquante puis versée ; lot S13 en lignes de formation à preuve versée ; deux affectations de mission en deux lignes préremplies avec leurs eqTD ; quotes-parts (eqTD et points C2 au prorata, valeur saisie prioritaire, quote-part refusée hors de ]0 ; 100], somme au-delà de 100 %), RIPEC C2 (plafond le plus élevé des groupes de l'agent, montant plafonné, enveloppe répartie au prorata des points avec report de ce que les plafonds retiennent, reliquat), export RH, quote-part dans la ligne préremplie ; reprise des missions ; instantané des référents sur deux activités `mod_stage`, rejoué sans nouveau lot, enseignant sans fiche signalé ; thèses filtrées par période et état minimal, titre confidentiel non copié ; confidentialité ; services web refusés à un tiers |

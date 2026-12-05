@@ -1,0 +1,242 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_ose/annual_extract
+
+    Extrait annuel HTML d'un agent : document complet et autonome (feuille de style, logo en
+    en-tête, graphiques SVG et image du tableau CNECA intégrés), à télécharger
+    et archiver. Tout se lit
+    sans JavaScript ; le script n'ajoute que l'impression, la copie des tableaux pour Word et la
+    copie ou le téléchargement en JPEG de l'image conforme du tableau CNECA.
+
+    Variables :
+    * lang, title, eyebrow, name, identity, institution, logo (data URI), logoalt
+    * published, notpublished, generated, fingerprint, mentions
+    * stylesheet, script : contenu des fichiers extract/extract.css et extract/extract.js
+    * str : libellés fixes
+    * cards : key, label, value, detail
+    * paymentchart (SVG), paymentlegend (key, label, value, class, paid), calculation (key, label, value)
+    * cneca, cnecaprevious : id, title, columns (label), rows (label, subtotal, cells : value, zero, key),
+      image (data URI), imagefile, imagealt, conform, code
+    * researchtiles (label, value, detail), theses, hastheses, declaredpubs, haldocs, mandatory
+    * trainings, expertises : head (label), rows (cells : value), empty
+    * breakdowns : key, title, chart (SVG), rows (label, value, share), share, empty ; modules
+    * activities : activity, count, total, rows (ref, description, status, eqtd, paid)
+    * notcounted, arbitrations
+
+    Example context (json):
+    {
+        "lang": "fr", "title": "Extrait OSE 2025-2026 – Anne Martin", "eyebrow": "Extrait OSE 2025-2026",
+        "name": "Anne Martin", "identity": "Département Productions animales · EC", "institution": "École",
+        "logo": "", "logoalt": "École", "published": "Mis à disposition le 1 juillet 2026.", "notpublished": false,
+        "generated": "Édité le 2 juillet 2026.", "fingerprint": "", "mentions": "", "stylesheet": "", "script": "",
+        "str": {"individualtopayment": "Du réalisé au paiement", "none": "Aucun"},
+        "cards": [{"key": "topay", "label": "Heures à payer", "value": "12,5", "detail": ""}],
+        "paymentchart": "", "paymentlegend": [], "calculation": [], "cneca": null, "cnecaprevious": null,
+        "researchtiles": [], "theses": [], "hastheses": false, "declaredpubs": [], "haldocs": [], "mandatory": [],
+        "trainings": {"head": [], "rows": [], "empty": true}, "expertises": {"head": [], "rows": [], "empty": true},
+        "breakdowns": [], "modules": [], "activities": [], "notcounted": [], "arbitrations": []
+    }
+}}
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="Moodle mod_ose">
+<title>{{title}}</title>
+<style>{{{stylesheet}}}</style>
+</head>
+<body data-copied="{{str.extractcopied}}" data-copyfailed="{{str.extractcopyfailed}}">
+<main>
+  <header class="entete">
+    {{#logo}}<img class="logo" src="{{logo}}" alt="{{logoalt}}">{{/logo}}
+    <div>
+      {{#institution}}<div class="etablissement">{{institution}}</div>{{/institution}}
+      <div class="eyebrow">{{eyebrow}}</div>
+      <h1>{{name}}</h1>
+      <p class="sub">{{identity}}</p>
+      <p class="note">{{published}} {{generated}}</p>
+    </div>
+  </header>
+  {{#notpublished}}<p class="alerte">{{str.extractnotpublished}}</p>{{/notpublished}}
+  <div class="actions js-only" hidden>
+    <button type="button" class="btn" data-print>{{str.extractprint}}</button>
+    <span class="msg">{{str.extractoffline}}</span>
+  </div>
+
+  <section class="tiles">
+    {{#cards}}
+    <div class="tile" data-figure="card:{{key}}"><div class="k">{{label}}</div><div class="v">{{value}}</div><div class="d">{{detail}}</div></div>
+    {{/cards}}
+  </section>
+
+  <section class="card">
+    <h2>{{str.individualtopayment}}</h2>
+    {{{paymentchart}}}
+    <div class="legend">
+      {{#paymentlegend}}<span><i class="sw {{class}}"></i>{{label}} · {{value}}{{#paid}} ({{str.extractpaid}}){{/paid}}</span>{{/paymentlegend}}
+    </div>
+    <h3>{{str.individualcalculation}}</h3>
+    <ol class="calc">
+      {{#calculation}}<li><span>{{label}}</span><span data-figure="calc:{{key}}">{{value}}</span></li>{{/calculation}}
+    </ol>
+  </section>
+
+  {{#cneca}}
+  <section class="card" id="{{id}}">
+    <h2>{{str.cneca}}</h2>
+    <div class="tablewrap"><table class="cneca" id="{{id}}-table">
+      <thead><tr><th>{{str.cnecaactivity}}</th>{{#columns}}<th class="n">{{label}}</th>{{/columns}}</tr></thead>
+      <tbody>
+        {{#rows}}<tr{{#subtotal}} class="st-row"{{/subtotal}}><td>{{label}}</td>{{#cells}}<td class="n{{#zero}} zero{{/zero}}" data-cell="{{key}}">{{value}}</td>{{/cells}}</tr>{{/rows}}
+      </tbody>
+    </table></div>
+    {{#code}}<p class="note">{{code}}</p>{{/code}}
+    {{> mod_ose/annual_extract_cneca_image }}
+  </section>
+  {{/cneca}}
+
+  <section class="card">
+    <h2>{{str.extractsummary}}</h2>
+    <div class="tiles">
+      {{#researchtiles}}<div class="tile"><div class="k">{{label}}</div><div class="v">{{value}}</div><div class="d">{{detail}}</div></div>{{/researchtiles}}
+    </div>
+  </section>
+
+  {{#hastheses}}
+  <section class="card">
+    <h2>{{str.individualtheses}}</h2>
+    <div class="tablewrap"><table id="theses-table">
+      <thead><tr><th>{{str.campaign}}</th><th>{{str.individualrole}}</th><th>{{str.individualstudent}}</th><th>{{str.bilantitle}}</th><th class="n">{{str.bilaneqtd}}</th></tr></thead>
+      <tbody>{{#theses}}<tr><td class="d">{{campaign}}</td><td>{{role}}</td><td>{{student}}</td><td>{{title}}</td><td class="n">{{eqtd}}</td></tr>{{/theses}}</tbody>
+    </table></div>
+    <div class="actions js-only" hidden><button type="button" class="btn" data-copy="theses-table">{{str.extractcopy}}</button><span class="msg" role="status"></span></div>
+  </section>
+  {{/hastheses}}
+
+  <section class="card">
+    <h2>{{str.individualpublications}}</h2>
+    {{#declaredpubs.0}}
+    <div class="tablewrap"><table id="pubs-table">
+      <thead><tr><th>{{str.individualreference}}</th><th>{{str.individualyear}}</th><th>{{str.individualinhal}}</th></tr></thead>
+      <tbody>{{#declaredpubs}}<tr><td>{{reference}}</td><td class="d">{{year}}</td><td>{{#inhal}}<span class="ok-hal">{{hal}}</span>{{/inhal}}{{^inhal}}<span class="warn">{{str.no}}</span>{{/inhal}}</td></tr>{{/declaredpubs}}</tbody>
+    </table></div>
+    <div class="actions js-only" hidden><button type="button" class="btn" data-copy="pubs-table">{{str.extractcopy}}</button><span class="msg" role="status"></span></div>
+    {{/declaredpubs.0}}
+    {{^declaredpubs.0}}<p class="small">{{str.none}}</p>{{/declaredpubs.0}}
+    {{#haldocs.0}}
+    <h3>{{str.individualhalnotdeclared}}</h3>
+    <div class="tablewrap"><table>
+      <thead><tr><th>{{str.bilantitle}}</th><th>{{str.individualyear}}</th><th>{{str.individualdoctype}}</th><th>{{str.individualposition}}</th></tr></thead>
+      <tbody>{{#haldocs}}<tr><td>{{title}}<div class="auteurs">{{authors}}</div></td><td class="d">{{year}}</td><td>{{doctype}}</td><td>{{position}}</td></tr>{{/haldocs}}</tbody>
+    </table></div>
+    {{/haldocs.0}}
+  </section>
+
+  <section class="card">
+    <h2>{{str.individualmandatory}}</h2>
+    {{#mandatory.0}}<ul class="obligatoires">{{#mandatory}}<li>{{#done}}<span class="ok-hal">{{label}}</span> · {{str.yes}}{{/done}}{{^done}}<span class="warn">{{label}}</span> · {{str.no}}{{/done}}</li>{{/mandatory}}</ul>{{/mandatory.0}}
+    {{^mandatory.0}}<p class="small">{{str.none}}</p>{{/mandatory.0}}
+    <h3>{{str.individualtrainings}}</h3>
+    {{#trainings}}{{> mod_ose/annual_extract_table }}{{/trainings}}
+    <h3>{{str.individualexpertises}}</h3>
+    {{#expertises}}{{> mod_ose/annual_extract_table }}{{/expertises}}
+  </section>
+
+  <section class="card">
+    <h2>{{str.individualbreakdowns}}</h2>
+    <p class="note">{{str.extractchartnote}}</p>
+    {{#breakdowns}}
+    <h3>{{title}}</h3>
+    {{{chart}}}
+    {{^empty}}
+    <div class="tablewrap"><table class="valeurs">
+      <thead><tr><th></th><th class="n">{{str.bilaneqtd}}</th>{{#share}}<th class="n">%</th>{{/share}}</tr></thead>
+      <tbody>{{#rows}}<tr><td>{{label}}</td><td class="n">{{value}}</td>{{#share}}<td class="n">{{share}}</td>{{/share}}</tr>{{/rows}}</tbody>
+    </table></div>
+    {{/empty}}
+    {{#empty}}<p class="small">{{str.none}}</p>{{/empty}}
+    {{/breakdowns}}
+    <h3>{{str.individualby_module}}</h3>
+    {{#modules.0}}
+    <div class="tablewrap"><table id="modules-table">
+      <thead><tr><th>{{str.bilanmodule}}</th><th class="n">{{str.bilanhours}}</th><th class="n">{{str.bilaneqtd}}</th></tr></thead>
+      <tbody>{{#modules}}<tr><td>{{module}}</td><td class="n">{{hours}}</td><td class="n">{{eqtd}}</td></tr>{{/modules}}</tbody>
+    </table></div>
+    <div class="actions js-only" hidden><button type="button" class="btn" data-copy="modules-table">{{str.extractcopy}}</button><span class="msg" role="status"></span></div>
+    {{/modules.0}}
+    {{^modules.0}}<p class="small">{{str.none}}</p>{{/modules.0}}
+  </section>
+
+  <section class="card">
+    <h2>{{str.individuallines}}</h2>
+    {{#activities}}
+    <details>
+      <summary><span class="t">{{activity}}</span><span class="m">{{count}} · {{total}} {{str.bilaneqtd}}</span></summary>
+      <div class="tablewrap"><table>
+        <thead><tr><th>{{str.verifref}}</th><th>{{str.individualline}}</th><th>{{str.status}}</th><th class="n">{{str.bilaneqtd}}</th><th>{{str.individualpaid}}</th></tr></thead>
+        <tbody>{{#rows}}<tr{{^paid}} class="np"{{/paid}}><td class="d">{{ref}}</td><td>{{description}}</td><td class="small">{{status}}</td><td class="n">{{eqtd}}</td><td>{{#paid}}<span class="st">{{str.yes}}</span>{{/paid}}{{^paid}}<span class="st np">{{str.no}}</span>{{/paid}}</td></tr>{{/rows}}</tbody>
+      </table></div>
+    </details>
+    {{/activities}}
+    {{^activities}}<p class="small">{{str.none}}</p>{{/activities}}
+  </section>
+
+  <section class="card">
+    <h2>{{str.individualnotcounted}}</h2>
+    {{#notcounted.0}}
+    <div class="tablewrap"><table>
+      <thead><tr><th>{{str.verifref}}</th><th>{{str.individualline}}</th><th>{{str.individualreason}}</th><th>{{str.individualvalidatorcomment}}</th></tr></thead>
+      <tbody>{{#notcounted}}<tr class="np"><td class="d">{{ref}}</td><td>{{description}}</td><td>{{reason}}</td><td>{{comment}}</td></tr>{{/notcounted}}</tbody>
+    </table></div>
+    {{/notcounted.0}}
+    {{^notcounted.0}}<p class="small">{{str.none}}</p>{{/notcounted.0}}
+  </section>
+
+  {{#arbitrations.0}}
+  <section class="card">
+    <h2>{{str.individualarbitrations}}</h2>
+    <div class="tablewrap"><table>
+      <thead><tr><th>{{str.verifref}}</th><th>{{str.arbitrationtype}}</th><th class="n">{{str.bilaneqtd}}</th><th>{{str.verifreason}}</th><th>{{str.date}}</th></tr></thead>
+      <tbody>{{#arbitrations}}<tr><td class="d">{{ref}}</td><td>{{type}}</td><td class="n">{{eqtd}}</td><td>{{reason}}</td><td class="d">{{date}}</td></tr>{{/arbitrations}}</tbody>
+    </table></div>
+  </section>
+  {{/arbitrations.0}}
+
+  {{#cnecaprevious}}
+  <section class="card" id="{{id}}">
+    <h2>{{title}}</h2>
+    <div class="tablewrap"><table class="cneca">
+      <thead><tr><th>{{str.cnecaactivity}}</th>{{#columns}}<th class="n">{{label}}</th>{{/columns}}</tr></thead>
+      <tbody>
+        {{#rows}}<tr{{#subtotal}} class="st-row"{{/subtotal}}><td>{{label}}</td>{{#cells}}<td class="n{{#zero}} zero{{/zero}}">{{value}}</td>{{/cells}}</tr>{{/rows}}
+      </tbody>
+    </table></div>
+    {{#code}}<p class="note">{{code}}</p>{{/code}}
+    {{> mod_ose/annual_extract_cneca_image }}
+  </section>
+  {{/cnecaprevious}}
+
+  <footer>
+    {{#mentions}}<p class="mentions">{{mentions}}</p>{{/mentions}}
+    <p>{{generated}} {{fingerprint}}</p>
+  </footer>
+</main>
+<script>{{{script}}}</script>
+</body>
+</html>

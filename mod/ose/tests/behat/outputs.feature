@@ -53,6 +53,7 @@ Feature: The agent reads their validated individual OSE and a manager exports th
     And I should see "CNECA table"
     And I should not see "Quality mission"
     And following "Download the PDF" should download between "2000" and "2000000" bytes
+    And following "Download the annual extract (HTML)" should download between "5000" and "5000000" bytes
     And I should see "File a claim"
 
   Scenario: A manager exports the payment bilan
@@ -65,6 +66,10 @@ Feature: The agent reads their validated individual OSE and a manager exports th
     Then I should see "The export is ready."
     And I should see "payment-bilan"
     And following "payment-bilan" should download between "2000" and "2000000" bytes
+    When I set the field "Export" to "Annual HTML extracts of the faculty (zip)"
+    And I press "Create the export"
+    Then I should see "annual-extracts"
+    And following "annual-extracts" should download between "100" and "5000000" bytes
 
   Scenario: Dashboards, CNECA table, public check and a claim accepted by the validator
     Given I am on the "Service statements" "mod_ose > Dashboards" page logged in as admin
