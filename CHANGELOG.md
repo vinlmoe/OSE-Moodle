@@ -51,6 +51,14 @@ les ajoutant dans son paramétrage.
 - Navigation : boutons « Mon OSE » et « Bilan et sorties » ; les tableaux de bord sont ouverts
   aux responsables de département pour leurs départements.
 
+### Corrigé
+
+- Page d'arrivée du validateur : le bouton des réclamations ouvertes affichait une chaîne de
+  langue manquante (`verifpriorityopen_claims`).
+- Tableau CNECA conforme : il tient sur une page (libellés sur une ligne, QR code de
+  vérification en en-tête) ; il débordait sur trois pages. Filigrane centré en paysage comme en
+  portrait.
+
 ### Limites connues
 
 - L'image PNG du tableau CNECA demande l'extension PHP Imagick ; sans elle, PDF et version

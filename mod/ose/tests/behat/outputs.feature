@@ -91,7 +91,9 @@ Feature: The agent reads their validated individual OSE and a manager exports th
     And I set the field "Your claim" to "A mission is missing."
     And I press "Send the claim"
     Then I should see "Claim sent."
-    When I am on the "Service statements" "mod_ose > Claims" page logged in as admin
+    When I am on the "Service statements" "mod_ose > Verification" page logged in as admin
+    Then I should see "Open claims on individual OSEs"
+    When I follow "Handle the claims"
     Then I should see "Bernard Luc"
     When I follow "See the thread"
     Then I should see "A mission is missing."

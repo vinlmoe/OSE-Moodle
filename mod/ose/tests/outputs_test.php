@@ -296,6 +296,10 @@ final class outputs_test extends \advanced_testcase {
         $file = get_file_storage()->get_file($this->context->id, 'mod_ose', cneca::AREA, $edition->id, '/', $filename);
         $this->assertNotFalse($file);
         $this->assertStringStartsWith('%PDF', $file->get_content());
+        // Le tableau conforme, toutes lignes remplies, tient sur une page, code de vérification compris.
+        $issued = new \mod_ose\pdf\cneca_pdf($this->campaign, $agent, cneca::for_agent($agent), $edition);
+        $issued->ensure_built();
+        $this->assertSame(1, $issued->getNumPages());
 
         $this->assertNull(cneca::check(''));
         $this->assertNull(cneca::check('nimportequoi'));

@@ -112,8 +112,11 @@ abstract class base_pdf extends \pdf {
         $this->StartTransform();
         $this->SetFont('helvetica', 'B', 40);
         $this->SetTextColor(225, 225, 225);
-        $this->Rotate(35, 105, 160);
-        $this->Text(30, 160, $this->watermark);
+        // Centré sur la page, en portrait comme en paysage.
+        $width = $this->getPageWidth();
+        $height = $this->getPageHeight();
+        $this->Rotate(35, $width / 2, $height / 2);
+        $this->Text($width / 2 - $this->GetStringWidth($this->watermark) / 2, $height / 2, $this->watermark);
         $this->StopTransform();
         $this->SetTextColor(0, 0, 0);
         $this->SetFont('helvetica', '', 9);
@@ -160,17 +163,23 @@ abstract class base_pdf extends \pdf {
      * @param array $head En-têtes.
      * @param array $rows Lignes (textes).
      * @param array $align Alignement par colonne (L, R, C).
+     * @param array $widths Largeur de chaque colonne, en pourcentage ; vide : répartition automatique.
+     * @param int $padding Marge intérieure des cellules.
      */
-    protected function table(array $head, array $rows, array $align = []): void {
-        $html = '<table border="0.3" cellpadding="2"><thead><tr style="background-color:#eeeeee;font-weight:bold;">';
-        foreach ($head as $cell) {
-            $html .= '<th>' . s($cell) . '</th>';
+    protected function table(array $head, array $rows, array $align = [], array $widths = [], int $padding = 2): void {
+        $width = static function (int $index) use ($widths): string {
+            return isset($widths[$index]) ? ' width="' . $widths[$index] . '%"' : '';
+        };
+        $html = '<table border="0.3" cellpadding="' . $padding . '"><thead>'
+            . '<tr style="background-color:#eeeeee;font-weight:bold;">';
+        foreach (array_values($head) as $index => $cell) {
+            $html .= '<th' . $width($index) . '>' . s($cell) . '</th>';
         }
         $html .= '</tr></thead>';
         foreach ($rows as $row) {
             $html .= '<tr nobr="true">';
             foreach (array_values($row) as $index => $cell) {
-                $html .= '<td align="' . ($align[$index] ?? 'L') . '">' . s((string) $cell) . '</td>';
+                $html .= '<td align="' . ($align[$index] ?? 'L') . '"' . $width($index) . '>' . s((string) $cell) . '</td>';
             }
             $html .= '</tr>';
         }

@@ -2578,6 +2578,7 @@ $string['claimstate_rejected'] = 'Rejected';
 $string['error:claimempty'] = 'The text is empty.';
 $string['error:claimclosed'] = 'No claim is possible here: OSE not made available, deadline passed, claim already open or closed.';
 $string['verifpriority_claims'] = 'Open claims on individual OSEs';
+$string['verifpriorityopen_claims'] = 'Handle the claims';
 $string['cneca'] = 'CNECA table';
 $string['cnecaactivity'] = 'Activity';
 $string['cnecaunclassified'] = 'Unclassified';

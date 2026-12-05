@@ -2578,6 +2578,7 @@ $string['claimstate_rejected'] = 'Rejetée';
 $string['error:claimempty'] = 'Le texte est vide.';
 $string['error:claimclosed'] = 'Aucune réclamation n\'est possible ici : OSE non mis à disposition, délai échu, réclamation déjà ouverte ou close.';
 $string['verifpriority_claims'] = 'Réclamations ouvertes sur les OSE individuels';
+$string['verifpriorityopen_claims'] = 'Traiter les réclamations';
 $string['cneca'] = 'Tableau CNECA';
 $string['cnecaactivity'] = 'Activité';
 $string['cnecaunclassified'] = 'Non classé';

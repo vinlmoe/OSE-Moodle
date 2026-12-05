@@ -81,6 +81,11 @@ class cneca_pdf extends base_pdf {
             0,
             'L'
         );
+        if ($this->edition) {
+            [$x, $y] = [$this->GetX(), $this->GetY()];
+            $this->write2DBarcode(cneca::check_url($this->edition)->out(false), 'QRCODE,M', 262, 6, 22, 22);
+            $this->SetXY($x, $y);
+        }
         $this->Ln(2);
         $head = array_merge([get_string('cnecaactivity', 'mod_ose')], array_values($this->cnecatable['columns']));
         $rows = [];
@@ -94,7 +99,12 @@ class cneca_pdf extends base_pdf {
             }
             $rows[] = $cells;
         }
-        $this->table($head, $rows, array_merge(['L'], array_fill(0, count($this->cnecatable['columns']), 'R')));
+        // Tableau sur une seule page : libellés sur une ligne, chiffres en colonnes égales.
+        $count = count($this->cnecatable['columns']);
+        $align = array_merge(['L'], array_fill(0, $count, 'R'));
+        $widths = array_merge([40], array_fill(0, $count, 60 / max(1, $count)));
+        $this->SetFont('helvetica', '', 8);
+        $this->table($head, $rows, $align, $widths, 1);
         $this->Ln(2);
         $this->SetFont('helvetica', 'I', 9);
         $this->MultiCell(0, 0, get_string('cnecaconform', 'mod_ose', format_string($this->campaign->label)), 0, 'L');
@@ -103,7 +113,6 @@ class cneca_pdf extends base_pdf {
             $url = cneca::check_url($this->edition)->out(false);
             $this->MultiCell(0, 0, get_string('cnecacheckcode', 'mod_ose', (object) ['code' => $this->edition->token,
                 'url' => $url]), 0, 'L');
-            $this->write2DBarcode($url, 'QRCODE,M', 255, 165, 25, 25);
         }
     }
 }

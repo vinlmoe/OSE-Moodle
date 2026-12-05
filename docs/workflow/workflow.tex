@@ -1,0 +1,518 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{amsmath}
+\usepackage{caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{img/}}
+\setlist{itemsep=2pt,topsep=4pt}
+\emergencystretch=5em
+\captionsetup{font=small,labelfont=bf}
+\definecolor{osebleu}{HTML}{0F6CBF}
+\definecolor{osegris}{HTML}{E9ECEF}
+\definecolor{oseorange}{HTML}{F0AD4E}
+
+\newcommand{\page}[1]{\texttt{#1}}
+\newcommand{\capture}[3][0.95]{%
+  \begin{figure}[H]
+    \centering
+    \includegraphics[width=#1\linewidth]{#2}
+    \caption{#3}
+  \end{figure}}
+
+\title{\textbf{mod\_ose} --- Workflow complet d'une campagne\\[4pt]
+  \large Obligations de service d'enseignement, de la préparation à la clôture}
+\author{Sébastien Lefebvre}
+\date{Version 0.9.0 du module --- 5 décembre 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Ce document décrit le parcours d'une campagne OSE dans le module Moodle \textbf{mod\_ose}, tel
+qu'il est implémenté à la version 0.9.0 (prompts 1 à 9). Pour chaque étape, il indique qui agit,
+sur quelle page, ce que le module produit et ce qui permet de passer à l'étape suivante. Les
+captures d'écran proviennent d'un site de démonstration (Moodle 4.5, PostgreSQL) ; les données
+sont fictives. La dernière section liste ce qui reste à faire et les limites constatées pendant
+les captures.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%=====================================================================
+\section{Vue d'ensemble}
+
+\subsection{Les acteurs}
+
+Le module n'ajoute aucun rôle Moodle : il s'appuie sur les rôles standard du cours dédié aux OSE.
+Le responsable de département et le déposant d'une source ne sont pas des rôles : ce sont des
+désignations faites dans le module, qui ouvrent un droit limité à leur périmètre.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+\textbf{Rôle Moodle} & \textbf{Rôle fonctionnel} & \textbf{Ce qu'il fait dans le workflow} \\
+\midrule
+Étudiant & Agent & Dépose les sources dont il est déposant ; corrige et soumet sa
+  déclaration ; consulte son OSE individuel et son tableau CNECA ; dépose une réclamation. \\
+Étudiant + désignation & Responsable de département & Lit les déclarations et le tableau de
+  bord de son département ; reçoit la copie des OSE mis à disposition. \\
+Enseignant non éditeur & Direction & Tableaux de bord, lecture de toutes les déclarations,
+  exports. \\
+Enseignant & Gestionnaire, validateur, RH & Campagnes, paramétrage, sources, préremplissage,
+  vérification, arbitrages, bilan, mise à disposition, exports. \\
+Gestionnaire & Administration & Toutes les capacités. \\
+--- & Public (sans compte) & Vérifie l'authenticité d'un tableau CNECA par son code. \\
+\bottomrule
+\end{tabularx}
+\caption{Rôles et responsabilités.}
+\end{table}
+
+\subsection{Les sept états d'une campagne}
+
+Une instance unique de l'activité porte toutes les campagnes successives. Chaque campagne
+traverse sept états ; une transition passe par une page de confirmation, et un retour en arrière
+exige un motif consigné au journal. Une seule campagne à la fois peut se trouver entre la
+collecte et la vérification.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  etat/.style={rectangle, rounded corners=3pt, draw=osebleu, fill=osegris, thick,
+    minimum width=2.0cm, minimum height=1.0cm, align=center, font=\small},
+  courant/.style={etat, fill=osebleu!15},
+  fl/.style={-{Stealth[length=2.5mm]}, thick, osebleu},
+  ret/.style={-{Stealth[length=2mm]}, dashed, gray},
+  node distance=0.45cm]
+  \node[etat] (p) {1. Prépa-\\ration};
+  \node[etat, right=of p] (c) {2. Collecte};
+  \node[etat, right=of c] (k) {3. Contrôle};
+  \node[etat, right=of k] (d) {4. Décla-\\ration};
+  \node[etat, right=of d] (v) {5. Vérifi-\\cation};
+  \node[courant, right=of v] (val) {6. Validée};
+  \node[etat, right=of val] (cl) {7. Clôturée};
+  \foreach \a/\b in {p/c, c/k, k/d, d/v, v/val, val/cl} \draw[fl] (\a) -- (\b);
+  \foreach \a/\b in {c/p, k/c, d/k, v/d, val/v}
+    \draw[ret] (\a.south) to[bend left=35] (\b.south);
+  \node[below=0.9cm of d, font=\footnotesize, gray]
+    {flèches pointillées : retours possibles, avec motif ; aucun retour depuis « Clôturée »};
+\end{tikzpicture}
+\caption{Machine d'états du réalisé. Le prévisionnel suit sa propre machine
+(fermé, ouvert, clos, repris).}
+\end{figure}
+
+\capture[0.85]{a01-suivi}{Suivi de la campagne (gestionnaire) : frise des états, étape en cours
+et transitions permises.}
+
+\subsection{Le fil des données}
+
+Les heures d'un agent passent par quatre jeux successifs, chacun conservé :
+\begin{enumerate}
+  \item les \textbf{sources} déposées ou synchronisées (emplois du temps, encadrements, réunions,
+    publications\dots) ;
+  \item l'\textbf{initiale}, préremplissage publié et figé, jamais modifié ensuite ;
+  \item la \textbf{déclaration} de l'agent, qui corrige l'initiale ligne à ligne ;
+  \item le jeu \textbf{validé}, issu des décisions du validateur, seul utilisé par les sorties.
+\end{enumerate}
+Les eqTD ne sont jamais saisis : ils sont toujours recalculés par le moteur de formules à partir
+des valeurs de base (heures, nombre, demi-journées, heures étudiantes) et du paramétrage de la
+campagne.
+
+%=====================================================================
+\section{Étape 1 --- Préparation}
+
+\textbf{Qui :} gestionnaire et RH. \textbf{Pages :} \page{campaign\_new.php},
+\page{administration.php}, \page{parameters.php}, \page{agents.php}, \page{departments.php}.
+
+\begin{enumerate}
+  \item \textbf{Créer la campagne} avec l'assistant en quatre étapes : libellé et dates de
+    l'année universitaire, échéances ; barèmes et listes ; référentiels ; données d'amorçage.
+    Chaque étape propose de reprendre la campagne précédente.
+  \item \textbf{Référentiels} : importer la liste des enseignants et le SLE, rapprocher les
+    deux, créer les départements et désigner leurs responsables, rapprocher les noms.
+  \item \textbf{Paramétrage des calculs} : listes de valeurs, variables, tables, rubriques,
+    synthèse de l'agent, circuits de validation, règles de validation d'office, ventilation
+    CNECA, indicateurs de paiement. Le paramétrage se travaille en brouillon, s'éprouve au banc
+    d'essai et par simulation, puis devient une version. Le préréglage 2025-2026 fournit un
+    point de départ complet.
+  \item \textbf{Sources attendues} : pour chaque type de source, le déposant désigné et
+    l'échéance.
+\end{enumerate}
+
+\capture{a02-parametres}{Paramétrage des calculs : chaque élément est une donnée de la
+campagne, versionnée ; aucune liste métier n'est écrite dans le code.}
+
+\noindent\textbf{Passage à l'étape suivante :} le gestionnaire ouvre la collecte.
+
+%=====================================================================
+\section{Étape 2 --- Collecte des sources}
+
+\textbf{Qui :} déposants désignés (souvent des agents), gestionnaire, connecteurs.
+\textbf{Pages :} \page{deposits.php}, \page{deposit.php}, \page{deposit\_grid.php},
+\page{reassign.php}, \page{sources.php}, \page{connectors.php}.
+
+\begin{itemize}
+  \item Le déposant voit ses sources attendues, avec échéance et état. Il dépose un fichier
+    (douze types de source reconnus) ou saisit les lignes dans une grille en ligne. Chaque dépôt
+    est analysé : rapport de lecture, lignes rejetées avec leur motif, noms rapprochés des agents.
+  \item Les connecteurs (emploi du temps, HAL, annuaire) synchronisent leurs données par tâche
+    planifiée ; un contrôle de l'emploi du temps signale les incohérences.
+  \item Une ligne attribuée au mauvais enseignant se \textbf{réattribue} : le responsable
+    propose, les collègues concernés confirment ou refusent, le gestionnaire arbitre.
+  \item Le gestionnaire suit la collecte (sources attendues, reçues, à contrôler) et relance.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{minipage}{0.49\linewidth}\centering
+  \includegraphics[width=\linewidth]{c01-mes-depots}
+  \captionof{figure}{Mes dépôts : sources attendues du déposant.}
+\end{minipage}\hfill
+\begin{minipage}{0.49\linewidth}\centering
+  \includegraphics[width=\linewidth]{c03-reattribution}
+  \captionof{figure}{Proposition de réattribution de lignes.}
+\end{minipage}
+\end{figure}
+
+\capture[0.8]{c02-grille}{Saisie ou correction en ligne d'une source : les lignes en erreur sont
+signalées avec leur motif.}
+
+\capture[0.7]{c04-reponse}{Le collègue concerné répond à la proposition de réattribution.}
+
+\noindent\textbf{Passage à l'étape suivante :} le gestionnaire ferme la collecte (état
+« Contrôle »).
+
+%=====================================================================
+\section{Étape 3 --- Contrôle et préremplissage}
+
+\textbf{Qui :} gestionnaire. \textbf{Pages :} \page{prefill.php}, \page{prefill\_agent.php},
+\page{prefill\_proposals.php}, \page{prefill\_cases.php}, \page{prefill\_publish.php}.
+
+\begin{enumerate}
+  \item \textbf{Génération} du préremplissage par une tâche ad hoc reprenable : les lignes des
+    sources sont rangées par agent et par rubrique, et leurs eqTD calculés.
+  \item \textbf{Propositions d'arbitrage} P1 à P5 (congés, surcharge RH, TC été, plafonds\dots) :
+    elles sont seulement proposées, jamais appliquées sans le gestionnaire.
+  \item \textbf{Contrôles avant publication} : cas à regarder, agents sans ligne, écarts.
+  \item \textbf{Publication} : l'initiale de chaque agent est figée. Les agents sont notifiés.
+    Un complément reste possible après publication, sans toucher à ce qui est publié.
+\end{enumerate}
+
+\noindent\textbf{Passage à l'étape suivante :} la publication ouvre la déclaration.
+
+%=====================================================================
+\section{Étape 4 --- Déclaration des agents}
+
+\textbf{Qui :} agents ; responsables de département en lecture.
+\textbf{Pages :} \page{view.php} (Ma déclaration), \page{declaration.php},
+\page{declaration\_line.php}, \page{declaration\_add.php}, \page{declaration\_submit.php},
+\page{department.php}, \page{forecast.php}.
+
+\begin{itemize}
+  \item L'agent retrouve son initiale, rubrique par rubrique, et la corrige : heures, type
+    d'heure, « Réalisé » (Oui, Non, Par un autre enseignant, Pas cette année), lignes ajoutées.
+    Une synthèse recalcule ses eqTD à chaque modification.
+  \item La déclaration peut aussi s'exporter en xlsx, se compléter hors ligne et se réimporter.
+  \item L'agent \textbf{soumet} ; il peut rappeler sa soumission tant que la vérification n'a pas
+    commencé. Des rappels partent à J-14, J-7 et J-1 ; une déclaration non déposée à l'échéance
+    est traitée comme telle.
+  \item Le responsable de département suit les déclarations de son département.
+  \item Le \textbf{prévisionnel} de l'année suivante se saisit à part, selon sa propre machine
+    d'états.
+\end{itemize}
+
+\noindent\textbf{Passage à l'étape suivante :} le gestionnaire ferme les déclarations
+(état « Vérification »).
+
+%=====================================================================
+\section{Étape 5 --- Vérification}
+
+\textbf{Qui :} validateur (\texttt{mod/ose:verify}). \textbf{Pages :}
+\page{verification.php}, \page{verify\_queue.php}, \page{verify\_agent.php},
+\page{verify\_decide.php}, \page{verify\_bulk.php}, \page{verify\_requests.php},
+\page{arbitrations.php}, \page{verify\_history.php}.
+
+\subsection{Rapprochement et validation d'office}
+
+Chaque ligne déclarée est rapprochée de sa ligne initiale. La nature de l'écart est qualifiée :
+identique, heures modifiées, type modifié, ajoutée, non réalisée, supprimée. Les lignes de cours
+sont classées (sous plafond, surcharge RH, hors établissement, TC été, non réalisée).
+
+Une tâche ad hoc idempotente applique les \textbf{règles de validation d'office} paramétrées
+(par rubrique : périmètre, valeur comparée, tolérance, circuit). Elle ne fait que
+\emph{proposer} : TC été, surcharge RH et congés ne sont jamais validés sans le validateur, et
+une ligne incomplète ne l'est jamais.
+
+\subsection{Le travail du validateur}
+
+\begin{enumerate}
+  \item \textbf{Page d'arrivée} : ses actions en attente classées par priorité --- agents
+    au-delà du seuil d'alerte, réponses aux demandes de confirmation, réclamations sur les OSE
+    individuels, lignes « A vérifier », lignes incomplètes, agents prêts à valider.
+  \item \textbf{File de travail} filtrable (agent, département, rubrique, nature d'écart, état),
+    puis \textbf{page d'un agent} : initiale et déclarée côte à côte, totaux en tête.
+  \item \textbf{Décisions} sur une ligne, une sélection ou un groupe : valider dans un circuit,
+    revenir à l'initiale, déplacer vers une autre catégorie, corriger la valeur de base, mettre en
+    attente de confirmation, refuser avec motif. Une décision de ligne l'emporte sur une décision
+    de groupe, qui l'emporte sur la validation d'office. Chaque décision est versionnée ; deux
+    validateurs simultanés ne s'écrasent jamais.
+  \item \textbf{Demandes de confirmation} à l'agent, au responsable de formation ou au
+    responsable de département ; la réponse revient dans la file, sans valoir décision.
+  \item \textbf{Arbitrages manuels} (règles P1 à P5) : ligne manuelle, eqTD de congé, heures de
+    surcharge, conversion TC / TC été, plafonnement, reclassement, ajustement. Chacun exige un
+    motif et figure dans le registre et dans l'OSE individuel.
+  \item \textbf{Clôture de l'agent} : il est « validé » quand plus rien n'est en attente. Le
+    rouvrir exige un motif.
+\end{enumerate}
+
+\capture[0.85]{v01-verification}{Page d'arrivée du validateur : actions en attente par priorité.}
+
+\capture[0.85]{v02-file}{File de travail : une ligne par décision à prendre, avec nature d'écart,
+eqTD initial et déclaré, état et circuit.}
+
+\capture[0.85]{v03-agent}{Page d'un agent : totaux initial, déclaré et validé, puis ses lignes par
+rubrique.}
+
+\noindent\textbf{Passage à l'étape suivante :} quand tous les agents sont validés, le
+gestionnaire passe la campagne à « Validée ».
+
+%=====================================================================
+\section{Étape 6 --- Campagne validée : les sorties}
+
+Toutes les sorties se calculent sur le seul jeu validé. Les lignes « A vérifier »,
+« Incomplète » et « NonValid » en sont exclues.
+
+\subsection{Bilan de paiement}
+
+\textbf{Qui :} gestionnaire. \textbf{Pages :} \page{bilan.php}, \page{bilan\_agent.php},
+\page{exports.php}.
+
+Les eqTD validés sont agrégés par circuit : sous plafond, congés (CongSpe), TC été, une colonne
+par circuit dérogatoire, non vérifiées pour information. La formule de paiement n'est pas codée :
+c'est une suite d'indicateurs nommés du paramétrage. Avec le préréglage 2025-2026 :
+
+\begin{align*}
+  \mathrm{TCetepaye} &= \min(\mathrm{TCete},\ \text{plafond TC été}) \\
+  \mathrm{sous\_plafond} &= \mathrm{sous\_plafond} + \max(\mathrm{TCete} - \text{plafond TC été},\ 0) \\
+  \mathrm{solde} &= \mathrm{sous\_plafond} + \mathrm{CongSpe} - \mathrm{service} \\
+  \mathrm{HC} &= \min(\max(\mathrm{solde}, 0),\ \text{plafond HC}) \\
+  \mathrm{h\_derog} &= \textstyle\sum \text{circuits dérogatoires payés} + \mathrm{TCetepaye} \\
+  \mathrm{HC\_derog} &= \max(\mathrm{h\_derog} + \min(\mathrm{solde}, 0),\ 0) \\
+  \text{heqTD à payer} &= \mathrm{HC} + \mathrm{HC\_derog}
+\end{align*}
+
+Le bilan se filtre par département et statut, se compare à la campagne précédente (badge
+« à regarder » au-delà de 30 eqTD d'écart sur une colonne) et descend jusqu'à la ligne.
+
+\capture{o01-bilan}{Bilan de paiement : une ligne par agent, une colonne par circuit et par
+indicateur, déduites du paramétrage.}
+
+\capture[0.8]{o02-bilan-agent}{Détail d'un agent : cette année, l'année précédente et l'écart,
+puis le détail de chaque indicateur.}
+
+L'\textbf{export xlsx} (feuilles Bilan, Bilan heures par agent, Détail heures, Heures par
+catégorie, Arbitrages manuels, Lignes en attente, Comparatif, Hors établissement) est écrit en
+flux, en tâche ad hoc au-delà d'un seuil, horodaté et conservé sans jamais être écrasé.
+
+\capture{o16-exports}{Exports de la campagne : bilan de paiement, extrait CNECA et archive des
+tableaux, avec auteur et horodatage.}
+
+\subsection{Mise à disposition des OSE individuels}
+
+\textbf{Qui :} validateur. \textbf{Page :} \page{individual\_publish.php}.
+
+La mise à disposition notifie chaque agent (un seul envoi par version validée), avec copie au
+responsable de département et le résumé « X eqTD retenues pour une obligation de Y, soit Z heqTD
+à payer ». Elle ouvre le délai de réclamation (2 mois par défaut).
+
+\capture[0.85]{o03-mise-a-disposition}{Mise à disposition des OSE individuels.}
+
+\subsection{L'OSE individuel de l'agent}
+
+\textbf{Qui :} l'agent (le sien seulement), le responsable de son département, le validateur.
+\textbf{Pages :} \page{individual.php}, \page{individual.php?format=pdf}.
+
+La page contient, dans l'ordre : identité et statut ; quatre indicateurs en cartes ; « Du
+réalisé au paiement » (barre empilée et détail du calcul) ; répartitions par nature d'activité,
+type d'heure et mois ; synthèse par module ; lignes retenues avec leur statut lisible et
+l'indicateur « compté dans le paiement » ; déclarations non comptées avec leur motif ;
+arbitrages ; thèses et jurys ; formations ; expertises ; publications rapprochées de HAL ;
+tableau CNECA. Le PDF dit la même chose que la page (un test compare leurs chiffres).
+
+\capture[0.75]{o04-ose-haut}{OSE individuel : indicateurs, barre « Du réalisé au paiement » et
+détail du calcul.}
+
+\capture[0.75]{o05-ose-lignes}{Lignes retenues par activité, avec statut et indicateur de
+paiement.}
+
+\begin{figure}[H]
+\centering
+\begin{minipage}[t]{0.30\linewidth}\centering
+  \includegraphics[width=\linewidth]{o06-ose-mobile}
+  \captionof{figure}{Lecture sur téléphone.}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.62\linewidth}\centering
+  \includegraphics[width=\linewidth]{o07-ose-pdf}
+  \captionof{figure}{Première page du PDF.}
+\end{minipage}
+\end{figure}
+
+\subsection{Réclamation}
+
+\textbf{Qui :} l'agent, puis le validateur. \textbf{Pages :} \page{claim.php},
+\page{claims.php}.
+
+Dans le délai, l'agent dépose une réclamation, qui ouvre un fil de réponses et entre dans les
+actions en attente du validateur. Acceptée, elle rouvre la vérification de l'agent, motif tracé ;
+rejetée, elle est close avec sa réponse.
+
+\capture[0.85]{o08-reclamation}{Fil d'une réclamation et décision du validateur.}
+
+\subsection{Tableau CNECA}
+
+\textbf{Qui :} enseignants-chercheurs (le leur), validateur, gestionnaire.
+\textbf{Pages :} \page{cneca.php}, \page{cneca\_fix.php}, \page{cneca\_check.php}.
+
+Le tableau a six colonnes (Activité, Licence, Master, Doctorat, FC rémunérée, Total) et vingt
+lignes. Une cellule est la somme des eqTD validés, non vérifiées comprises, congés exclus. La
+ventilation est entièrement paramétrée par campagne : ligne selon le type d'heure, colonne selon
+une table cursus $\rightarrow$ niveau, « FC rémunérée » selon le circuit, table type
+d'encadrement $\rightarrow$ (ligne, colonne). Le validateur peut corriger la ventilation d'une
+ligne pour un agent (arbitrage tracé).
+
+\capture[0.8]{o09-cneca}{Tableau CNECA de l'agent, boutons d'édition et liste des éditions avec
+leur code.}
+
+\capture[0.8]{o10-cneca-ventilation}{Ventilation ligne à ligne, visible du validateur, avec le
+lien « Corriger la ventilation ».}
+
+Chaque \textbf{édition} produit un PDF « conforme » (logo, titre, nom, département, date,
+mention de conformité, filigrane, zéros imprimés « -- », une décimale) et un \textbf{code de
+vérification} aléatoire, unique, enregistré avec l'empreinte des chiffres.
+
+\capture[0.9]{o12-cneca-pdf}{Tableau CNECA conforme : une page, code de vérification et QR code.}
+
+La page publique de vérification, sans compte, n'affiche que le nom, la campagne, la date
+d'édition et « conforme » ou « modifié depuis ». Un code inconnu ne révèle rien.
+
+\begin{figure}[H]
+\centering
+\begin{minipage}{0.49\linewidth}\centering
+  \includegraphics[width=\linewidth]{o13-verif-publique}
+  \captionof{figure}{Code reconnu : tableau conforme.}
+\end{minipage}\hfill
+\begin{minipage}{0.49\linewidth}\centering
+  \includegraphics[width=\linewidth]{o14-verif-inconnu}
+  \captionof{figure}{Code inconnu : aucune donnée.}
+\end{minipage}
+\end{figure}
+
+\subsection{Confidentialité}
+
+Un agent n'ouvre que son propre OSE et son propre tableau, par les pages comme par l'adresse
+directe des fichiers (contrôle dans \texttt{ose\_pluginfile}).
+
+\capture[0.75]{o15-refus}{Un agent qui tente d'ouvrir l'OSE d'un collègue est refusé.}
+
+\subsection{Tableaux de bord}
+
+\textbf{Qui :} responsable de département (son département), direction.
+\textbf{Page :} \page{dashboard.php}, trois onglets.
+
+\begin{itemize}
+  \item \textbf{Par département} : enseignants, heures retenues, obligation, heures à payer ;
+    répartition par type de charge et par nature d'activité ; bascule eqTD / \% par paramètre
+    d'URL.
+  \item \textbf{Direction générale} : synthèse par département, charge moyenne par
+    enseignant-chercheur, formations obligatoires réalisées, thèses dirigées.
+  \item \textbf{Direction de la recherche} : publications déclarées, absentes de HAL, HAL non
+    déclarées, production par année, place dans les auteurs, expertises.
+\end{itemize}
+Chaque graphique est doublé du tableau de ses valeurs ; chaque tableau se télécharge (API
+dataformat de Moodle : csv, xlsx, ods\dots).
+
+\capture[0.8]{d01-departement}{Tableau de bord d'un département, vu par son responsable.}
+
+\capture[0.8]{d03-direction}{Direction générale : synthèse par département.}
+
+\capture[0.8]{d04-recherche}{Direction de la recherche.}
+
+%=====================================================================
+\section{Étape 7 --- Clôture}
+
+La transition « Validée » $\rightarrow$ « Clôturée » est irréversible : la campagne passe en
+lecture seule définitive. Le prompt 10 complètera cette étape : préconditions (agents tous traités,
+aucune demande ouverte, bilan exporté), instantané figé avec empreinte SHA-256, correctifs après
+clôture, historique pluriannuel consultable et purge des données personnelles. Ces éléments ne
+sont \textbf{pas encore implémentés} à la version 0.9.0.
+
+%=====================================================================
+\section{Récapitulatif}
+
+\begin{table}[H]
+\centering\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\raggedright}p{2.1cm} >{\raggedright}p{2.6cm} X >{\raggedright\arraybackslash}p{3.2cm}@{}}
+\toprule
+\textbf{État} & \textbf{Acteur principal} & \textbf{Ce qui se fait} & \textbf{Ce qui en sort} \\
+\midrule
+Préparation & Gestionnaire, RH & Campagne, référentiels, paramétrage, sources attendues &
+  Paramétrage versionné \\
+Collecte & Déposants, connecteurs & Dépôts, grille en ligne, réattributions & Lots de sources
+  analysés \\
+Contrôle & Gestionnaire & Génération, propositions P1--P5, contrôles, publication & Initiale
+  figée, notification \\
+Déclaration & Agents & Correction ligne à ligne, soumission, prévisionnel & Déclarations
+  soumises \\
+Vérification & Validateur & Rapprochement, validation d'office, décisions, confirmations,
+  arbitrages & Jeu validé par agent \\
+Validée & Gestionnaire, validateur, agents, direction & Bilan, mise à disposition,
+  réclamations, CNECA, tableaux de bord & Exports xlsx, PDF, codes de vérification \\
+Clôturée & --- & Lecture seule & (instantané : prompt 10) \\
+\bottomrule
+\end{tabularx}
+\caption{Le workflow en un tableau.}
+\end{table}
+
+\paragraph{Événements journalisés.} Chaque étape émet des événements Moodle : transitions de
+campagne, dépôts, publication de l'initiale, soumission, décision, arbitrage, demande de
+confirmation envoyée et répondue, agent validé et rouvert, bilan exporté, OSE mis à disposition
+et consulté par un tiers, tableau CNECA édité, réclamation ouverte et traitée.
+
+%=====================================================================
+\section{Limites et points ouverts}
+
+\begin{itemize}
+  \item \textbf{Prompts 10 à 12 non réalisés} : clôture complète et historique, recette, guides.
+  \item \textbf{MariaDB non testée} : seule PostgreSQL est disponible dans l'environnement de
+    développement.
+  \item \textbf{Image PNG du tableau CNECA} : l'extension PHP Imagick manque sur le serveur de
+    démonstration ; le module le signale et propose le PDF et la version imprimable.
+  \item \textbf{Paquet de langue française de Moodle} absent du serveur de démonstration : les
+    chaînes du module sont en français, mais quelques libellés du cœur de Moodle (« General »,
+    « Comma separated values ») restent en anglais sur les captures.
+  \item \textbf{Données de démonstration} : la campagne a été créée directement à l'état
+    « Validée » ; les compteurs de déclarations du suivi affichent donc « -- ».
+  \item \textbf{PDF de l'OSE individuel} : les couleurs de la barre empilée ne reprennent pas
+    celles du graphique de la page.
+  \item \textbf{Deux lignes CNECA} (« Autres heures d'enseignement », « Accompagnement de visites
+    ou voyages d'études ») ne sont remplies par aucune condition du préréglage 2025-2026 : elles
+    ne le sont que par correction du validateur ou par une condition ajoutée au paramétrage.
+\end{itemize}
+
+\end{document}
