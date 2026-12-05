@@ -60,6 +60,9 @@ class declaration_line_form extends \moodleform {
         }
 
         $comment = $rules->comment_field((string) $line->rubric);
+        $trainingfield = (string) $line->rubric === ($rules->settings->text('rubrique_formations') ?: 'formations')
+            && \mod_ose\local\activity\training::types($rules->settings->content)
+            ? ($rules->settings->text('champ_formation') ?: 'formation') : '';
         foreach ($rules->settings->rubric((string) $line->rubric)['fields'] as $field) {
             $name = self::PREFIX . $field['id'];
             $label = format_string($field['label']);
@@ -71,6 +74,14 @@ class declaration_line_form extends \moodleform {
                 $mform->addElement('select', $name, $label, $options);
             } else if ($field['id'] === $comment) {
                 $mform->addElement('textarea', $name, $label, ['rows' => 3, 'cols' => 60]);
+            } else if ($field['id'] === $trainingfield) {
+                // Intitulé de formation : les types du paramétrage sont proposés, la saisie reste libre.
+                $mform->addElement('text', $name, $label, ['size' => 50, 'list' => 'ose-training-types']);
+                $options = '';
+                foreach (\mod_ose\local\activity\training::labels($rules->settings->content) as $value) {
+                    $options .= \html_writer::tag('option', '', ['value' => $value]);
+                }
+                $mform->addElement('html', \html_writer::tag('datalist', $options, ['id' => 'ose-training-types']));
             } else {
                 $mform->addElement('text', $name, $label, ['size' => $field['type'] === 'text' ? 50 : 12]);
             }

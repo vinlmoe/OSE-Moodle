@@ -77,6 +77,8 @@ class line_builder {
     const FLAG_PREVIOUS = 'previous';
     /** Signalement : ligne créée ou modifiée par un arbitrage du validateur. */
     const FLAG_ARBITRATED = 'arbitrated';
+    /** Signalement : preuve versée par un déposant (attestation de formation S13). */
+    const FLAG_PROOF = 'proof';
 
     /** @var settings Paramétrage. */
     private $settings;
@@ -187,6 +189,14 @@ class line_builder {
                     'realise' => $this->settings->text('realise_defaut'),
                 ], $flags, []];
                 break;
+            case 'C3':
+            case 'C4':
+                $items[] = [self::SUPERVISION, [
+                    'type_encadrement' => $value('supervisiontype'), 'etudiant' => $value('student'),
+                    'titre' => $value('title'), 'date' => $value('date'), 'nombre' => '1',
+                    'realise' => $this->settings->text('realise_defaut'),
+                ], $flags, []];
+                break;
             case 'S8':
                 $items[] = [self::MEETINGS, $this->meeting(
                     $value('meeting'),
@@ -217,7 +227,9 @@ class line_builder {
                 ], $flags, []];
                 break;
             case 'S10':
-                $items[] = [self::MISSIONS, ['mission' => $value('mission'), 'eqtd' => $value('eqtd')], $flags, []];
+            case 'C5':
+                $items[] = [self::MISSIONS, ['mission' => $value('mission'), 'eqtd' => $value('eqtd')], $flags,
+                    $value('comment') !== '' ? ['comment' => $value('comment')] : []];
                 break;
             case 'S11':
                 $items[] = [self::VISITS, [
@@ -225,6 +237,15 @@ class line_builder {
                     'date' => $date, 'demi_journees' => $value('halfdays'),
                     'realise' => $this->settings->text('realise_defaut'),
                 ], $flags, []];
+                break;
+            case 'S13':
+                $flags[] = self::FLAG_PROOF;
+                $items[] = [$this->settings->text('rubrique_formations') ?: 'formations', $this->training(
+                    $value('training'),
+                    $date,
+                    $value('hours'),
+                    $value('title')
+                ), $flags, []];
                 break;
             case 'C2':
                 $parts = array_filter([$value('authors'), $value('title'), $value('journal'), $value('year')], 'strlen');
@@ -309,6 +330,28 @@ class line_builder {
         $multiple = in_array(self::FLAG_MULTIPLE, $flags, true);
         $fields['realise'] = $this->settings->text($multiple ? 'realise_a_confirmer' : 'realise_defaut');
         return [self::TEACHING, $fields, $flags, $info];
+    }
+
+    /**
+     * Une formation suivie, attestée : réalisée.
+     *
+     * @param string $training Type de formation.
+     * @param string $date Date.
+     * @param string $hours Heures.
+     * @param string $title Intitulé précis, repris en commentaire.
+     * @return array
+     */
+    private function training(string $training, string $date, string $hours, string $title): array {
+        $rubric = $this->settings->text('rubrique_formations') ?: 'formations';
+        $fields = [($this->settings->text('champ_formation') ?: 'formation') => $training, 'date' => $date, 'heures' => $hours];
+        $donefield = $this->settings->text('champ_formation_realisee');
+        if ($donefield !== '') {
+            $fields[$donefield] = $this->settings->text('realise_defaut');
+        }
+        if ($title !== '' && $this->settings->field($rubric, 'commentaire')) {
+            $fields['commentaire'] = $title;
+        }
+        return $fields;
     }
 
     /**

@@ -80,6 +80,10 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
                 'ose_claim_message' => 'claims/claim/claimmessages/claimmessage',
                 'ose_cneca_edition' => 'cnecaeditions/cnecaedition',
                 'ose_cneca_fix' => 'cnecafixes/cnecafix',
+                'ose_mission' => 'missions/mission',
+                'ose_mission_agent' => 'missionagents/missionagent',
+                'ose_referent' => 'referents/referent',
+                'ose_thesis_role' => 'thesisroles/thesisrole',
             ];
             foreach ($prefill as $name => $path) {
                 $paths[] = new restore_path_element($name, '/activity/ose/campaigns/campaign/' . $path);
@@ -628,7 +632,7 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $data->runid = (int) $this->get_mappingid('ose_prefill_run', $data->runid, 0);
         $data->usermodified = $this->mapped_user($data->usermodified);
         if ($data->agentid) {
-            $this->set_mapping('ose_line', $oldid, $DB->insert_record('ose_line', $data));
+            $this->set_mapping('ose_line', $oldid, $DB->insert_record('ose_line', $data), true);
         }
     }
 
@@ -865,6 +869,75 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
     }
 
     /**
+     * Mission du catalogue.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_mission($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->usermodified = $this->mapped_user($data->usermodified);
+        $this->set_mapping('ose_mission', $oldid, $DB->insert_record('ose_mission', $data));
+    }
+
+    /**
+     * Affectation d'une mission à un agent.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_mission_agent($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->missionid = (int) $this->get_mappingid('ose_mission', $data->missionid, 0);
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->usermodified = $this->mapped_user($data->usermodified);
+        if ($data->missionid && $data->agentid) {
+            $DB->insert_record('ose_mission_agent', $data);
+        }
+    }
+
+    /**
+     * Ligne d'instantané des référents de stage. Les comptes absents de la sauvegarde restent
+     * nommés ; l'activité mod_stage lue n'est pas restaurée avec mod_ose.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_referent($data) {
+        $this->restore_snapshot_row('ose_referent', $data);
+    }
+
+    /**
+     * Ligne d'instantané des rôles de thèse.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_thesis_role($data) {
+        $this->restore_snapshot_row('ose_thesis_role', $data);
+    }
+
+    /**
+     * Ligne d'instantané : comptes et agent rapportés.
+     *
+     * @param string $table Table.
+     * @param array $data Données sauvegardées.
+     */
+    private function restore_snapshot_row(string $table, array $data): void {
+        global $DB;
+
+        $data = (object) $data;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->studentid = $this->mapped_user($data->studentid);
+        $data->teacherid = $this->mapped_user($data->teacherid);
+        $data->agentid = $data->agentid ? ($this->get_mappingid('ose_agent', $data->agentid, null) ?: null) : null;
+        $DB->insert_record($table, $data);
+    }
+
+    /**
      * Envoi déjà inscrit : restauré, il n'est pas refait.
      *
      * @param array $data Données sauvegardées.
@@ -903,6 +976,7 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $this->add_related_files('mod_ose', 'batchfile', 'ose_source_batch');
         $this->add_related_files('mod_ose', 'attachment', 'ose_source_batch');
         $this->add_related_files('mod_ose', 'cneca', 'ose_cneca_edition');
+        $this->add_related_files('mod_ose', \mod_ose\local\activity\proof::AREA, 'ose_line');
 
         $sql = "SELECT b.id, b.replacedby
                   FROM {ose_source_batch} b

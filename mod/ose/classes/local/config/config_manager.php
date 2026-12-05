@@ -33,8 +33,8 @@ use mod_ose\local\journal;
  */
 class config_manager {
     /** Sections du paramétrage, dans l'ordre des pages. */
-    const SECTIONS = ['lists', 'variables', 'tables', 'rubrics', 'synthesis', 'circuits', 'rules', 'payment', 'cneca',
-        'hints'];
+    const SECTIONS = ['lists', 'trainings', 'variables', 'tables', 'rubrics', 'synthesis', 'circuits', 'rules', 'payment',
+        'cneca', 'hints'];
 
     /** Sections faites d'une suite ordonnée de formules nommées. */
     const FORMULA_SECTIONS = ['synthesis', 'circuits', 'payment', 'cneca', 'hints'];
@@ -90,6 +90,12 @@ class config_manager {
                 return $base + [
                     'values' => array_values(array_filter(array_map($text, (array) ($item['values'] ?? [])), 'strlen')),
                     'realised' => array_values(array_filter(array_map($text, (array) ($item['realised'] ?? [])), 'strlen')),
+                ];
+            case 'trainings':
+                return $base + [
+                    'count' => $text($item['count'] ?? \mod_ose\local\activity\training::COUNT_INFO),
+                    'proof' => $text($item['proof'] ?? \mod_ose\local\activity\training::PROOF_NONE),
+                    'description' => $text($item['description'] ?? ''),
                 ];
             case 'variables':
                 return $base + [

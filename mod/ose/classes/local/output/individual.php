@@ -368,7 +368,8 @@ class individual {
 
     /**
      * Formations obligatoires et leur réalisation : une formation déclarée réalisée dont
-     * l'intitulé contient celui de la formation obligatoire.
+     * l'intitulé contient celui de la formation obligatoire (types de formation au décompte
+     * « formation obligatoire », sinon liste « formations_obligatoires »).
      *
      * @param \stdClass $agent Agent.
      * @param settings $settings Paramétrage.
@@ -380,7 +381,7 @@ class individual {
         $donefield = $settings->text('champ_formation_realisee');
         $realised = $settings->text('realise_defaut');
         $declared = self::declared($agent, $settings->text('rubrique_formations'));
-        foreach ($settings->list('formations_obligatoires') as $mandatory) {
+        foreach ($settings->mandatory_trainings() as $mandatory) {
             $done[$mandatory] = false;
             foreach ($declared as $values) {
                 $title = \core_text::strtolower((string) ($values[$titlefield] ?? ''));

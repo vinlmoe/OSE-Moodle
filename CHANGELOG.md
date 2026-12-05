@@ -6,6 +6,37 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+## mod_ose 0.10.0 — 2026-12-10
+
+Version 2026121000, alpha. La mise à niveau depuis 0.9.0 crée les tables `ose_mission`,
+`ose_mission_agent`, `ose_referent` et `ose_thesis_role`. Le jeu livré 2025-2026 gagne la section
+« Types de formation » (quatre types) et la variable `referent_type_encadrement` ; une campagne
+déjà paramétrée les reçoit en rechargeant le jeu livré ou en les ajoutant dans son paramétrage.
+Tant que la section « Types de formation » est vide, la liste `formations_obligatoires` reste lue.
+
+### Ajouté
+
+- Types de formation paramétrés par campagne : décompte « pour information » ou « formation
+  obligatoire », preuve versée par l'agent, par un déposant désigné ou aucune. Libellés proposés
+  dans la rubrique Formations suivies ; formations obligatoires lues par l'OSE individuel et le
+  tableau de bord de la direction.
+- Preuves jointes à une ligne de formation (zone `proof`), badge « preuve manquante » dans la
+  déclaration et chez le validateur ; type de source S13 « Attestations de formation », dont les
+  lignes arrivent avec leur preuve réputée versée.
+- Page « Missions » : catalogue de la campagne, affectations missions × agents, reprise de la
+  campagne précédente ; connecteur interne `missions` (type C5) qui verse un lot au
+  préremplissage, fusionné avec les dépôts S10.
+- Connecteur `stage` (type C3) : lecture seule des attributions d'enseignants référents de
+  StageCompagnon (`mod_stage`), instantané daté `ose_referent` et lignes d'encadrement.
+- Connecteur `these` (type C4) : lecture seule des dossiers et jurys de ThesisManager
+  (`mod_these`), filtrés par état minimal et période de soutenance, titre confidentiel masqué,
+  instantané daté `ose_thesis_role` et lignes d'encadrement par rôle.
+- Page des tableaux partagés (`activity_tables.php`, filtres, téléchargement), API PHP
+  `\mod_ose\api\activity_tables` et services web `mod_ose_get_referents` et
+  `mod_ose_get_thesis_roles`.
+- Événements `referents_snapshot_saved` et `theses_snapshot_saved` ; sauvegarde, restauration
+  et confidentialité des nouvelles tables et des preuves.
+
 ## mod_ose 0.9.0 — 2026-12-09
 
 Version 2026120900, alpha. La mise à niveau depuis 0.8.0 crée les tables `ose_export`,

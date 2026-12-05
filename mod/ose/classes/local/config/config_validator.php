@@ -79,6 +79,14 @@ class config_validator {
                 $this->error('config:realisednotinlist', $list['id']);
             }
         }
+        foreach ($content['trainings'] as $training) {
+            if (
+                !in_array($training['count'], \mod_ose\local\activity\training::COUNTS, true)
+                    || !in_array($training['proof'], \mod_ose\local\activity\training::PROOFS, true)
+            ) {
+                $this->error('config:trainingkind', $training['id']);
+            }
+        }
         $base = [];
         foreach ($content['variables'] as $variable) {
             if (trim((string) $variable['value']) === '') {

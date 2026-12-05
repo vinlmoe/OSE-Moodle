@@ -148,6 +148,17 @@ class settings {
     }
 
     /**
+     * Intitulés des formations obligatoires : les types de formation au décompte « formation
+     * obligatoire », sinon (section vide) la liste « formations_obligatoires ».
+     *
+     * @return string[]
+     */
+    public function mandatory_trainings(): array {
+        $labels = \mod_ose\local\activity\training::mandatory_labels($this->content);
+        return $labels ?: $this->list('formations_obligatoires');
+    }
+
+    /**
      * Valeurs d'une liste qui comptent comme réalisées (« Oui »).
      *
      * @param string $id Liste.

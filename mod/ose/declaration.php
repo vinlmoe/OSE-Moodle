@@ -88,7 +88,7 @@ $declaration = declaration_manager::get((int) $campaign->id, (int) $agent->id);
 $mode = $access->own ? declaration_manager::mode($campaign, $declaration) : declaration_manager::MODE_READONLY;
 $rules = $access->rules;
 $editor = new line_editor($campaign, $rules);
-$presenter = new line_presenter($rules);
+$presenter = (new line_presenter($rules))->with_proofs((int) $context->id);
 
 // Enregistrement de la grille : seules les lignes de la page affichée, seules celles qui ont changé.
 $failed = [];

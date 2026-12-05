@@ -781,6 +781,86 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * Référentiels d'activités : mission et affectation, instantanés des référents et des rôles
+     * de thèse, preuve de formation versée sur une ligne.
+     *
+     * @param \stdClass $ose Instance.
+     * @param \stdClass $agentuser Compte de l'agent.
+     * @return \stdClass Campagne.
+     */
+    private function add_activities(\stdClass $ose, \stdClass $agentuser): \stdClass {
+        global $DB;
+
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_ose');
+        $campaign = $DB->get_record('ose_campaign', ['oseid' => $ose->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        $generator->create_config($campaign, $generator->config_fixture('preset:2025-2026'));
+        $agent = $generator->create_agent($campaign, ['lastname' => 'Activités', 'userid' => $agentuser->id]);
+        $mission = \mod_ose\local\activity\mission_manager::save_mission($campaign, ['label' => 'Tutorat', 'eqtd' => '4'], 2);
+        \mod_ose\local\activity\mission_manager::assign($campaign, $mission, (int) $agent->id, '', 'Note', 2);
+        $now = time();
+        $DB->insert_record('ose_referent', (object) ['campaignid' => $campaign->id, 'stageid' => 7, 'stagename' => 'A1',
+            'studentid' => 2, 'studentname' => 'Étudiant', 'teacherid' => $agentuser->id, 'teachername' => 'Enseignant',
+            'agentid' => $agent->id, 'timesnapshot' => $now]);
+        $DB->insert_record('ose_thesis_role', (object) ['campaignid' => $campaign->id, 'theseid' => 3, 'dossierid' => 9,
+            'studentid' => 2, 'studentname' => 'Étudiant', 'title' => '', 'confidential' => 1, 'defensedate' => $now,
+            'role' => 'president', 'teacherid' => $agentuser->id, 'teachername' => 'Enseignant', 'agentid' => $agent->id,
+            'timesnapshot' => $now]);
+        $line = $generator->create_declaration_line($campaign, $agent, ['formation' => 'Formation initiale à la pédagogie',
+            'realisee' => 'Oui'], 'formations');
+        get_file_storage()->create_file_from_string(['contextid' => \context_module::instance($ose->cmid)->id,
+            'component' => 'mod_ose', 'filearea' => \mod_ose\local\activity\proof::AREA, 'itemid' => $line->id,
+            'filepath' => '/', 'filename' => 'attestation.pdf'], '%PDF-1.4');
+        return $campaign;
+    }
+
+    /**
+     * Référentiels d'activités avec les données utilisateur : tout suit, relié à la copie.
+     */
+    public function test_activities_with_user_data(): void {
+        global $DB;
+
+        [$course, $ose, $agentuser] = $this->prepare();
+        $this->add_activities($ose, $agentuser);
+        $newcourseid = $this->backup_and_restore($course, true);
+
+        $copy = $DB->get_record('ose', ['course' => $newcourseid], '*', MUST_EXIST);
+        $campaign = $DB->get_record('ose_campaign', ['oseid' => $copy->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        $agent = $DB->get_record('ose_agent', ['campaignid' => $campaign->id, 'lastname' => 'Activités'], '*', MUST_EXIST);
+        $mission = $DB->get_record('ose_mission', ['campaignid' => $campaign->id], '*', MUST_EXIST);
+        $this->assertSame('Tutorat', $mission->label);
+        $assignment = $DB->get_record('ose_mission_agent', ['campaignid' => $campaign->id], '*', MUST_EXIST);
+        $this->assertEquals([$mission->id, $agent->id], [$assignment->missionid, $assignment->agentid]);
+        foreach (['ose_referent', 'ose_thesis_role'] as $table) {
+            $row = $DB->get_record($table, ['campaignid' => $campaign->id], '*', MUST_EXIST);
+            $this->assertEquals($agent->id, $row->agentid, $table);
+            $this->assertEquals($agentuser->id, $row->teacherid, $table);
+        }
+        $line = $DB->get_record('ose_line', ['campaignid' => $campaign->id, 'rubric' => 'formations'], '*', MUST_EXIST);
+        $cmid = get_coursemodule_from_instance('ose', $copy->id, 0, false, MUST_EXIST)->id;
+        $files = \mod_ose\local\activity\proof::files(\context_module::instance($cmid)->id, (int) $line->id);
+        $this->assertSame(['attestation.pdf'], array_values(array_map(static function (\stored_file $file): string {
+            return $file->get_filename();
+        }, $files)));
+    }
+
+    /**
+     * Référentiels d'activités sans les données utilisateur : rien ne suit.
+     */
+    public function test_activities_without_user_data(): void {
+        global $DB;
+
+        [$course, $ose, $agentuser] = $this->prepare();
+        $this->add_activities($ose, $agentuser);
+        $newcourseid = $this->backup_and_restore($course, false);
+
+        $copy = $DB->get_record('ose', ['course' => $newcourseid], '*', MUST_EXIST);
+        $campaign = $DB->get_record('ose_campaign', ['oseid' => $copy->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        foreach (['ose_mission', 'ose_mission_agent', 'ose_referent', 'ose_thesis_role'] as $table) {
+            $this->assertSame(0, $DB->count_records($table, ['campaignid' => $campaign->id]), $table);
+        }
+    }
+
+    /**
      * Supprimer l'activité emporte tout ce qu'elle porte.
      */
     public function test_delete_instance(): void {

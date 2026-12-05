@@ -165,6 +165,18 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $cnecafixes = new backup_nested_element('cnecafixes');
         $cnecafix = new backup_nested_element('cnecafix', ['id'], ['agentid', 'verifid', 'ref', 'rowid', 'colid', 'reason',
             'userid', 'timecreated', 'revoked', 'revokedby', 'timerevoked']);
+        $missions = new backup_nested_element('missions');
+        $mission = new backup_nested_element('mission', ['id'], ['label', 'eqtd', 'description', 'sortorder', 'usermodified',
+            'timecreated', 'timemodified']);
+        $missionagents = new backup_nested_element('missionagents');
+        $missionagent = new backup_nested_element('missionagent', ['id'], ['missionid', 'agentid', 'eqtd', 'comment',
+            'usermodified', 'timecreated', 'timemodified']);
+        $referents = new backup_nested_element('referents');
+        $referent = new backup_nested_element('referent', ['id'], ['stageid', 'stagename', 'studentid', 'studentname',
+            'teacherid', 'teachername', 'agentid', 'timesnapshot']);
+        $thesisroles = new backup_nested_element('thesisroles');
+        $thesisrole = new backup_nested_element('thesisrole', ['id'], ['theseid', 'dossierid', 'studentid', 'studentname',
+            'title', 'confidential', 'defensedate', 'role', 'teacherid', 'teachername', 'agentid', 'timesnapshot']);
 
         $notifications = new backup_nested_element('notifications');
         $notification = new backup_nested_element('notification', ['id'], [
@@ -225,7 +237,8 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
                 [$worklines, $workline], [$linehistories, $linehistory], [$declarations, $declaration],
                 [$verifagents, $verifagent], [$arbitrations, $arbitration], [$veriflines, $verifline],
                 [$verifdecisions, $verifdecision], [$confirmrequests, $confirmrequest], [$individuals, $individual],
-                [$claims, $claim], [$cnecaeditions, $cnecaedition], [$cnecafixes, $cnecafix]] as [$wrapper, $element]
+                [$claims, $claim], [$cnecaeditions, $cnecaedition], [$cnecafixes, $cnecafix], [$missions, $mission],
+                [$missionagents, $missionagent], [$referents, $referent], [$thesisroles, $thesisrole]] as [$wrapper, $element]
         ) {
             $campaign->add_child($wrapper);
             $wrapper->add_child($element);
@@ -289,6 +302,10 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
             $claimmessage->set_source_table('ose_claim_message', ['claimid' => backup::VAR_PARENTID], 'id ASC');
             $cnecaedition->set_source_table('ose_cneca_edition', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $cnecafix->set_source_table('ose_cneca_fix', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $mission->set_source_table('ose_mission', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $missionagent->set_source_table('ose_mission_agent', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $referent->set_source_table('ose_referent', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $thesisrole->set_source_table('ose_thesis_role', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
         }
 
         $campaign->annotate_ids('user', 'stateuser');
@@ -336,11 +353,18 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $cnecaedition->annotate_ids('user', 'userid');
         $cnecafix->annotate_ids('user', 'userid');
         $cnecafix->annotate_ids('user', 'revokedby');
+        $mission->annotate_ids('user', 'usermodified');
+        $missionagent->annotate_ids('user', 'usermodified');
+        foreach ([$referent, $thesisrole] as $element) {
+            $element->annotate_ids('user', 'studentid');
+            $element->annotate_ids('user', 'teacherid');
+        }
 
         $ose->annotate_files('mod_ose', 'intro', null);
         $batch->annotate_files('mod_ose', 'batchfile', 'id');
         $batch->annotate_files('mod_ose', 'attachment', 'id');
         $cnecaedition->annotate_files('mod_ose', 'cneca', 'id');
+        $workline->annotate_files('mod_ose', \mod_ose\local\activity\proof::AREA, 'id');
 
         return $this->prepare_activity_structure($ose);
     }

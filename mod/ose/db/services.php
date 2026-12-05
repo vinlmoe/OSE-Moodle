@@ -32,4 +32,16 @@ $functions = [
         'ajax' => true,
         'capabilities' => 'mod/ose:declare',
     ],
+    'mod_ose_get_referents' => [
+        'classname' => \mod_ose\external\get_referents::class,
+        'description' => 'Enseignants référents de stage du dernier instantané (mod/ose:viewall, ou l\'enseignant lui-même).',
+        'type' => 'read',
+        'ajax' => true,
+    ],
+    'mod_ose_get_thesis_roles' => [
+        'classname' => \mod_ose\external\get_thesis_roles::class,
+        'description' => 'Rôles de thèse du dernier instantané (mod/ose:viewall, ou l\'enseignant lui-même).',
+        'type' => 'read',
+        'ajax' => true,
+    ],
 ];

@@ -27,6 +27,8 @@ require(__DIR__ . '/../../config.php');
 require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\form\declaration_line_form;
+use mod_ose\form\line_proof_form;
+use mod_ose\local\activity\proof;
 use mod_ose\local\declaration\declaration_manager;
 use mod_ose\local\declaration\declaration_view;
 use mod_ose\local\declaration\line_editor;
@@ -96,6 +98,35 @@ if ($action === 'delete') {
     die();
 }
 
+// Preuve de formation versée par l'agent : enregistrée à part des valeurs de la ligne.
+$proofform = null;
+if (proof::expected($settings, $line) && proof::can_manage($context, $agent, (int) $USER->id)) {
+    $proofform = new line_proof_form($pageurl);
+    $draftid = file_get_submitted_draft_itemid('proof_filemanager');
+    file_prepare_draft_area($draftid, $context->id, 'mod_ose', proof::AREA, $line->id, line_proof_form::options());
+    $proofform->set_data(['id' => $cm->id, 'campaignid' => $campaign->id, 'agentid' => $access->own ? 0 : $agent->id,
+        'lineid' => $line->id, 'returnurl' => $returnurl->out_as_local_url(false), 'proof_filemanager' => $draftid]);
+    if (optional_param('proofsave', 0, PARAM_INT) && ($proofdata = $proofform->get_data())) {
+        file_save_draft_area_files(
+            $proofdata->proof_filemanager,
+            $context->id,
+            'mod_ose',
+            proof::AREA,
+            $line->id,
+            line_proof_form::options()
+        );
+        \mod_ose\local\journal::add(
+            (int) $ose->id,
+            (int) $campaign->id,
+            'proof_saved',
+            'line',
+            (int) $line->id,
+            ['ref' => $line->ref]
+        );
+        redirect($pageurl, get_string('proofsaved', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
+    }
+}
+
 $editable = $rules->editable_fields((string) $line->rubric, (string) $line->origin, $mode);
 $current = $settings->fields((string) $line->rubric, (array) json_decode((string) $line->data, true));
 $form = null;
@@ -133,7 +164,7 @@ if ($editable) {
 echo ose_page_header($cm, $context, get_string('linetitle', 'mod_ose', (object) ['ref' => s($line->ref),
     'rubric' => format_string($rubric['label'])]));
 echo html_writer::div(ose_render_actions([get_string('back') => $returnurl], 'btn btn-secondary mr-1 mb-1'), 'mb-3');
-$presenter = new line_presenter($rules);
+$presenter = (new line_presenter($rules))->with_proofs((int) $context->id);
 echo $OUTPUT->render_from_template('mod_ose/declaration_line_state', $presenter->state($line, $agent));
 if (!$rules->counts_for_service((string) $line->rubric)) {
     echo $OUTPUT->notification(get_string('rubricnoose', 'mod_ose'), 'info', false);
@@ -166,6 +197,17 @@ echo $trace ? ose_render_calc_trace($trace)
 if ($form) {
     echo $OUTPUT->heading(get_string('lineedit', 'mod_ose'), 3);
     $form->display();
+}
+
+// Preuve de formation : versée par l'agent, ou réputée versée par une attestation déposée.
+$withfiles = proof::lines_with_files((int) $context->id);
+$proofhtml = proof::html($context, $settings, $line, $withfiles);
+if ($proofhtml !== '') {
+    echo $OUTPUT->heading(get_string('proofheading', 'mod_ose'), 3);
+    echo html_writer::div($proofhtml, 'mb-2');
+    if ($proofform) {
+        $proofform->display();
+    }
 }
 
 // Historique de la ligne.

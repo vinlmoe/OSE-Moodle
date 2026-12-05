@@ -1332,6 +1332,88 @@ L'export des données personnelles d'un agent comprend ces éléments ; leur eff
 supprime avec les PDF édités. L'auteur d'un export est dissocié ; effacer tout le contexte
 supprime aussi les exports.
 
+## 18. Référentiels d'activités
+
+Quatre référentiels tenus dans le module alimentent le préremplissage par le même chemin que
+les autres sources (lot, contrôle, acceptation) ; aucun n'écrit dans une déclaration.
+
+### Types de formation
+
+Section « Types de formation » du paramétrage de la campagne, une ligne par type :
+identifiant, libellé, décompte et preuve.
+
+| Décompte | Effet |
+|---|---|
+| `info` — pour information | La formation est déclarée et lue, sans eqTD. |
+| `mandatory` — formation obligatoire | Le type est attendu dans l'OSE individuel et le tableau de bord de la direction ; il remplace la liste `formations_obligatoires`, gardée en repli tant que la section est vide. |
+
+| Preuve | Qui la verse |
+|---|---|
+| `agent` | L'agent joint la pièce à sa ligne (zone de fichiers `proof`, cinq fichiers au plus). Sans pièce, la ligne porte le badge « preuve manquante », visible du validateur. |
+| `depositor` | Le déposant désigné de la source attendue S13 « Attestations de formation » (agent, type, date, heures, attestations jointes au lot). Chaque ligne acceptée devient une ligne préremplie de « Formations suivies », preuve réputée versée. |
+| `none` | Aucune preuve demandée. |
+
+Le champ « formation » de la rubrique propose les libellés des types ; un libellé ou un
+identifiant contenu dans le texte saisi suffit à reconnaître le type. Aucune formation ne
+donne d'eqTD. Le jeu 2025-2026 livre quatre types (pédagogie et transitions écologiques
+obligatoires, sécurité et autre pour information).
+
+### Missions
+
+`missions.php` (`mod/ose:managecampaign`) : catalogue des missions de la campagne (libellé, eqTD
+par défaut, description) et affectations missions × agents (eqTD accordés, commentaire). La
+reprise de la campagne précédente copie le catalogue et les affectations des agents retrouvés
+(par leur identité) et compte celles qui sont perdues. « Verser au préremplissage » lance le
+connecteur interne `missions` (type C5) : un lot avec une ligne par affectation, attribuée à
+l'agent sans rapprochement de nom, fusionnée dans la rubrique Missions avec les dépôts S10, qui
+restent possibles.
+
+### Référents de stage et thèses
+
+Les connecteurs `stage` (type C3) et `these` (type C4) lisent les tables de StageCompagnon
+(`mod_stage`) et de ThesisManager (`mod_these`) en lecture seule, sans appel ni écriture dans ces
+modules. Les tables ne sont lues que si le module est installé
+(`core_component::get_component_directory`) ; sinon le connecteur indique « module absent ».
+Leurs réglages par campagne se font dans `connector_options.php`.
+
+- **Stage** : activités « Gestion des stages » à lire (une par promotion) ; type d'encadrement
+  donné par la variable `referent_type_encadrement` (« Enseignant référent »).
+- **Thèses** : activités « Gestion des thèses » à lire ; état minimal du dossier (70, 80, 90 ou
+  100 ; 90, soutenance programmée, par défaut) ; seules les soutenances datées entre le début et
+  la fin de la campagne sont retenues, jamais un dossier annulé. Rôles : directeur (directeur du
+  dossier ou du jury), président, membre, avec les variables `these_role_director`,
+  `these_role_president`, `these_role_members`. Les membres sans compte Moodle sont ignorés et
+  comptés ; le titre d'un dossier confidentiel n'est pas copié.
+
+« Synchroniser maintenant », depuis la page des connecteurs, n'est proposé qu'une fois une activité choisie ; il est déclenché par le gestionnaire
+(aucune tâche planifiée). Il relit les activités choisies, enregistre un instantané daté
+(`ose_referent` : étudiants ↔ enseignants référents ; `ose_thesis_role` : rôles de thèse) et crée
+un lot d'une ligne d'encadrement par couple ou par rôle, attribuée à l'agent dont le compte est
+l'enseignant ; un enseignant sans fiche d'agent est signalé par l'anomalie
+`sourceanomaly:noagentrecord`. Rejouée sans changement, la synchronisation ne crée ni lot ni
+instantané. Événements : `referents_snapshot_saved`, `theses_snapshot_saved`.
+
+### Tableaux partagés
+
+Les derniers instantanés se consultent sur la page
+`/mod/ose/activity_tables.php?id=<cmid>&table=referents|theses` (filtres en GET, téléchargement
+par l'API dataformat). Sans `mod/ose:viewall`, un enseignant n'y voit que ses propres lignes.
+Les autres modules les lisent :
+
+- API PHP `\mod_ose\api\activity_tables` : `referents_of_student()`, `students_of_teacher()`,
+  `thesis_roles_of_teacher()`, `rows()`, pour une campagne donnée ou la dernière
+  (`latest_campaignid()`) ;
+- services web `mod_ose_get_referents` et `mod_ose_get_thesis_roles`, ouverts à
+  `mod/ose:viewall` ou à l'enseignant pour ses propres lignes, refusés à tout autre.
+
+### Sauvegarde et confidentialité des référentiels d'activités
+
+Avec les données utilisateur, la sauvegarde emporte le catalogue des missions et leurs
+affectations, les instantanés des référents et des thèses et les preuves jointes aux lignes ;
+les types de formation suivent avec le paramétrage. L'export des données personnelles d'un
+agent comprend ses affectations, ses lignes d'instantané et ses preuves ; leur effacement les
+supprime, et l'auteur d'une modification est dissocié.
+
 ## Tests unitaires
 
 Depuis un Moodle où le module est installé et l'environnement de test initialisé :
@@ -1350,7 +1432,7 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/campaign_seeder_test.php` | Options de reprise par étape de l'assistant ; reprise des départements et des sources attendues ; option annoncée mais pas encore disponible |
 | `tests/responsibility_test.php` | Un agent sans responsabilité ne dépose ni ne lit ; désigné, il le peut dans son seul périmètre ; la responsabilité retirée, il ne le peut plus |
 | `tests/navigation_test.php` | Barre de navigation par rôle et par responsabilité, page courante mise en évidence ; frise des états ; filtres de liste ; boutons d'action et badges |
-| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions, règles de classement, préremplissage, publications, instantanés, historique des lignes, états des déclarations et vérification (lignes, décisions, demandes, arbitrages) et sorties (OSE mis à disposition, réclamations, tableaux CNECA édités) compris ; suppression de l'instance |
+| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions, règles de classement, préremplissage, publications, instantanés, historique des lignes, états des déclarations et vérification (lignes, décisions, demandes, arbitrages), sorties (OSE mis à disposition, réclamations, tableaux CNECA édités) et référentiels d'activités (missions, affectations, instantanés des référents et des thèses, preuves) compris ; suppression de l'instance |
 | `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant ; auteur d'une règle de classement ; réattributions d'un agent et de leur auteur ; propositions et réponses d'un agent exportées puis dissociées ; déclaration, historique des lignes et résultats d'un agent exportés puis effacés ; vérification d'un agent exportée puis effacée, validateur dissocié ; sorties d'un agent exportées puis effacées avec les PDF édités, auteur d'un export dissocié |
 | `tests/name_matcher_test.php` | Normalisation ; accents, noms composés, particules, ordre inversé, civilités ; nom d'usage court ; nom de famille seul, ambigu ou non ; alias ; co-intervention ; file et propositions ; décision du gestionnaire ; reprise des alias |
 | `tests/calc_interpreter_test.php` | Interpréteur sans règle métier : priorités, virgule décimale, fonctions, tables et défaut, agrégats filtrés et listes ; erreurs non bloquantes (valeurs manquantes, clé absente, division par zéro) et leur position ; trace ; analyse statique (identifiants, types, listes, attributs, agrégats interdits) ; ordre de calcul et référence circulaire ; tentatives d'injection ; profondeur, longueur et nombre d'étapes bornés ; décimaux exacts identiques par entiers et par BCMath ; affichage |
@@ -1360,7 +1442,7 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/config_test.php` | Jeu livré et fixture valides ; formule invalide et référence circulaire refusées avec un message précis ; export JSON puis import identiques ; versions ; enregistrement concurrent refusé ; motif exigé à partir de la déclaration ; campagne clôturée ; brouillon ; reprise ; synthèse et simulation |
 | `tests/agent_test.php` | Dates d'absence lues seulement avec `managehr` ou `verify`, ou par l'agent pour les siennes ; journal sans valeur sensible ; seul le responsable d'un département lit les fiches de ses collègues ; règles de saisie ; filtres, agents sans département, doublons ; reprise ; départements |
 | `tests/import_test.php` | Lecture csv et xlsx ; import du SLE et écarts du rapprochement ; SLE aux colonnes dans le désordre, avec accents et lignes vides ; congé saisi à la main conservé ; erreurs ligne par ligne ; correspondance mémorisée ; double confirmation refusée ; liste des enseignants |
-| `tests/source_types_test.php` | Pour chacun des douze types : gabarit rempli puis redéposé accepté sans correspondance manuelle, fichier valide, colonne obligatoire manquante, date hors période, nom inconnu, doublon, cellules fusionnées, colonnes dans le désordre ; scission d'une ligne à deux types d'heure ; feuilles multiples ; colonnes d'heures de la formation continue ; rôles d'une thèse |
+| `tests/source_types_test.php` | Pour chacun des treize types : gabarit rempli puis redéposé accepté sans correspondance manuelle, fichier valide, colonne obligatoire manquante, date hors période, nom inconnu, doublon, cellules fusionnées, colonnes dans le désordre ; scission d'une ligne à deux types d'heure ; feuilles multiples ; colonnes d'heures de la formation continue ; rôles d'une thèse |
 | `tests/batch_test.php` | Vie d'un lot, remplacement sans suppression ; acceptation et rejet refusés hors de l'état « contrôlé » ; brouillon de grille ; analyse différée rejouable sans doubler les lignes ; nouvelle analyse après rapprochement d'un nom ; un déposant ne lit ni ne télécharge le lot d'un autre, un agent non désigné n'accède à aucun dépôt ; fenêtre de dépôt ; sources attendues ; correspondance de colonnes attachée à la source |
 | `tests/notification_test.php` | Ouverture ; rappels jamais envoyés deux fois, y compris après une panne du cron ; plus de rappel une fois le dépôt fait ; acceptation et rejet ; relance manuelle ; modèle personnalisé ; destinataire supprimé ignoré |
 | `tests/hp_parser_test.php` | Conversion des durées ; développement des périodes : date simple, numéro de série, plage, plages multiples, plage sur deux années civiles, cellules illisibles ; créneau avec ou sans heure |
@@ -1385,6 +1467,8 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/payment_test.php` | Paramétrage de paiement 2025-2026 sur fixtures : agent sous son service, au-delà du plafond HC, dérogatoires imputées sur un solde négatif et au-delà, TC été au-delà de 20, circuits pour information hors montant, congés, refus hors bilan ; cohérence lignes retenues = sous_plafond + CongSpe + TC été + dérogatoires + nonverif à 0,01 près ; colonnes déduites du paramétrage ; rôles contrôlés ; comparatif avec la campagne précédente |
 | `tests/outputs_test.php` | Ventilation CNECA d'un agent fictif couvrant chaque ligne et chaque colonne, sous-totaux, totaux, congés exclus ; « Non classé » et corrections tracées ; édition, code unique, page de vérification muette pour un code inconnu et « modifié » après changement ; PDF CNECA et OSE individuel fidèles à la page ; accès de l'agent à son seul OSE et à son seul tableau, par les pages et par l'adresse des fichiers ; mise à disposition et notifications une fois par version, réclamation acceptée qui rouvre l'agent, délai ; extrait et archive CNECA ; export du bilan de 300 agents en tâche ad hoc dans la mémoire par défaut ; tableaux de bord |
 | `tests/behat/outputs.feature` | Un agent ne voit son OSE qu'une fois mis à disposition, le lit et télécharge son PDF ; un gestionnaire consulte le bilan et l'exporte |
+| `tests/activity_test.php` | Formation obligatoire réalisée dans l'OSE individuel ; preuve de l'agent manquante puis versée ; lot S13 en lignes de formation à preuve versée ; deux affectations de mission en deux lignes préremplies avec leurs eqTD ; reprise des missions ; instantané des référents sur deux activités `mod_stage`, rejoué sans nouveau lot, enseignant sans fiche signalé ; thèses filtrées par période et état minimal, titre confidentiel non copié ; confidentialité ; services web refusés à un tiers |
+| `tests/behat/activities.feature` | Un gestionnaire constitue le catalogue des missions, affecte deux agents (eqTD par défaut et accordé), verse au préremplissage puis rejoue sans nouveau lot ; tableaux partagés vides puis onglet des thèses ; un agent ne voit que ses lignes et n'atteint pas les missions |
 
 Les scénarios Behat n'utilisent pas JavaScript, sauf celui marqué `@javascript` dans
 `declaration.feature`, qui demande un navigateur.

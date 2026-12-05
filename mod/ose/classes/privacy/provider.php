@@ -89,6 +89,11 @@ class provider implements
             'ose_claim_message' => ['userid', 'message', 'timecreated'],
             'ose_cneca_edition' => ['agentid', 'token', 'userid', 'timecreated'],
             'ose_cneca_fix' => ['agentid', 'rowid', 'colid', 'reason', 'userid', 'revokedby'],
+            'ose_mission' => ['usermodified', 'timemodified'],
+            'ose_mission_agent' => ['agentid', 'eqtd', 'comment', 'usermodified'],
+            'ose_referent' => ['studentid', 'studentname', 'teacherid', 'teachername', 'agentid', 'timesnapshot'],
+            'ose_thesis_role' => ['studentid', 'studentname', 'title', 'defensedate', 'role', 'teacherid', 'teachername',
+                'agentid', 'timesnapshot'],
         ];
         foreach ($tables as $table => $fields) {
             $privacyfields = [];
@@ -165,6 +170,12 @@ class provider implements
             "SELECT c.oseid, t.userid FROM {ose_cneca_edition} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.userid FROM {ose_cneca_fix} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.revokedby AS userid FROM {ose_cneca_fix} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.usermodified AS userid FROM {ose_mission} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.usermodified AS userid FROM {ose_mission_agent} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.studentid AS userid FROM {ose_referent} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.teacherid AS userid FROM {ose_referent} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.studentid AS userid FROM {ose_thesis_role} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.teacherid AS userid FROM {ose_thesis_role} t JOIN {ose_campaign} c ON c.id = t.campaignid",
         ];
     }
 
@@ -513,6 +524,11 @@ class provider implements
             if ($outputs) {
                 $writer->export_data([get_string('privacy:path:outputs', 'mod_ose')], (object) $outputs);
             }
+            $activities = self::export_activities($oseid, (int) $user->id);
+            if ($activities) {
+                $writer->export_data([get_string('privacy:path:activities', 'mod_ose')], (object) $activities);
+            }
+            self::export_proofs($writer, $context, $oseid, (int) $user->id);
 
             $entries = [];
             foreach ($DB->get_records('ose_log', ['oseid' => $oseid, 'userid' => $user->id], 'timecreated, id') as $row) {
@@ -577,6 +593,73 @@ class provider implements
                 'date' => transform::datetime($row->timecreated)];
         }
         return $outputs;
+    }
+
+    /**
+     * Ses missions, ses référents de stage et ses rôles de thèse (comme enseignant ou comme
+     * étudiant).
+     *
+     * @param int $oseid Instance.
+     * @param int $userid Utilisateur.
+     * @return array
+     */
+    private static function export_activities(int $oseid, int $userid): array {
+        global $DB;
+
+        $activities = [];
+        $params = ['oseid' => $oseid, 'userid' => $userid];
+        $sql = "SELECT t.*, m.label AS mission, c.label
+                  FROM {ose_mission_agent} t
+                  JOIN {ose_mission} m ON m.id = t.missionid
+                  JOIN {ose_agent} a ON a.id = t.agentid
+                  JOIN {ose_campaign} c ON c.id = t.campaignid
+                 WHERE c.oseid = :oseid AND a.userid = :userid
+              ORDER BY t.id";
+        foreach ($DB->get_records_sql($sql, $params) as $row) {
+            $activities['missions'][] = ['campaign' => $row->label, 'mission' => $row->mission, 'eqtd' => $row->eqtd,
+                'comment' => $row->comment];
+        }
+        $where = "WHERE c.oseid = :oseid AND (t.teacherid = :teacher OR t.studentid = :student) ORDER BY t.id";
+        $params = ['oseid' => $oseid, 'teacher' => $userid, 'student' => $userid];
+        $sql = "SELECT t.*, c.label FROM {ose_referent} t JOIN {ose_campaign} c ON c.id = t.campaignid $where";
+        foreach ($DB->get_records_sql($sql, $params) as $row) {
+            $activities['referents'][] = ['campaign' => $row->label, 'promotion' => $row->stagename,
+                'student' => $row->studentname, 'teacher' => $row->teachername,
+                'snapshot' => transform::datetime($row->timesnapshot)];
+        }
+        $sql = "SELECT t.*, c.label FROM {ose_thesis_role} t JOIN {ose_campaign} c ON c.id = t.campaignid $where";
+        foreach ($DB->get_records_sql($sql, $params) as $row) {
+            $activities['theses'][] = ['campaign' => $row->label, 'student' => $row->studentname, 'title' => $row->title,
+                'defence' => transform::datetime($row->defensedate), 'role' => $row->role, 'teacher' => $row->teachername,
+                'snapshot' => transform::datetime($row->timesnapshot)];
+        }
+        return $activities;
+    }
+
+    /**
+     * Ses preuves de formation, jointes à ses lignes de déclaration.
+     *
+     * @param \core_privacy\local\request\content_writer $writer Écrivain.
+     * @param \context $context Contexte.
+     * @param int $oseid Instance.
+     * @param int $userid Utilisateur.
+     */
+    private static function export_proofs($writer, \context $context, int $oseid, int $userid): void {
+        global $DB;
+
+        $sql = "SELECT l.id
+                  FROM {ose_line} l
+                  JOIN {ose_agent} a ON a.id = l.agentid
+                  JOIN {ose_campaign} c ON c.id = l.campaignid
+                 WHERE c.oseid = :oseid AND a.userid = :userid";
+        foreach ($DB->get_fieldset_sql($sql, ['oseid' => $oseid, 'userid' => $userid]) as $lineid) {
+            $writer->export_area_files(
+                [get_string('privacy:path:proofs', 'mod_ose'), (string) $lineid],
+                'mod_ose',
+                \mod_ose\local\activity\proof::AREA,
+                (int) $lineid
+            );
+        }
     }
 
     /**
@@ -713,6 +796,36 @@ class provider implements
             "agentid IN (SELECT a.id FROM {ose_agent} a WHERE a.$agentsql)",
             $campparams + $userparams
         );
+        // Ses preuves de formation partent avec ses lignes ; ses affectations de mission avec sa fiche.
+        $context = self::module_context($oseid);
+        if ($context) {
+            $lineids = $DB->get_fieldset_select(
+                'ose_line',
+                'id',
+                "agentid IN (SELECT a.id FROM {ose_agent} a WHERE a.$agentsql)",
+                $campparams + $userparams
+            );
+            foreach ($lineids as $lineid) {
+                get_file_storage()->delete_area_files(
+                    $context->id,
+                    'mod_ose',
+                    \mod_ose\local\activity\proof::AREA,
+                    (int) $lineid
+                );
+            }
+        }
+        $DB->delete_records_select(
+            'ose_mission_agent',
+            "agentid IN (SELECT a.id FROM {ose_agent} a WHERE a.$agentsql)",
+            $campparams + $userparams
+        );
+        // Les instantanés qui le nomment, comme enseignant ou comme étudiant : effacés.
+        foreach (['ose_referent', 'ose_thesis_role'] as $table) {
+            foreach (['studentid', 'teacherid'] as $field) {
+                [$sql, $params] = $who($field);
+                $DB->delete_records_select($table, "campaignid $campsql AND $sql", $campparams + $params);
+            }
+        }
         // Sa déclaration préremplie, publiée et de travail, avec les propositions qui le concernent.
         foreach (
             ['ose_prefill_line', 'ose_prefill_proposal', 'ose_line', 'ose_line_initial', 'ose_publication', 'ose_line_history',
@@ -734,7 +847,6 @@ class provider implements
         );
         $DB->delete_records_select('ose_claim', $agentin, $campparams + $userparams);
         $editions = $DB->get_fieldset_select('ose_cneca_edition', 'id', $agentin, $campparams + $userparams);
-        $context = self::module_context($oseid);
         if ($context) {
             $storage = get_file_storage();
             foreach ($editions as $editionid) {
@@ -753,7 +865,7 @@ class provider implements
 
         // Ce qu'il a fait comme gestionnaire : dissocié.
         [$modsql, $modparams] = $who('usermodified');
-        foreach (['ose_agent', 'ose_alias', 'ose_config'] as $table) {
+        foreach (['ose_agent', 'ose_alias', 'ose_config', 'ose_mission', 'ose_mission_agent'] as $table) {
             $DB->set_field_select($table, 'usermodified', 0, "campaignid $campsql AND $modsql", $campparams + $modparams);
         }
         $DB->set_field_select('ose_line', 'usermodified', 0, "campaignid $campsql AND $modsql", $campparams + $modparams);

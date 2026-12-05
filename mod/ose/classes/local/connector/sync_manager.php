@@ -43,6 +43,9 @@ class sync_manager {
         'hyperplanning' => hyperplanning_connector::class,
         'hal' => hal_connector::class,
         'directory' => directory_connector::class,
+        'stage' => stage_connector::class,
+        'these' => these_connector::class,
+        'missions' => missions_connector::class,
     ];
 
     /** @var connector[] Connecteurs de remplacement, pour les tests. */
@@ -188,7 +191,8 @@ class sync_manager {
      * @param string $name Nom du connecteur.
      * @param \stdClass $campaign Campagne.
      * @param int $userid Personne au nom de qui le lot est créé.
-     * @return \stdClass result (RESULT_*), usedcache (bool), batchid, message (échec du service, vide sinon).
+     * @return \stdClass result (RESULT_*), usedcache (bool), batchid, message (échec du service, vide sinon),
+     *                   snapshot (count, unmatched, ignored) pour un connecteur qui lit un autre module.
      */
     public static function run(string $name, \stdClass $campaign, int $userid): \stdClass {
         global $DB;
@@ -204,7 +208,8 @@ class sync_manager {
         }
         try {
             $state = self::state((int) $campaign->id, $name);
-            $result = (object) ['result' => self::RESULT_CREATED, 'usedcache' => false, 'batchid' => null, 'message' => ''];
+            $result = (object) ['result' => self::RESULT_CREATED, 'usedcache' => false, 'batchid' => null, 'message' => '',
+                'snapshot' => null];
             $now = time();
             try {
                 $raw = $connector->fetch($campaign);
@@ -214,6 +219,12 @@ class sync_manager {
                 $state->timecached = $now;
                 $state->timesuccess = $now;
                 $state->usedcache = 0;
+                if ($connector instanceof activity_connector) {
+                    // Instantané daté, relu par les autres modules : seulement d'une lecture fraîche.
+                    $transaction = $DB->start_delegated_transaction();
+                    $result->snapshot = $connector->snapshot($campaign, $raw, $now);
+                    $transaction->allow_commit();
+                }
             } catch (connector_exception $failure) {
                 $result->message = $failure->getMessage();
                 $state->timefailure = $now;
@@ -268,6 +279,9 @@ class sync_manager {
     private static function record(\stdClass $campaign, string $name, string $outcome, \stdClass $result): void {
         $details = ['connector' => $name, 'result' => $outcome, 'usedcache' => (int) $result->usedcache,
             'batchid' => $result->batchid, 'message' => $result->message];
+        if (!empty($result->snapshot)) {
+            $details['snapshot'] = $result->snapshot;
+        }
         journal::add($campaign->oseid, $campaign->id, 'connector_synchronised', 'campaign', $campaign->id, $details);
         \mod_ose\event\connector_synchronised::create([
             'objectid' => $campaign->id,

@@ -179,8 +179,13 @@ foreach ($byrubric as $rubric => $lines) {
         get_string('verifdeclared', 'mod_ose'), get_string('verifnature', 'mod_ose'), get_string('verifeqtdinitial', 'mod_ose'),
         get_string('verifeqtddeclared', 'mod_ose'), get_string('verifeqtdvalidated', 'mod_ose'),
         get_string('verifstatus', 'mod_ose'), get_string('actions')];
+    $withfiles = \mod_ose\local\activity\proof::lines_with_files((int) $context->id);
     foreach ($lines as $row) {
         [$initial, $declared] = verification_view::values($row);
+        $proof = '';
+        if ($row->lineid && ($record = $DB->get_record('ose_line', ['id' => $row->lineid], 'id, rubric, data, flags'))) {
+            $proof = \mod_ose\local\activity\proof::html($context, $tools->settings, $record, $withfiles);
+        }
         $status = verification_view::status_badge((string) $row->status) . ' '
             . verification_view::circuit_label($tools, (string) $row->circuit)
             . ($row->source !== vocabulary::SOURCE_AUTO ? ' ' . verification_view::badge(
@@ -201,7 +206,8 @@ foreach ($byrubric as $rubric => $lines) {
                 . (($comment = verification_view::comment($tools, $declared)) !== '' ? html_writer::div(
                     get_string('verifcomment', 'mod_ose') . ' : ' . s($comment),
                     'small text-muted'
-                ) : ''),
+                ) : '')
+                . ($proof !== '' ? html_writer::div($proof, 'small') : ''),
             verification_view::nature_badge($row),
             verification_view::number($row->initialeqtd),
             verification_view::number($row->declaredeqtd),

@@ -114,7 +114,8 @@ function ose_delete_instance($id) {
             'ose_line_reassign', 'ose_reassign_proposal', 'ose_prefill_run', 'ose_line_key', 'ose_prefill_line',
             'ose_prefill_proposal', 'ose_line', 'ose_line_initial', 'ose_publication', 'ose_line_history', 'ose_declaration',
             'ose_result', 'ose_recalc_run', 'ose_verif_decision', 'ose_verif_line', 'ose_verif_agent', 'ose_confirm_request',
-            'ose_arbitration', 'ose_export', 'ose_individual', 'ose_cneca_edition', 'ose_cneca_fix'];
+            'ose_arbitration', 'ose_export', 'ose_individual', 'ose_cneca_edition', 'ose_cneca_fix', 'ose_mission_agent',
+            'ose_mission', 'ose_referent', 'ose_thesis_role'];
         $DB->delete_records_select('ose_claim_message', "claimid IN (SELECT id FROM {ose_claim} WHERE campaignid $insql)", $params);
         $DB->delete_records_select('ose_claim', "campaignid $insql", $params);
         foreach ($tables as $table) {
@@ -183,6 +184,24 @@ function ose_pluginfile($course, $cm, $context, $filearea, $args, $forcedownload
             return false;
         }
         $file = get_file_storage()->get_file($context->id, 'mod_ose', $filearea, $editionid, '/', (string) array_pop($args));
+        if (!$file || $file->is_directory()) {
+            return false;
+        }
+        send_stored_file($file, 0, 0, true, $options);
+    }
+    if ($filearea === \mod_ose\local\activity\proof::AREA) {
+        // Preuve de formation : l'agent, le gestionnaire de campagne, le validateur, la direction.
+        $lineid = (int) array_shift($args);
+        $sql = "SELECT a.*
+                  FROM {ose_line} l
+                  JOIN {ose_agent} a ON a.id = l.agentid
+                  JOIN {ose_campaign} c ON c.id = l.campaignid
+                 WHERE l.id = :id AND c.oseid = :oseid";
+        $agent = $DB->get_record_sql($sql, ['id' => $lineid, 'oseid' => $cm->instance]);
+        if (!$agent || !\mod_ose\local\activity\proof::can_view($context, $agent, (int) $USER->id)) {
+            return false;
+        }
+        $file = get_file_storage()->get_file($context->id, 'mod_ose', $filearea, $lineid, '/', (string) array_pop($args));
         if (!$file || $file->is_directory()) {
             return false;
         }

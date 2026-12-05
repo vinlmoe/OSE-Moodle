@@ -70,9 +70,10 @@ if ($sync !== '' && confirm_sesskey()) {
     }
     // Le recours au cache se dit à l'écran, pas seulement dans le journal.
     $key = 'connectorsync:' . $result->result . ($result->usedcache ? 'cache' : '');
+    $snapshot = $result->snapshot ? ' ' . get_string('connectorsnapshot', 'mod_ose', (object) $result->snapshot) : '';
     redirect(
         $pageurl,
-        get_string($key, 'mod_ose', $result->message),
+        get_string($key, 'mod_ose', $result->message) . $snapshot,
         null,
         $result->usedcache ? notification::NOTIFY_WARNING : notification::NOTIFY_SUCCESS
     );
@@ -88,6 +89,9 @@ $screens = [
     'hyperplanning' => ['hprules' => 'hp_rules.php', 'hpcontrols' => 'hp_controls.php'],
     'hal' => ['halreview' => 'hal_review.php'],
     'directory' => ['importsle' => 'agents_import.php'],
+    'stage' => ['options' => 'connector_options.php?connector=stage', 'referents' => 'activity_tables.php?table=referents'],
+    'these' => ['options' => 'connector_options.php?connector=these', 'theses' => 'activity_tables.php?table=theses'],
+    'missions' => ['missions' => 'missions.php'],
 ];
 $closed = $campaign->state === \mod_ose\local\campaign_manager::STATE_CLOTUREE;
 
@@ -116,7 +120,13 @@ foreach (array_keys(sync_manager::CONNECTORS) as $name) {
             get_string('connectortest', 'mod_ose', get_string('connector:' . $name, 'mod_ose')),
             'post'
         );
-        if ($connector->source_type() !== null && !$closed) {
+        $ready = !($connector instanceof \mod_ose\local\connector\activity_connector)
+            || $connector->has_activities((int) $campaign->id);
+        if (!$ready) {
+            $facts[] = ['label' => get_string('connectorlink:options', 'mod_ose'),
+                'value' => get_string('connectorerror:noactivity', 'mod_ose')];
+        }
+        if ($connector->source_type() !== null && !$closed && $ready) {
             $buttons .= $OUTPUT->single_button(
                 new moodle_url($pageurl, ['sync' => $name, 'sesskey' => sesskey()]),
                 get_string('connectorsync', 'mod_ose', get_string('connector:' . $name, 'mod_ose')),
@@ -124,7 +134,7 @@ foreach (array_keys(sync_manager::CONNECTORS) as $name) {
             );
         }
     }
-    foreach ($screens[$name] as $key => $script) {
+    foreach ($screens[$name] ?? [] as $key => $script) {
         $links[get_string('connectorlink:' . $key, 'mod_ose')] = new moodle_url('/mod/ose/' . $script, $params);
     }
     if ($connector->source_type() !== null) {

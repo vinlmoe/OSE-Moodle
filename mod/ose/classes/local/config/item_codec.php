@@ -40,6 +40,8 @@ class item_codec {
         switch ($section) {
             case 'lists':
                 return $data + ['listvalues' => implode("\n", $item['values']), 'realised' => implode("\n", $item['realised'])];
+            case 'trainings':
+                return $data + ['count' => $item['count'], 'proof' => $item['proof'], 'description' => $item['description']];
             case 'variables':
                 return $data + ['value' => config_manager::format_scalar($item['value']), 'unit' => $item['unit'],
                     'description' => $item['description']];
@@ -90,6 +92,10 @@ class item_codec {
         switch ($section) {
             case 'lists':
                 $item += ['values' => $lines($data['listvalues'] ?? ''), 'realised' => $lines($data['realised'] ?? '')];
+                break;
+            case 'trainings':
+                $item += ['count' => $data['count'] ?? '', 'proof' => $data['proof'] ?? '',
+                    'description' => $data['description'] ?? ''];
                 break;
             case 'variables':
                 $item += ['value' => $data['value'] ?? '', 'unit' => $data['unit'] ?? '',

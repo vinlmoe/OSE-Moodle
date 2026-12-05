@@ -1,0 +1,512 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_ose;
+
+use mod_ose\api\activity_tables;
+use mod_ose\local\activity\mission_manager;
+use mod_ose\local\activity\proof;
+use mod_ose\local\activity\training;
+use mod_ose\local\campaign_manager;
+use mod_ose\local\config\config_manager;
+use mod_ose\local\config\config_validator;
+use mod_ose\local\calc\formula_evaluator;
+use mod_ose\local\connector\stage_connector;
+use mod_ose\local\connector\sync_manager;
+use mod_ose\local\connector\these_connector;
+use mod_ose\local\output\individual;
+use mod_ose\local\prefill\line_builder;
+use mod_ose\local\prefill\settings;
+use mod_ose\local\source\analyser;
+
+/**
+ * Référentiels d'activités : types de formation et preuves, missions, référents de stage
+ * (mod_stage), rôles de thèse (mod_these), tableaux partagés et services web.
+ *
+ * @package   mod_ose
+ * @category  test
+ * @copyright 2026 Sébastien Lefebvre
+ * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ * @covers    \mod_ose\local\activity\training
+ * @covers    \mod_ose\local\activity\proof
+ * @covers    \mod_ose\local\activity\mission_manager
+ * @covers    \mod_ose\local\connector\missions_connector
+ * @covers    \mod_ose\local\connector\stage_connector
+ * @covers    \mod_ose\local\connector\these_connector
+ * @covers    \mod_ose\api\activity_tables
+ * @covers    \mod_ose\privacy\provider
+ */
+final class activity_test extends \advanced_testcase {
+    /** @var \mod_ose_generator Générateur. */
+    private $generator;
+
+    /** @var \stdClass Module. */
+    private $ose;
+
+    /** @var \stdClass Campagne. */
+    private $campaign;
+
+    /** @var \stdClass Cours. */
+    private $course;
+
+    /**
+     * Campagne en collecte, avec le paramétrage livré.
+     */
+    protected function setUp(): void {
+        parent::setUp();
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $this->course = $this->getDataGenerator()->create_course();
+        $this->ose = $this->getDataGenerator()->create_module('ose', ['course' => $this->course->id]);
+        $this->generator = $this->getDataGenerator()->get_plugin_generator('mod_ose');
+        $this->campaign = $this->generator->create_campaign($this->ose, ['state' => campaign_manager::STATE_COLLECTE]);
+        $this->generator->create_config($this->campaign, $this->generator->config_fixture('preset:2025-2026'));
+    }
+
+    /**
+     * Un agent avec son compte.
+     *
+     * @param string $lastname Nom.
+     * @return array [agent, user]
+     */
+    private function agent_with_user(string $lastname): array {
+        $user = $this->getDataGenerator()->create_user(['lastname' => $lastname, 'firstname' => 'Test']);
+        $agent = $this->generator->create_agent($this->campaign, ['lastname' => $lastname, 'firstname' => 'Test',
+            'userid' => $user->id]);
+        return [$agent, $user];
+    }
+
+    /**
+     * Lignes de source d'un lot.
+     *
+     * @param int $batchid Lot.
+     * @return \stdClass[]
+     */
+    private function source_lines(int $batchid): array {
+        global $DB;
+        return array_values($DB->get_records('ose_source_line', ['batchid' => $batchid], 'id'));
+    }
+
+    /**
+     * La section « Types de formation » se normalise, se contrôle et donne les obligatoires.
+     */
+    public function test_training_types_section(): void {
+        $content = config_manager::normalise($this->generator->config_fixture('preset:2025-2026'));
+        $this->assertContains('trainings', config_manager::SECTIONS);
+        $mandatory = training::mandatory_labels($content);
+        $this->assertCount(2, $mandatory);
+        $this->assertSame([], (new config_validator(new formula_evaluator()))->validate($content));
+
+        $content['trainings'][0]['proof'] = 'nobody';
+        $messages = (new config_validator(new formula_evaluator()))->validate($content);
+        $this->assertCount(1, $messages);
+
+        // Section vide : la liste « formations_obligatoires » reste le repli.
+        $content['trainings'] = [];
+        $settings = new settings((int) $this->campaign->id, $content);
+        $this->assertSame($settings->list('formations_obligatoires'), $settings->mandatory_trainings());
+
+        // Le plus long libellé contenu dans l'intitulé l'emporte, sans égard à la casse.
+        $content = config_manager::normalise($this->generator->config_fixture('preset:2025-2026'));
+        $type = training::match($content, 'formation initiale à la pédagogie (module 2)');
+        $this->assertSame(training::PROOF_AGENT, $type['proof']);
+        $this->assertNull(training::match($content, ''));
+    }
+
+    /**
+     * Une formation obligatoire réalisée apparaît comme telle dans l'OSE individuel.
+     */
+    public function test_mandatory_training_realised(): void {
+        $agent = $this->generator->create_agent($this->campaign);
+        $settings = new settings((int) $this->campaign->id);
+        [$first, $second] = $settings->mandatory_trainings();
+        $this->generator->create_declaration_line($this->campaign, $agent, ['formation' => $first, 'date' => '2026-01-10',
+            'realisee' => 'Oui'], 'formations');
+        $this->generator->create_declaration_line($this->campaign, $agent, ['formation' => $second, 'date' => '2026-01-11',
+            'realisee' => 'Non'], 'formations');
+        $this->assertSame([$first => true, $second => false], individual::mandatory($agent, $settings));
+    }
+
+    /**
+     * Preuve par l'agent : signalée sans pièce, plus avec ; une ligne d'attestation déposée
+     * est réputée prouvée.
+     */
+    public function test_agent_proof(): void {
+        global $DB;
+
+        $agent = $this->generator->create_agent($this->campaign);
+        $settings = new settings((int) $this->campaign->id);
+        $context = \context_module::instance($this->ose->cmid);
+        $line = $this->generator->create_declaration_line($this->campaign, $agent, ['formation' => 'Formation initiale à la '
+            . 'pédagogie', 'date' => '2026-01-10', 'realisee' => 'Oui'], 'formations');
+        $other = $this->generator->create_declaration_line($this->campaign, $agent, ['formation' => 'Autre formation',
+            'date' => '2026-01-10', 'realisee' => 'Oui'], 'formations');
+
+        $this->assertTrue(proof::expected($settings, $line));
+        $this->assertFalse(proof::expected($settings, $other));
+        $this->assertTrue(proof::missing($settings, $line, proof::lines_with_files($context->id)));
+
+        get_file_storage()->create_file_from_string(['contextid' => $context->id, 'component' => 'mod_ose',
+            'filearea' => proof::AREA, 'itemid' => $line->id, 'filepath' => '/', 'filename' => 'attestation.pdf'], '%PDF-1.4');
+        $this->assertFalse(proof::missing($settings, $line, proof::lines_with_files($context->id)));
+        $this->assertStringContainsString('attestation.pdf', proof::html(
+            $context,
+            $settings,
+            $line,
+            proof::lines_with_files($context->id)
+        ));
+
+        $DB->set_field('ose_line', 'flags', line_builder::FLAG_PROOF, ['id' => $other->id]);
+        $deposited = $DB->get_record('ose_line', ['id' => $other->id]);
+        $this->assertTrue(proof::deposited($deposited));
+        $this->assertFalse(proof::expected($settings, $deposited));
+
+        // L'agent et le validateur lisent la preuve ; un tiers non.
+        $user = $this->getDataGenerator()->create_user();
+        $this->assertFalse(proof::can_view($context, $agent, (int) $user->id));
+        $DB->set_field('ose_agent', 'userid', $user->id, ['id' => $agent->id]);
+        $this->assertTrue(proof::can_manage($context, $DB->get_record('ose_agent', ['id' => $agent->id]), (int) $user->id));
+    }
+
+    /**
+     * Une attestation S13 devient une formation suivie, réalisée et prouvée.
+     */
+    public function test_s13_line_builder(): void {
+        $agent = $this->generator->create_agent($this->campaign);
+        $builder = new line_builder(new settings((int) $this->campaign->id));
+        $line = (object) ['status' => analyser::STATUS_OK, 'sourcetype' => 'S13', 'nodate' => 0,
+            'linedate' => make_timestamp(2026, 3, 2), 'cointervention' => 0, 'outofperiod' => 0, 'rawname' => 'X',
+            'agentid' => $agent->id, 'data' => json_encode(['training' => 'Formation aux transitions écologiques',
+                'title' => 'Climat et élevage', 'hours' => '7', 'date' => '2026-03-02'])];
+        $items = $builder->from_source($line, 1, $agent);
+        $this->assertCount(1, $items);
+        [$rubric, , $data, $flags] = $items[0];
+        $this->assertSame('formations', $rubric);
+        $this->assertSame('Formation aux transitions écologiques', $data['formation']);
+        $this->assertSame('Oui', $data['realisee']);
+        $this->assertSame('Climat et élevage', $data['commentaire']);
+        $this->assertContains(line_builder::FLAG_PROOF, $flags);
+    }
+
+    /**
+     * Missions : deux affectations donnent deux lignes de mission préremplies, avec leurs eqTD ;
+     * une seconde synchronisation sans changement ne crée pas de lot.
+     */
+    public function test_missions_connector(): void {
+        $a = $this->generator->create_agent($this->campaign);
+        $b = $this->generator->create_agent($this->campaign);
+        $mission = mission_manager::save_mission($this->campaign, ['label' => 'Référent handicap', 'eqtd' => '12'], 2);
+        mission_manager::assign($this->campaign, $mission, (int) $a->id, '', 'Toute l\'année', 2);
+        mission_manager::assign($this->campaign, $mission, (int) $b->id, '6,5', '', 2);
+
+        $this->redirectMessages();
+        $result = sync_manager::run('missions', $this->campaign, 2);
+        $this->assertSame(sync_manager::RESULT_CREATED, $result->result);
+        $lines = $this->source_lines((int) $result->batchid);
+        $this->assertCount(2, $lines);
+        $eqtd = [];
+        $builder = new line_builder(new settings((int) $this->campaign->id));
+        foreach ($lines as $line) {
+            $this->assertSame(analyser::STATUS_OK, $line->status);
+            [[$rubric, , $data]] = $builder->from_source($line, 1, $line->agentid == $a->id ? $a : $b);
+            $this->assertSame(line_builder::MISSIONS, $rubric);
+            $eqtd[(int) $line->agentid] = $data['eqtd'];
+        }
+        $this->assertEquals([(int) $a->id => '12', (int) $b->id => '6.5'], $eqtd);
+
+        $again = sync_manager::run('missions', $this->campaign, 2);
+        $this->assertSame(sync_manager::RESULT_UNCHANGED, $again->result);
+    }
+
+    /**
+     * Reprise des missions de la campagne précédente, agents rapprochés.
+     */
+    public function test_missions_copy_from_previous(): void {
+        global $DB;
+
+        $old = $this->generator->create_agent($this->campaign, ['lastname' => 'Durand', 'hrid' => 'M1']);
+        $gone = $this->generator->create_agent($this->campaign, ['lastname' => 'Parti', 'hrid' => 'M2']);
+        $mission = mission_manager::save_mission($this->campaign, ['label' => 'Tutorat'], 2);
+        mission_manager::assign($this->campaign, $mission, (int) $old->id, '4', '', 2);
+        mission_manager::assign($this->campaign, $mission, (int) $gone->id, '', '', 2);
+
+        $next = $this->generator->create_campaign($this->ose);
+        $DB->set_field('ose_campaign', 'previousid', $this->campaign->id, ['id' => $next->id]);
+        $next = $DB->get_record('ose_campaign', ['id' => $next->id]);
+        $this->generator->create_agent($next, ['lastname' => 'Durand', 'hrid' => 'M1']);
+        $this->assertSame([1, 1, 1], mission_manager::copy_from_previous($next, 2));
+        // Rejouée, la reprise ne duplique pas la mission.
+        $this->assertSame([0, 1, 1], mission_manager::copy_from_previous($next, 2));
+        $this->assertCount(1, mission_manager::missions((int) $next->id));
+    }
+
+    /**
+     * Activité mod_stage et ses référents.
+     *
+     * @param string $name Nom (promotion).
+     * @param array $pairs [[étudiant, enseignant]].
+     * @return int Activité.
+     */
+    private function stage(string $name, array $pairs): int {
+        global $DB;
+
+        $stageid = $DB->insert_record('stage', (object) ['course' => $this->course->id, 'name' => $name,
+            'timecreated' => time(), 'timemodified' => time()]);
+        foreach ($pairs as [$student, $teacher]) {
+            $DB->insert_record('stage_entry_teacher', (object) ['stageid' => $stageid, 'studentid' => $student->id,
+                'teacherid' => $teacher->id]);
+        }
+        return $stageid;
+    }
+
+    /**
+     * Référents : un instantané sur deux activités donne une ligne par couple ; rejoué sans
+     * changement, aucun nouveau lot ; un enseignant sans fiche est signalé.
+     */
+    public function test_stage_connector(): void {
+        global $DB;
+
+        if (!(new stage_connector())->is_configured()) {
+            $this->markTestSkipped('mod_stage n\'est pas installé sur ce site de test.');
+        }
+        [$agent, $teacher] = $this->agent_with_user('Martin');
+        $outsider = $this->getDataGenerator()->create_user(['lastname' => 'Externe', 'firstname' => 'Zoé']);
+        $s1 = $this->getDataGenerator()->create_user(['lastname' => 'Élève', 'firstname' => 'Un']);
+        $s2 = $this->getDataGenerator()->create_user(['lastname' => 'Élève', 'firstname' => 'Deux']);
+        $s3 = $this->getDataGenerator()->create_user(['lastname' => 'Élève', 'firstname' => 'Trois']);
+        $a1 = $this->stage('A1 2025-2026', [[$s1, $teacher], [$s2, $teacher]]);
+        $a2 = $this->stage('A2 2025-2026', [[$s3, $outsider]]);
+        $ignored = $this->stage('A3 autre année', [[$s3, $teacher]]);
+
+        $this->assertArrayHasKey($ignored, (new stage_connector())->activities());
+        // Sans activité choisie, rien n'est lu : échec dit, sans lot ni instantané.
+        $failed = sync_manager::run('stage', $this->campaign, 2);
+        $this->assertSame(sync_manager::RESULT_FAILED, $failed->result);
+        $this->assertSame(get_string('connectorerror:noactivity', 'mod_ose'), $failed->message);
+        $this->assertSame(0, $DB->count_records('ose_referent'));
+        $this->assertFalse((new stage_connector())->has_activities((int) $this->campaign->id));
+        sync_manager::set_options((int) $this->campaign->id, 'stage', ['activities' => [$a1, $a2]]);
+        $this->assertTrue((new stage_connector())->has_activities((int) $this->campaign->id));
+        $this->redirectMessages();
+        $sink = $this->redirectEvents();
+        $result = sync_manager::run('stage', $this->campaign, 2);
+        $this->assertSame(sync_manager::RESULT_CREATED, $result->result);
+        $this->assertSame(['count' => 3, 'unmatched' => 1, 'ignored' => 0], $result->snapshot);
+        $events = array_filter($sink->get_events(), static function ($event) {
+            return $event instanceof \mod_ose\event\referents_snapshot_saved;
+        });
+        $this->assertCount(1, $events);
+
+        $lines = $this->source_lines((int) $result->batchid);
+        $this->assertCount(3, $lines);
+        $statuses = array_count_values(array_column($lines, 'status'));
+        $this->assertSame(2, $statuses[analyser::STATUS_OK]);
+        $this->assertSame(1, $statuses[analyser::STATUS_ANOMALY]);
+        foreach ($lines as $line) {
+            if ($line->status === analyser::STATUS_OK) {
+                $this->assertEquals($agent->id, $line->agentid);
+                $this->assertSame('Enseignant référent', json_decode($line->data, true)['supervisiontype']);
+            } else {
+                $this->assertStringContainsString(get_string('sourceanomaly:noagentrecord', 'mod_ose'), $line->messages);
+            }
+        }
+
+        // Instantané : une ligne par couple, lisible par les autres modules.
+        $this->assertSame(3, $DB->count_records('ose_referent', ['campaignid' => $this->campaign->id]));
+        $this->assertCount(2, activity_tables::students_of_teacher((int) $teacher->id));
+        $this->assertSame('Martin Test', activity_tables::referents_of_student((int) $s1->id)[0]->teachername);
+
+        // Rejoué sans changement : pas de nouveau lot, instantané renouvelé.
+        $again = sync_manager::run('stage', $this->campaign, 2);
+        $this->assertSame(sync_manager::RESULT_UNCHANGED, $again->result);
+        $this->assertSame((int) $result->batchid, (int) $again->batchid);
+        $this->assertSame(3, $DB->count_records('ose_referent', ['campaignid' => $this->campaign->id]));
+
+        // Une attribution change dans mod_stage : nouveau lot. Rien n'a été écrit dans mod_stage.
+        $DB->delete_records('stage_entry_teacher', ['stageid' => $a2]);
+        $this->assertSame(sync_manager::RESULT_CREATED, sync_manager::run('stage', $this->campaign, 2)->result);
+        $this->assertSame(3, $DB->count_records('stage_entry_teacher'));
+        $this->assertSame(2, $DB->count_records('ose_referent', ['campaignid' => $this->campaign->id]));
+    }
+
+    /**
+     * Dossier mod_these.
+     *
+     * @param int $theseid Activité.
+     * @param \stdClass $student Étudiant.
+     * @param int $status État.
+     * @param int $date Soutenance.
+     * @param int $directorid Directeur.
+     * @param array $jury [[rôle, compte ou 0]].
+     * @param int $confidential 1 si confidentiel.
+     * @return int Dossier.
+     */
+    private function dossier(
+        int $theseid,
+        \stdClass $student,
+        int $status,
+        int $date,
+        int $directorid,
+        array $jury,
+        int $confidential = 0
+    ): int {
+        global $DB;
+
+        $id = $DB->insert_record('these_dossier', (object) ['theseid' => $theseid, 'userid' => $student->id,
+            'status' => $status, 'title' => 'Thèse de ' . $student->lastname, 'directorid' => $directorid,
+            'confidential' => $confidential, 'defensedate' => $date, 'timecreated' => time(), 'timemodified' => time()]);
+        foreach ($jury as $index => [$role, $userid]) {
+            $DB->insert_record('these_jury', (object) ['dossierid' => $id, 'juryrole' => $role,
+                'fullname' => 'Membre ' . $index, 'userid' => $userid, 'sortorder' => $index, 'timecreated' => time()]);
+        }
+        return $id;
+    }
+
+    /**
+     * Thèses : seules les soutenances de la période et de l'état minimal sont retenues ; un titre
+     * confidentiel n'est pas copié ; les membres sans compte sont comptés.
+     */
+    public function test_these_connector(): void {
+        global $DB;
+
+        if (!(new these_connector())->is_configured()) {
+            $this->markTestSkipped('mod_these n\'est pas installé sur ce site de test.');
+        }
+        [$agent, $teacher] = $this->agent_with_user('Directeur');
+        [, $president] = $this->agent_with_user('President');
+        $theseid = $DB->insert_record('these', (object) ['course' => $this->course->id, 'name' => 'Thèses',
+            'timecreated' => time(), 'timemodified' => time()]);
+        $inperiod = make_timestamp(2026, 3, 12);
+        $students = [];
+        foreach (['Alpha', 'Beta', 'Gamma', 'Delta'] as $name) {
+            $students[$name] = $this->getDataGenerator()->create_user(['lastname' => $name]);
+        }
+        // Retenue : programmée, dans la période ; un membre sans compte, un invité.
+        $kept = $this->dossier($theseid, $students['Alpha'], 90, $inperiod, (int) $teacher->id, [['president', $president->id],
+            ['member', 0], ['guest', 0], ['director', $teacher->id]], 1);
+        // Écartées : état trop bas, hors période, annulée.
+        $this->dossier($theseid, $students['Beta'], 60, $inperiod, (int) $teacher->id, []);
+        $this->dossier($theseid, $students['Gamma'], 100, make_timestamp(2027, 1, 10), (int) $teacher->id, []);
+        $this->dossier($theseid, $students['Delta'], -1, $inperiod, (int) $teacher->id, []);
+
+        sync_manager::set_options((int) $this->campaign->id, 'these', ['activities' => [$theseid]]);
+        $this->redirectMessages();
+        $result = sync_manager::run('these', $this->campaign, 2);
+        $this->assertSame(sync_manager::RESULT_CREATED, $result->result);
+        $this->assertSame(['count' => 2, 'unmatched' => 0, 'ignored' => 1], $result->snapshot);
+
+        $roles = activity_tables::rows(activity_tables::THESES, (int) $this->campaign->id);
+        $this->assertSame(['director', 'president'], array_values(array_unique(array_column($roles, 'role'))));
+        foreach ($roles as $role) {
+            $this->assertEquals($kept, $role->dossierid);
+            $this->assertSame('', $role->title, 'Titre confidentiel non copié.');
+        }
+        $this->assertCount(1, activity_tables::thesis_roles_of_teacher((int) $teacher->id));
+
+        $lines = $this->source_lines((int) $result->batchid);
+        $this->assertCount(2, $lines);
+        $types = [];
+        foreach ($lines as $line) {
+            $data = json_decode($line->data, true);
+            $types[$data['role']] = $data['supervisiontype'];
+            $this->assertSame('2026-03-12', $data['date']);
+        }
+        $settings = new settings((int) $this->campaign->id);
+        $this->assertSame($settings->text('these_role_director'), $types['director']);
+        $this->assertSame($settings->text('these_role_president'), $types['president']);
+
+        // État minimal abaissé : le dossier « Beta » entre aussi.
+        sync_manager::set_options((int) $this->campaign->id, 'these', ['activities' => [$theseid], 'minstatus' => 60]);
+        $this->assertSame(3, sync_manager::run('these', $this->campaign, 2)->snapshot['count']);
+        $this->assertSame((int) $agent->id, (int) $DB->get_field_select(
+            'ose_thesis_role',
+            'MAX(agentid)',
+            'campaignid = ? AND role = ?',
+            [$this->campaign->id, 'director']
+        ));
+    }
+
+    /**
+     * Confidentialité : missions, instantanés et preuves s'exportent et s'effacent avec la personne.
+     */
+    public function test_privacy(): void {
+        global $DB;
+
+        [$agent, $user] = $this->agent_with_user('Privé');
+        $context = \context_module::instance($this->ose->cmid);
+        $mission = mission_manager::save_mission($this->campaign, ['label' => 'Tutorat'], 2);
+        mission_manager::assign($this->campaign, $mission, (int) $agent->id, '3', '', 2);
+        $DB->insert_record('ose_referent', (object) ['campaignid' => $this->campaign->id, 'stageid' => 1,
+            'stagename' => 'A1', 'studentid' => 2, 'studentname' => 'Étudiant', 'teacherid' => $user->id,
+            'teachername' => 'Privé Test', 'agentid' => $agent->id, 'timesnapshot' => time()]);
+        $line = $this->generator->create_declaration_line($this->campaign, $agent, ['formation' => 'Formation initiale à la '
+            . 'pédagogie'], 'formations');
+        get_file_storage()->create_file_from_string(['contextid' => $context->id, 'component' => 'mod_ose',
+            'filearea' => proof::AREA, 'itemid' => $line->id, 'filepath' => '/', 'filename' => 'attestation.pdf'], '%PDF');
+
+        $this->assertContains((int) $context->id, array_map(
+            'intval',
+            \mod_ose\privacy\provider::get_contexts_for_userid((int) $user->id)->get_contextids()
+        ));
+        $contextlist = new \core_privacy\local\request\approved_contextlist($user, 'mod_ose', [$context->id]);
+        \mod_ose\privacy\provider::export_user_data($contextlist);
+        $writer = \core_privacy\local\request\writer::with_context($context);
+        $exported = $writer->get_data([get_string('privacy:path:activities', 'mod_ose')]);
+        $this->assertCount(1, $exported->missions);
+        $this->assertCount(1, $exported->referents);
+        $this->assertNotEmpty($writer->get_files([get_string('privacy:path:proofs', 'mod_ose'), (string) $line->id]));
+
+        \mod_ose\privacy\provider::delete_data_for_user($contextlist);
+        $this->assertSame(0, $DB->count_records('ose_mission_agent'));
+        $this->assertSame(0, $DB->count_records('ose_referent'));
+        $this->assertSame([], proof::files($context->id, (int) $line->id));
+        $this->assertSame(1, $DB->count_records('ose_mission'), 'Le catalogue reste.');
+    }
+
+    /**
+     * Services web : un tiers sans capacité est refusé ; l'enseignant lit ses propres lignes.
+     */
+    public function test_web_services_access(): void {
+        global $DB;
+
+        $teacher = $this->getDataGenerator()->create_user();
+        $other = $this->getDataGenerator()->create_user();
+        $now = time();
+        $DB->insert_record('ose_referent', (object) ['campaignid' => $this->campaign->id, 'stageid' => 1,
+            'stagename' => 'A1', 'studentid' => $other->id, 'studentname' => 'Étudiant', 'teacherid' => $teacher->id,
+            'teachername' => 'Enseignant', 'agentid' => null, 'timesnapshot' => $now]);
+        $this->getDataGenerator()->enrol_user($teacher->id, $this->course->id, 'student');
+        $this->getDataGenerator()->enrol_user($other->id, $this->course->id, 'student');
+
+        $this->setUser($teacher);
+        $result = \core_external\external_api::clean_returnvalue(
+            \mod_ose\external\get_referents::execute_returns(),
+            \mod_ose\external\get_referents::execute((int) $this->ose->cmid, 0, (int) $teacher->id)
+        );
+        $this->assertSame((int) $this->campaign->id, $result['campaignid']);
+        $this->assertCount(1, $result['referents']);
+
+        $this->setUser($other);
+        try {
+            \mod_ose\external\get_referents::execute((int) $this->ose->cmid, 0, (int) $teacher->id);
+            $this->fail('Un tiers sans capacité ne lit pas les référents d\'un autre.');
+        } catch (\required_capability_exception $error) {
+            $this->assertSame('nopermissions', $error->errorcode);
+        }
+        $this->expectException(\required_capability_exception::class);
+        \mod_ose\external\get_thesis_roles::execute((int) $this->ose->cmid);
+    }
+}

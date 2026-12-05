@@ -463,6 +463,36 @@
             "realised": []
         }
     ],
+    "trainings": [
+        {
+            "id": "pedagogie",
+            "label": "Formation initiale à la pédagogie",
+            "count": "mandatory",
+            "proof": "agent",
+            "description": "Obligatoire pour tout enseignant ; attestation versée par l'agent."
+        },
+        {
+            "id": "transitions",
+            "label": "Formation aux transitions écologiques",
+            "count": "mandatory",
+            "proof": "depositor",
+            "description": "Obligatoire ; attestations versées par le service de la formation (source S13)."
+        },
+        {
+            "id": "securite",
+            "label": "Formation à la sécurité",
+            "count": "info",
+            "proof": "depositor",
+            "description": "Pour information ; attestations du service de prévention."
+        },
+        {
+            "id": "autre",
+            "label": "Autre formation",
+            "count": "info",
+            "proof": "none",
+            "description": "Formation suivie pour information, sans preuve demandée."
+        }
+    ],
     "variables": [
         {
             "id": "div_deplacement",
@@ -643,6 +673,13 @@
             "id": "these_role_members",
             "label": "Type d'encadrement d'une thèse (S4) : membre du jury",
             "value": "Jury thèse, M2, Ing3 (hors encadrant et observateur)",
+            "unit": "",
+            "description": "Collecte des sources"
+        },
+        {
+            "id": "referent_type_encadrement",
+            "label": "Type d'encadrement d'un enseignant référent de stage (connecteur « stage »)",
+            "value": "Enseignant référent",
             "unit": "",
             "description": "Collecte des sources"
         },

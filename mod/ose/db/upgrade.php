@@ -229,5 +229,16 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026120900, 'ose');
     }
 
+    if ($oldversion < 2026121000) {
+        // Référentiels d'activités : missions et affectations, instantanés des référents de stage
+        // et des rôles de thèse.
+        foreach (['ose_mission', 'ose_mission_agent', 'ose_referent', 'ose_thesis_role'] as $name) {
+            if (!$dbman->table_exists($name)) {
+                $dbman->install_one_table_from_xmldb_file($CFG->dirroot . '/mod/ose/db/install.xml', $name);
+            }
+        }
+        upgrade_mod_savepoint(true, 2026121000, 'ose');
+    }
+
     return true;
 }

@@ -172,6 +172,14 @@ if (!$items) {
         case 'lists':
             array_push($table->head, get_string('configlistvalues', 'mod_ose'), get_string('configrealised', 'mod_ose'));
             break;
+        case 'trainings':
+            array_push(
+                $table->head,
+                get_string('configtrainingcount', 'mod_ose'),
+                get_string('configtrainingproof', 'mod_ose'),
+                get_string('configdescription', 'mod_ose')
+            );
+            break;
         case 'variables':
             array_push(
                 $table->head,
@@ -234,6 +242,14 @@ if (!$items) {
         switch ($section) {
             case 'lists':
                 array_push($row, s(implode(' · ', $item['values'])), s(implode(' · ', $item['realised'])));
+                break;
+            case 'trainings':
+                array_push(
+                    $row,
+                    get_string('configtrainingcount_' . $item['count'], 'mod_ose'),
+                    get_string('configtrainingproof_' . $item['proof'], 'mod_ose'),
+                    s($item['description'])
+                );
                 break;
             case 'variables':
                 array_push($row, s(config_manager::format_scalar($item['value'])), s($item['unit']), s($item['description']));

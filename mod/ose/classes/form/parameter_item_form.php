@@ -73,6 +73,15 @@ class parameter_item_form extends \moodleform {
                 $textarea('listvalues', 8);
                 $textarea('realised', 3);
                 break;
+            case 'trainings':
+                $counts = self::menu('configtrainingcount_', \mod_ose\local\activity\training::COUNTS);
+                $mform->addElement('select', 'count', get_string('configtrainingcount', 'mod_ose'), $counts);
+                $mform->addHelpButton('count', 'configtrainingcount', 'mod_ose');
+                $proofs = self::menu('configtrainingproof_', \mod_ose\local\activity\training::PROOFS);
+                $mform->addElement('select', 'proof', get_string('configtrainingproof', 'mod_ose'), $proofs);
+                $mform->addHelpButton('proof', 'configtrainingproof', 'mod_ose');
+                $textarea('description', 2);
+                break;
             case 'variables':
                 $text('value');
                 $text('unit');

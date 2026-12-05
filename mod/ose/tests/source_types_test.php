@@ -133,6 +133,11 @@ final class source_types_test extends \advanced_testcase {
                 ['agent' => $h, 'group' => 'Groupe Y'],
                 ['agent' => $v, 'group' => 'Groupe Y'],
             ], 2, 'agent', null],
+            'S13' => ['S13', [
+                ['agent' => $h, 'training' => 'Formation à la sécurité', 'title' => 'Habilitation', 'date' => '14/04/2026',
+                    'hours' => '7'],
+                ['agent' => $v, 'training' => 'Formation à la sécurité', 'date' => '15/04/2026'],
+            ], 2, 'agent', 'date'],
         ];
     }
 
@@ -232,11 +237,11 @@ final class source_types_test extends \advanced_testcase {
     }
 
     /**
-     * Les douze types existent, chacun avec sa classe, son intitulé et ses champs.
+     * Les treize types existent, chacun avec sa classe, son intitulé et ses champs.
      */
-    public function test_twelve_types(): void {
+    public function test_thirteen_types(): void {
         $codes = source_type::codes();
-        $this->assertSame(['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10', 'S11', 'S12'], $codes);
+        $this->assertSame(['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10', 'S11', 'S12', 'S13'], $codes);
         $this->assertSame($codes, array_keys(self::type_provider()));
         foreach ($codes as $code) {
             $type = $this->type($code);

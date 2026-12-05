@@ -29,6 +29,9 @@ class line_presenter {
     /** @var line_rules Règles de la campagne. */
     private $rules;
 
+    /** @var bool[]|null Lignes qui portent une preuve ; nul tant que les preuves ne sont pas montrées. */
+    private $withfiles = null;
+
     /**
      * Présentateur d'une campagne.
      *
@@ -36,6 +39,39 @@ class line_presenter {
      */
     public function __construct(line_rules $rules) {
         $this->rules = $rules;
+    }
+
+    /**
+     * Fait paraître l'état des preuves de formation : lignes du module qui portent un fichier.
+     *
+     * @param int $contextid Contexte du module.
+     * @return self
+     */
+    public function with_proofs(int $contextid): self {
+        $this->withfiles = \mod_ose\local\activity\proof::lines_with_files($contextid);
+        return $this;
+    }
+
+    /**
+     * Badge de preuve d'une ligne de formation, s'il y a lieu.
+     *
+     * @param \stdClass $line Ligne.
+     * @return array|null {label, class}
+     */
+    public function proof_badge(\stdClass $line): ?array {
+        if ($this->withfiles === null) {
+            return null;
+        }
+        $settings = $this->rules->settings;
+        if (\mod_ose\local\activity\proof::deposited($line)) {
+            return ['label' => get_string('proofdeposited', 'mod_ose'), 'class' => 'badge-success'];
+        }
+        if (!\mod_ose\local\activity\proof::expected($settings, $line)) {
+            return null;
+        }
+        return empty($this->withfiles[(int) $line->id])
+            ? ['label' => get_string('proofmissing', 'mod_ose'), 'class' => 'badge-warning']
+            : ['label' => get_string('proofgiven', 'mod_ose'), 'class' => 'badge-success'];
     }
 
     /**
@@ -62,6 +98,9 @@ class line_presenter {
         }
         if (in_array(line_rules::FLAG_EQTD_ENTERED, explode(',', (string) $line->flags), true)) {
             $badges[] = ['label' => get_string('lineeqtdentered', 'mod_ose'), 'class' => 'badge-secondary'];
+        }
+        if ($proof = $this->proof_badge($line)) {
+            $badges[] = $proof;
         }
         $messages = [];
         if ($line->status === line_rules::STATUS_INCOMPLETE) {
