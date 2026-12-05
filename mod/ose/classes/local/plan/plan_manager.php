@@ -318,6 +318,7 @@ class plan_manager {
             'origin' => self::ORIGIN_AGENT, 'data' => json_encode($data, JSON_UNESCAPED_UNICODE), 'deleted' => 0,
             'state' => self::LINE_PENDING, 'usermodified' => $USER->id, 'timecreated' => $now, 'timemodified' => $now];
         $line->id = $DB->insert_record('ose_plan_line', $line);
+        self::trace($campaign, 'plan_line_added', $line, null, $line->data);
         self::touch($plan);
         return [$DB->get_record('ose_plan_line', ['id' => $line->id]), []];
     }
@@ -350,9 +351,11 @@ class plan_manager {
         if ($line->origin === self::ORIGIN_ADMIN && !self::differs($data, (array) json_decode((string) $line->origdata, true))) {
             $state = self::LINE_ADMIN;
         }
-        $DB->update_record('ose_plan_line', (object) ['id' => $line->id, 'data' => json_encode($data, JSON_UNESCAPED_UNICODE),
+        $json = json_encode($data, JSON_UNESCAPED_UNICODE);
+        $DB->update_record('ose_plan_line', (object) ['id' => $line->id, 'data' => $json,
             'state' => $state, 'reason' => null, 'decidedby' => 0, 'timedecided' => 0, 'usermodified' => $USER->id,
             'timemodified' => time()]);
+        self::trace($campaign, 'plan_line_updated', $line, $line->data, $json);
         self::touch($plan);
         return [$DB->get_record('ose_plan_line', ['id' => $line->id]), []];
     }
@@ -374,6 +377,7 @@ class plan_manager {
         if (!self::allowed($campaign, 'delete', (string) $line->rubric, $line)) {
             throw new \moodle_exception('error:plannotallowed', 'mod_ose');
         }
+        self::trace($campaign, 'plan_line_deleted', $line, $line->data, null);
         if ($line->origin === self::ORIGIN_AGENT) {
             $DB->delete_records('ose_plan_line', ['id' => $line->id]);
         } else {
@@ -396,6 +400,7 @@ class plan_manager {
         if (!self::editable($campaign, $plan) || $line->origin !== self::ORIGIN_ADMIN) {
             throw new \moodle_exception('error:plannotopen', 'mod_ose');
         }
+        self::trace($campaign, 'plan_line_restored', $line, $line->data, $line->origdata);
         $DB->update_record('ose_plan_line', (object) ['id' => $line->id, 'deleted' => 0, 'data' => $line->origdata,
             'state' => self::LINE_ADMIN, 'reason' => null, 'decidedby' => 0, 'timedecided' => 0, 'usermodified' => $USER->id,
             'timemodified' => time()]);
@@ -498,7 +503,9 @@ class plan_manager {
         }
         $DB->update_record('ose_plan_line', $update);
         journal::add($campaign->oseid, $campaign->id, 'plan_line_decided', 'plan_line', $line->id, [
-            'agentid' => (int) $line->agentid, 'accept' => $accept, 'reason' => $reason]);
+            'agentid' => (int) $line->agentid, 'accept' => $accept, 'reason' => $reason, 'state' => $update->state,
+            'before' => json_decode((string) $line->data, true), 'after' => isset($update->data)
+                ? json_decode((string) $update->data, true) : json_decode((string) $line->data, true)]);
         $plan = $DB->get_record('ose_plan', ['id' => $line->planid], '*', MUST_EXIST);
         $agent = $DB->get_record('ose_agent', ['id' => $line->agentid], '*', MUST_EXIST);
         self::trigger(\mod_ose\event\plan_line_decided::class, $campaign, $plan, $agent);
@@ -648,5 +655,21 @@ class plan_manager {
      */
     private static function choices(line_rules $rules, array $field): array {
         return $rules->settings->list((string) $field['list']);
+    }
+
+    /**
+     * Garde la trace d'une action de l'enseignant sur son prévisionnel : valeurs avant et après.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param string $action Action du journal.
+     * @param \stdClass $line Ligne.
+     * @param string|null $before Valeurs avant, en JSON.
+     * @param string|null $after Valeurs après, en JSON.
+     */
+    private static function trace(\stdClass $campaign, string $action, \stdClass $line, ?string $before, ?string $after): void {
+        journal::add($campaign->oseid, $campaign->id, $action, 'plan_line', (int) $line->id, [
+            'agentid' => (int) $line->agentid, 'rubric' => (string) $line->rubric,
+            'before' => $before === null ? null : json_decode($before, true),
+            'after' => $after === null ? null : json_decode($after, true)]);
     }
 }

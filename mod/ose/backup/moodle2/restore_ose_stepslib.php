@@ -86,6 +86,7 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
                 'ose_thesis_role' => 'thesisroles/thesisrole',
                 'ose_plan' => 'plans/plan',
                 'ose_plan_line' => 'planlines/planline',
+                'ose_line_change' => 'linechanges/linechange',
             ];
             foreach ($prefill as $name => $path) {
                 $paths[] = new restore_path_element($name, '/activity/ose/campaigns/campaign/' . $path);
@@ -923,6 +924,25 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         }
         if ($data->planid && $data->agentid) {
             $DB->insert_record('ose_plan_line', $data);
+        }
+    }
+
+    /**
+     * Changement des sources sur une ligne publiée.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_line_change($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->lineid = (int) $this->get_mappingid('ose_line', $data->lineid, 0);
+        $data->runid = (int) $this->get_mappingid('ose_prefill_run', $data->runid, 0);
+        $data->decidedby = $this->mapped_user($data->decidedby);
+        if ($data->agentid) {
+            $DB->insert_record('ose_line_change', $data);
         }
     }
 

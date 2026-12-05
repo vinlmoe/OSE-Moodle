@@ -22,6 +22,7 @@ use mod_ose\local\prefill\controls;
 use mod_ose\local\prefill\generator;
 use mod_ose\local\prefill\proposals;
 use mod_ose\local\prefill\publisher;
+use mod_ose\local\prefill\source_changes;
 
 /**
  * Tests du préremplissage : génération, identifiants stables, reprise, propositions, contrôles,
@@ -855,5 +856,97 @@ final class prefill_test extends \advanced_testcase {
         $this->generate();
         $this->assertCount(1, $DB->get_records('ose_line', ['agentid' => $belier->id, 'origin' => 'establishment']));
         $this->assertSame(1, $DB->count_records('ose_notification', ['type' => 'complement', 'userid' => $belier->userid]));
+    }
+
+    /**
+     * Un document réimporté après la publication ne réécrit ni ne double une ligne de l'agent :
+     * le changement est consigné, l'agent reprend les nouvelles valeurs sauf les siennes, ou les
+     * garde ; tout est tracé (changement, historique de la ligne, journal).
+     */
+    public function test_reimport_keeps_agent_changes(): void {
+        global $DB;
+
+        $this->deposit_sources();
+        $this->generate();
+        $DB->set_field('ose_source_line', 'status', 'ignored', ['status' => 'unmatched']);
+        $belier = $this->agents['Bélier'];
+        publisher::publish($this->campaign, publisher::SCOPE_AGENT, (int) $belier->id);
+        // L'agent corrige ses heures et commente.
+        $mine = $DB->get_record('ose_line', ['agentid' => $belier->id, 'ref' => 'COURS_00001']);
+        $data = json_decode($mine->data, true);
+        $this->assertSame('Anatomie', $data['intitule']);
+        $data['heures'] = '3';
+        $data['commentaire'] = 'Une heure de plus';
+        $mine->data = json_encode($data, JSON_UNESCAPED_UNICODE);
+        $DB->update_record('ose_line', $mine);
+        $before = $DB->count_records('ose_line', ['agentid' => $belier->id]);
+
+        // Le document des cours est réimporté corrigé : même cours, autres heures, autre date.
+        $this->generator->create_accepted_batch($this->sources['S1'], [
+            $this->line('Bélier', ['cursus' => '', 'module' => 'M1', 'title' => 'Anatomie', 'hours' => '4', 'hourtype' => 'CM',
+                'context' => ''], [2026, 10, 12]),
+            $this->line('Bélier', ['cursus' => 'IUT', 'module' => 'M2', 'title' => 'Statistiques', 'hours' => '3',
+                'hourtype' => 'TD', 'context' => ''], [2026, 10, 6]),
+        ]);
+        $this->generate();
+
+        // Rien n'est ajouté ni réécrit : la ligne de l'agent est intacte, le changement est consigné.
+        $this->assertSame($before, $DB->count_records('ose_line', ['agentid' => $belier->id]));
+        $this->assertSame($mine->data, $DB->get_field('ose_line', 'data', ['id' => $mine->id]));
+        $changes = source_changes::for_agent((int) $this->campaign->id, (int) $belier->id, true);
+        $this->assertCount(1, $changes);
+        $change = reset($changes);
+        $this->assertSame(source_changes::KIND_CHANGED, $change->kind);
+        $this->assertEquals($mine->id, $change->lineid);
+        $this->assertNotSame('COURS_00001', $change->newref);
+        $preview = source_changes::preview($change, $DB->get_record('ose_line', ['id' => $mine->id]));
+        $this->assertSame(['line' => '3', 'source' => '4', 'kept' => true], $preview['heures']);
+        $this->assertFalse($preview['date']['kept']);
+        $this->assertTrue($DB->record_exists('ose_log', ['action' => 'line_source_changed', 'objectid' => $change->id]));
+
+        // Une génération de plus ne consigne ni n'ajoute rien de nouveau.
+        $this->generate();
+        $this->assertSame(1, $DB->count_records('ose_line_change', ['agentid' => $belier->id]));
+        $this->assertSame($before, $DB->count_records('ose_line', ['agentid' => $belier->id]));
+
+        // Seul l'agent décide, et seulement déclaration ouverte.
+        try {
+            source_changes::decide($this->campaign, (int) $change->id, true, (int) $this->users['Lenoir']->id);
+            $this->fail('Seul l\'agent décide.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:linenotyours', $e->errorcode);
+        }
+        $DB->set_field('ose_campaign', 'state', campaign_manager::STATE_DECLARATION, ['id' => $this->campaign->id]);
+        $DB->set_field('ose_campaign', 'declarationsdue', time() + WEEKSECS, ['id' => $this->campaign->id]);
+        $campaign = $DB->get_record('ose_campaign', ['id' => $this->campaign->id]);
+        $this->setUser($this->users['Bélier']);
+        $decided = source_changes::decide($campaign, (int) $change->id, true, (int) $this->users['Bélier']->id);
+        $this->assertSame(source_changes::STATE_APPLIED, $decided->state);
+        $after = $DB->get_record('ose_line', ['id' => $mine->id]);
+        $values = json_decode($after->data, true);
+        $this->assertSame('3', $values['heures'], 'Une valeur modifiée par l\'agent est gardée.');
+        $this->assertSame('Une heure de plus', $values['commentaire']);
+        $this->assertSame('2026-10-12', $values['date'], 'Une valeur que l\'agent n\'avait pas touchée est reprise.');
+        $this->assertSame($change->sourcedata, $after->origdata);
+        $this->assertEqualsCanonicalizing(['heures', 'commentaire'], source_changes::agent_fields($after));
+        $this->assertTrue($DB->record_exists('ose_line_history', ['lineid' => $mine->id, 'action' => 'source',
+            'userid' => $this->users['Bélier']->id]));
+        $this->assertSame(0, source_changes::pending_count((int) $campaign->id, (int) $belier->id));
+
+        // Le cours disparaît de la source : signalé une fois, la ligne reste.
+        $this->setAdminUser();
+        $this->generator->create_accepted_batch($this->sources['S1'], [
+            $this->line('Bélier', ['cursus' => 'IUT', 'module' => 'M2', 'title' => 'Statistiques', 'hours' => '3',
+                'hourtype' => 'TD', 'context' => ''], [2026, 10, 6]),
+        ]);
+        $this->generate();
+        $this->generate();
+        $removed = $DB->get_records('ose_line_change', ['lineid' => $mine->id, 'kind' => source_changes::KIND_REMOVED]);
+        $this->assertCount(1, $removed);
+        $this->assertTrue($DB->record_exists('ose_line', ['id' => $mine->id]));
+        $this->setUser($this->users['Bélier']);
+        $noted = source_changes::decide($campaign, (int) reset($removed)->id, true, (int) $this->users['Bélier']->id);
+        $this->assertSame(source_changes::STATE_KEPT, $noted->state, 'Une disparition se prend en note, sans rien changer.');
+        $this->assertSame($after->data, $DB->get_field('ose_line', 'data', ['id' => $mine->id]));
     }
 }

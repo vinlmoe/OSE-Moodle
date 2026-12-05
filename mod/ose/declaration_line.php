@@ -164,6 +164,14 @@ if ($editable) {
 echo ose_page_header($cm, $context, get_string('linetitle', 'mod_ose', (object) ['ref' => s($line->ref),
     'rubric' => format_string($rubric['label'])]));
 echo html_writer::div(ose_render_actions([get_string('back') => $returnurl], 'btn btn-secondary mr-1 mb-1'), 'mb-3');
+$pendingchange = ['lineid' => $line->id, 'state' => \mod_ose\local\prefill\source_changes::STATE_PENDING];
+if ($DB->record_exists('ose_line_change', $pendingchange)) {
+    // La source a changé depuis la publication : la ligne garde les valeurs de l'agent tant qu'il n'a pas décidé.
+    echo $OUTPUT->notification(get_string('linechange_online', 'mod_ose') . ' ' . html_writer::link(
+        new moodle_url('/mod/ose/line_changes.php', $base),
+        get_string('linechanges_open', 'mod_ose')
+    ), 'warning', false);
+}
 $presenter = (new line_presenter($rules))->with_proofs((int) $context->id);
 echo $OUTPUT->render_from_template('mod_ose/declaration_line_state', $presenter->state($line, $agent));
 if (!$rules->counts_for_service((string) $line->rubric)) {

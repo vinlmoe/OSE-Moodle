@@ -156,6 +156,15 @@ foreach ($bystatus as $rubricid => $rubriccounts) {
     }
 }
 echo declaration_view::header($cm, $campaign, $access, $declaration, $counts);
+// Un document réimporté après la publication n'a rien changé à la déclaration : l'agent décide.
+$sourcechanges = \mod_ose\local\prefill\source_changes::pending_count((int) $campaign->id, (int) $agent->id);
+if ($sourcechanges) {
+    $changesurl = new moodle_url('/mod/ose/line_changes.php', ['id' => $cm->id, 'campaignid' => $campaign->id]
+        + ($access->own ? [] : ['agentid' => $agent->id]));
+    $bannerkey = $access->own ? 'linechanges_banner' : 'linechanges_bannerreader';
+    $openlink = html_writer::link($changesurl, get_string('linechanges_open', 'mod_ose'), ['class' => 'btn btn-sm btn-primary']);
+    echo $OUTPUT->notification(get_string($bannerkey, 'mod_ose', $sourcechanges) . ' ' . $openlink, 'warning', false);
+}
 if ($access->hidden) {
     echo $OUTPUT->notification(get_string('declarationconfidential', 'mod_ose'), 'info', false);
 }

@@ -735,6 +735,35 @@
         <INDEX NAME="lineid" UNIQUE="false" FIELDS="lineid"/>
       </INDEXES>
     </TABLE>
+    <TABLE NAME="ose_line_change" COMMENT="Changements des sources sur une ligne deja publiee : jamais appliques sans l agent, jamais supprimes.">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="campaignid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="agentid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="lineid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Ligne de la declaration concernee."/>
+        <FIELD NAME="ref" TYPE="char" LENGTH="20" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="kind" TYPE="char" LENGTH="10" NOTNULL="true" SEQUENCE="false" COMMENT="changed (memes enseignement, autres valeurs) ou removed (plus dans les sources)."/>
+        <FIELD NAME="newref" TYPE="char" LENGTH="20" NOTNULL="false" SEQUENCE="false" COMMENT="Ligne preremplie qui porte les nouvelles valeurs."/>
+        <FIELD NAME="basedata" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Valeurs de la source a l arrivee de la ligne."/>
+        <FIELD NAME="sourcedata" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Nouvelles valeurs de la source."/>
+        <FIELD NAME="linedata" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Valeurs de la ligne de l agent au moment du constat."/>
+        <FIELD NAME="runid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Generation qui a constate le changement."/>
+        <FIELD NAME="state" TYPE="char" LENGTH="10" NOTNULL="true" DEFAULT="pending" SEQUENCE="false" COMMENT="pending, applied, kept ou closed."/>
+        <FIELD NAME="decidedby" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timedecided" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="campaignid" TYPE="foreign" FIELDS="campaignid" REFTABLE="ose_campaign" REFFIELDS="id"/>
+        <KEY NAME="agentid" TYPE="foreign" FIELDS="agentid" REFTABLE="ose_agent" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="lineid" UNIQUE="false" FIELDS="lineid"/>
+        <INDEX NAME="campaignid-state" UNIQUE="false" FIELDS="campaignid, state"/>
+      </INDEXES>
+    </TABLE>
     <TABLE NAME="ose_declaration" COMMENT="Etat de la declaration d un agent pour une campagne.">
       <FIELDS>
         <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>

@@ -94,6 +94,7 @@ class provider implements
             'ose_referent' => ['studentid', 'studentname', 'teacherid', 'teachername', 'agentid', 'timesnapshot'],
             'ose_plan' => ['agentid', 'state', 'timesubmitted', 'submittedby', 'decidedby'],
             'ose_plan_line' => ['agentid', 'data', 'origdata', 'reason', 'decidedby', 'usermodified'],
+            'ose_line_change' => ['agentid', 'basedata', 'sourcedata', 'linedata', 'state', 'decidedby', 'timedecided'],
             'ose_thesis_role' => ['studentid', 'studentname', 'title', 'defensedate', 'role', 'teacherid', 'teachername',
                 'agentid', 'timesnapshot'],
         ];
@@ -125,6 +126,7 @@ class provider implements
             "SELECT c.oseid, t.decidedby AS userid FROM {ose_plan} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.decidedby AS userid FROM {ose_plan_line} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.usermodified AS userid FROM {ose_plan_line} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.decidedby AS userid FROM {ose_line_change} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, c.usermodified AS userid FROM {ose_campaign} c",
             "SELECT l.oseid, l.userid FROM {ose_log} l",
             "SELECT c.oseid, r.userid FROM {ose_reopening} r JOIN {ose_campaign} c ON c.id = r.campaignid",
@@ -638,6 +640,19 @@ class provider implements
                 'data' => json_decode((string) $row->data, true), 'deleted' => transform::yesno((bool) $row->deleted),
                 'state' => $row->state, 'reason' => $row->reason];
         }
+        // Les changements des sources sur ses lignes publiées, et ce qu'il en a décidé.
+        $sql = "SELECT t.*, c.label
+                  FROM {ose_line_change} t
+                  JOIN {ose_agent} a ON a.id = t.agentid
+                  JOIN {ose_campaign} c ON c.id = t.campaignid
+                 WHERE c.oseid = :oseid AND a.userid = :userid
+              ORDER BY t.id";
+        foreach ($DB->get_records_sql($sql, $params) as $row) {
+            $activities['linechanges'][] = ['campaign' => $row->label, 'ref' => $row->ref, 'kind' => $row->kind,
+                'source' => json_decode((string) $row->sourcedata, true), 'yours' => json_decode((string) $row->linedata, true),
+                'state' => $row->state, 'date' => transform::datetime($row->timecreated),
+                'decided' => $row->timedecided ? transform::datetime($row->timedecided) : ''];
+        }
         $where = "WHERE c.oseid = :oseid AND (t.teacherid = :teacher OR t.studentid = :student) ORDER BY t.id";
         $params = ['oseid' => $oseid, 'teacher' => $userid, 'student' => $userid];
         $sql = "SELECT t.*, c.label FROM {ose_referent} t JOIN {ose_campaign} c ON c.id = t.campaignid $where";
@@ -849,7 +864,8 @@ class provider implements
         foreach (
             ['ose_prefill_line', 'ose_prefill_proposal', 'ose_line', 'ose_line_initial', 'ose_publication', 'ose_line_history',
                 'ose_declaration', 'ose_result', 'ose_recalc_item', 'ose_verif_line', 'ose_verif_decision', 'ose_verif_agent',
-                'ose_confirm_request', 'ose_arbitration', 'ose_individual', 'ose_cneca_fix', 'ose_plan_line', 'ose_plan'] as $table
+                'ose_confirm_request', 'ose_arbitration', 'ose_individual', 'ose_cneca_fix', 'ose_plan_line', 'ose_plan',
+                'ose_line_change'] as $table
         ) {
             $DB->delete_records_select(
                 $table,
@@ -923,7 +939,8 @@ class provider implements
             $DB->set_field_select('ose_campaign', $field, 0, "oseid = :oseid AND $sql", ['oseid' => $oseid] + $params);
         }
         // Ce qu'il a décidé ou modifié dans le prévisionnel amont des autres : dissocié.
-        $userfields = ['ose_plan' => ['submittedby', 'decidedby'], 'ose_plan_line' => ['decidedby', 'usermodified']];
+        $userfields = ['ose_plan' => ['submittedby', 'decidedby'], 'ose_plan_line' => ['decidedby', 'usermodified'],
+            'ose_line_change' => ['decidedby']];
         foreach ($userfields as $table => $fields) {
             foreach ($fields as $field) {
                 [$sql, $params] = $who($field);

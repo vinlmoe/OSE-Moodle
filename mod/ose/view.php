@@ -167,6 +167,13 @@ if (has_capability('mod/ose:declare', $context)) {
             $todo[] = [get_string('todoplan_' . $plan->state, 'mod_ose'), $planurl, get_string('todoplanview', 'mod_ose'), false];
         }
     }
+    if ($sheet) {
+        $sourcechanges = \mod_ose\local\prefill\source_changes::pending_count((int) $campaign->id, (int) $sheet->id);
+        if ($sourcechanges) {
+            $todo[] = [get_string('todolinechanges', 'mod_ose', $sourcechanges), new moodle_url('/mod/ose/line_changes.php', [
+                'id' => $cm->id, 'campaignid' => $campaign->id]), get_string('linechanges_open', 'mod_ose'), true];
+        }
+    }
     foreach ($selfsources as $selfsource) {
         $own = \mod_ose\local\source\batch_manager::current_own((int) $selfsource->id, (int) $USER->id);
         $text = get_string($own ? 'todoselfdone' : 'todoself', 'mod_ose', format_string($selfsource->title));

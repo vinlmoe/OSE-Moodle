@@ -165,6 +165,10 @@ foreach (proposals::KINDS as $kind) {
 }
 echo html_writer::alist($items);
 $links = [get_string('prefillproposalsall', 'mod_ose') => new moodle_url('/mod/ose/prefill_proposals.php', $params)];
+// Changements des sources sur les déclarations publiées, en attente des agents.
+$pendingchanges = $DB->count_records('ose_line_change', ['campaignid' => $campaign->id,
+    'state' => \mod_ose\local\prefill\source_changes::STATE_PENDING]);
+$links[get_string('linechanges_count', 'mod_ose', $pendingchanges)] = new moodle_url('/mod/ose/line_changes.php', $params);
 if (\mod_ose\local\plan\plan_manager::in_force($campaign)) {
     // Prévisionnel amont validé : comparatif des lignes prévues et préremplies.
     $links[get_string('plancompare', 'mod_ose')] = new moodle_url('/mod/ose/plan_compare.php', $params);

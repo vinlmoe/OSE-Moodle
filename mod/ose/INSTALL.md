@@ -902,13 +902,46 @@ déjà publié sont ajoutées à sa copie de travail avec l'origine « ajoutée 
 sans toucher aux lignes existantes ni à l'instantané, et l'agent en est prévenu. Sa page
 d'arrivée indique la date de publication, le nombre de lignes et celles ajoutées depuis.
 
+### Réimport d'une source : les modifications des agents sont préservées
+
+Une source corrigée et réimportée après la publication ne réécrit jamais une ligne déjà publiée.
+L'identifiant d'une ligne préremplie dépend de toutes ses données : une ligne corrigée en porte un
+nouveau. À la génération suivante, chaque ligne publiée d'origine administrative dont
+l'identifiant a disparu des sources est rapprochée, pour le même agent et la même rubrique, d'une
+ligne préremplie nouvelle selon les règles de rapprochement (`rules.json`), à partir des
+valeurs d'origine de la ligne :
+
+- **trouvée** : un changement « Source modifiée » est enregistré (`ose_line_change`) ; la ligne
+  nouvelle n'est pas ajoutée en double ; la ligne de l'agent garde ses valeurs ;
+- **non trouvée** : un changement « Retirée de la source » est enregistré ; la ligne reste dans
+  la déclaration, l'agent la supprime ou la garde lui-même ;
+- une source qui revient à l'identique clôt le changement en attente.
+
+L'agent voit un bandeau sur « Ma déclaration », une mention sur la ligne et, sur la page
+« Changements des sources » (`line_changes.php`), champ par champ : sa valeur, celle de la
+source et les champs qu'il avait modifiés. Il choisit :
+
+- **Reprendre les valeurs de la source** : seuls les champs qu'il n'avait pas modifiés prennent
+  la valeur nouvelle ; ceux qu'il avait modifiés gardent sa valeur. La ligne passe dans
+  l'historique avec l'action « Mise à jour depuis la source » ;
+- **Garder mes valeurs** (ou « Pris en compte » pour une ligne retirée) : rien ne change.
+
+Rien n'est appliqué sans l'agent, et seul l'agent décide, dans les phases où il peut modifier sa
+déclaration. Le gestionnaire (capacités de préremplissage, de vérification ou de gestion de la
+campagne) voit tous les changements, à décider ou décidés, avec l'auteur et la date de chaque
+décision, depuis la page « Préremplissage ». Chaque étape est aussi écrite au journal :
+`line_source_changed`, `line_source_removed`, `line_source_applied`, `line_source_kept`. Les
+lignes ajoutées par le complément entrent dans l'historique de la ligne avec l'action « ajout ».
+
 ### Sauvegarde et confidentialité
 
 Avec les données utilisateur, la sauvegarde emporte générations, identifiants, propositions,
 lignes préremplies, publications, instantanés, copies de travail et journal d'envoi : une
 instance restaurée ne renotifie personne. Sans les données utilisateur, rien de cela ne suit.
 L'export des données personnelles d'un agent comprend ses lignes de déclaration ; leur
-effacement supprime ses lignes, propositions, publications et instantanés.
+effacement supprime ses lignes, propositions, publications et instantanés. Les changements des
+sources suivent la même règle (exportés avec les données de l'agent, effacés avec elles ; l'auteur
+d'une décision est dissocié quand ses données sont effacées).
 
 ## 9. Déclaration des agents
 
@@ -1103,7 +1136,12 @@ clôture). Page « Prévisionnel amont » (`plan_admin.php`, `mod/ose:managecamp
   source des mêmes rubriques non prévues.
 
 Tables `ose_plan` et `ose_plan_line` ; sauvegardées avec les données utilisateur, exportées et
-effacées avec l'agent par l'API de confidentialité.
+effacées avec l'agent par l'API de confidentialité, supprimées avec l'activité.
+
+Chaque geste est tracé au journal de la campagne, avec les valeurs avant et après :
+`plan_line_added`, `plan_line_updated`, `plan_line_deleted`, `plan_line_restored` pour
+l'enseignant, `plan_line_decided` (décision, état, avant, après) pour la direction, en plus des
+changements d'état du prévisionnel de l'agent et de la campagne.
 
 ### Sauvegarde et confidentialité de la déclaration
 
@@ -1618,7 +1656,7 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/hp_parser_test.php` | Conversion des durées ; développement des périodes : date simple, numéro de série, plage, plages multiples, plage sur deux années civiles, cellules illisibles ; créneau avec ou sans heure |
 | `tests/hp_rules_test.php` | Jeu de règles 2025-2026 sur quarante séances couvrant chaque règle, résultat attendu ligne à ligne ; ordre, cumul, règle « sinon », règle désactivée ; enregistrement, contrôles, déplacement, export et reprise des règles ; fichier d'extraction et lignes non retenues ; contrôles et signalements ; compteurs, simulation sans écriture, reclassement du lot |
 | `tests/hal_connector_test.php` | Sur réponses enregistrées, sans appel réseau : attribution des publications, dédoublonnage, publications à vérifier et décisions gardées ; réglages par campagne ; bascule sur le cache ; reprise après une panne sans doublon ; rien d'écrit hors des lots ; tâche planifiée, connecteur non réglé, annuaire ; emploi du temps par le service |
-| `tests/prefill_test.php` | Génération complète sur cinq agents fictifs couvrant chaque rubrique, résultat attendu ligne à ligne, propositions P1 à P5, contrôles et synthèse comparée à la campagne précédente ; deux générations donnent les mêmes identifiants ; reprise après une panne au milieu de la génération ; décisions du validateur et mention d'arbitrage ; publication refusée tant qu'un contrôle bloquant reste, puis publiée avec ses envois ; instantané initial qu'aucune API ne modifie ; deux publications simultanées pour le même agent ne créent qu'une initiale et qu'un envoi ; complément après publication sans écraser la copie de travail |
+| `tests/prefill_test.php` | Génération complète sur cinq agents fictifs couvrant chaque rubrique, résultat attendu ligne à ligne, propositions P1 à P5, contrôles et synthèse comparée à la campagne précédente ; deux générations donnent les mêmes identifiants ; reprise après une panne au milieu de la génération ; décisions du validateur et mention d'arbitrage ; publication refusée tant qu'un contrôle bloquant reste, puis publiée avec ses envois ; instantané initial qu'aucune API ne modifie ; deux publications simultanées pour le même agent ne créent qu'une initiale et qu'un envoi ; complément après publication sans écraser la copie de travail ; réimport d'une source corrigée : aucune ligne en double, changement en attente, l'agent reprend les valeurs de la source sauf les champs qu'il avait modifiés, ligne retirée de la source signalée sans être supprimée |
 | `tests/plan_test.php` | Restrictions des sources saisies par l'enseignant ; un lot par enseignant, aucun ne remplace l'autre, accepté d'office s'il est conforme, anomalie hors des valeurs permises, ligne toujours attribuée au déposant ; prévisionnel amont : préremplissage administratif idempotent, modification rendue à l'origine, ajout, suppression, soumission, refus qui rétablit la proposition, validation ; fin d'année : ligne prévue retrouvée non doublée, ligne non retrouvée préremplie avec ses drapeaux, reprise qui ne double pas le prévisionnel, rien de changé sans prévisionnel validé ; machine d'états ; paramètres du gestionnaire (rubriques, droits, date limite, trois modes de validation, fin d'année, reconduction) |
 | `tests/no_hardcoded_values_test.php` | Aucun libellé, aucun nombre distinctif ni aucune formule du jeu livré dans le code (hors langues, tests et fichier de paramétrage) |
 | `tests/lang_test.php` | Chaînes françaises et anglaises : mêmes clés, même ordre, mêmes variables ; chaque état a ses libellés |

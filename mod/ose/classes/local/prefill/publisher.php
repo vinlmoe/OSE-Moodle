@@ -321,6 +321,9 @@ class publisher {
     public static function complement(\stdClass $campaign, \stdClass $run): int {
         global $DB, $USER;
 
+        $rules = new line_rules(new settings((int) $campaign->id));
+        // Un document réimporté ne réécrit ni ne double une ligne publiée : le changement est consigné pour l'agent.
+        $absorbed = array_flip(source_changes::detect($campaign, $run, $rules));
         $records = $DB->get_recordset_sql("SELECT pl.*
                                              FROM {ose_prefill_line} pl
                                              JOIN {ose_publication} p ON p.campaignid = pl.campaignid AND p.agentid = pl.agentid
@@ -329,14 +332,16 @@ class publisher {
                                          ORDER BY pl.agentid, pl.id", ['campaignid' => $campaign->id]);
         $now = time();
         $added = [];
-        $rules = new line_rules(new settings((int) $campaign->id));
         $agents = [];
         foreach ($records as $line) {
+            if (isset($absorbed[$line->ref])) {
+                continue;
+            }
             $agents[$line->agentid] = $agents[$line->agentid] ?? $DB->get_record('ose_agent', ['id' => $line->agentid]);
             if (!$agents[$line->agentid]) {
                 continue;
             }
-            line_store::insert(
+            $inserted = line_store::insert(
                 $rules,
                 $agents[$line->agentid],
                 ['rubric' => $line->rubric, 'ref' => $line->ref,
@@ -344,6 +349,7 @@ class publisher {
                 (int) $USER->id,
                 $now
             );
+            line_store::history(null, $inserted, 'add', (int) $USER->id, $now);
             $added[(int) $line->agentid] = ($added[(int) $line->agentid] ?? 0) + 1;
         }
         $records->close();

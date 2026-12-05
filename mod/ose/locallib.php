@@ -188,7 +188,7 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
     // Pages rattachées à une destination : elle reste mise en évidence quand on y travaille.
     $children = [
         'declaration.php' => ['view.php', 'declaration_line.php', 'declaration_add.php', 'declaration_submit.php',
-            'declaration_xlsx.php', 'declaration_calc.php'],
+            'declaration_xlsx.php', 'declaration_calc.php', 'line_changes.php'],
         'campaign.php' => ['declarations.php', 'campaign_reopen.php', 'forecast.php', 'recalc.php'],
         'deposits.php' => ['deposit.php', 'deposit_grid.php'],
         'plan.php' => ['plan_line.php'],

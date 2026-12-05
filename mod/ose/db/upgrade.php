@@ -297,5 +297,13 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026121301, 'ose');
     }
 
+    if ($oldversion < 2026121400) {
+        // Changements des sources sur les lignes déjà publiées, que l'agent reprend ou non.
+        if (!$dbman->table_exists('ose_line_change')) {
+            $dbman->install_one_table_from_xmldb_file($CFG->dirroot . '/mod/ose/db/install.xml', 'ose_line_change');
+        }
+        upgrade_mod_savepoint(true, 2026121400, 'ose');
+    }
+
     return true;
 }

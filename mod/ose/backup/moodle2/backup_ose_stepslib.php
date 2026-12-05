@@ -178,6 +178,9 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $planlines = new backup_nested_element('planlines');
         $planline = new backup_nested_element('planline', ['id'], ['planid', 'agentid', 'rubric', 'origin', 'prevref', 'data',
             'origdata', 'deleted', 'state', 'reason', 'decidedby', 'timedecided', 'usermodified', 'timecreated', 'timemodified']);
+        $linechanges = new backup_nested_element('linechanges');
+        $linechange = new backup_nested_element('linechange', ['id'], ['agentid', 'lineid', 'ref', 'kind', 'newref', 'basedata',
+            'sourcedata', 'linedata', 'runid', 'state', 'decidedby', 'timedecided', 'timecreated', 'timemodified']);
         $referents = new backup_nested_element('referents');
         $referent = new backup_nested_element('referent', ['id'], ['stageid', 'stagename', 'studentid', 'studentname',
             'teacherid', 'teachername', 'agentid', 'timesnapshot']);
@@ -246,7 +249,7 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
                 [$verifdecisions, $verifdecision], [$confirmrequests, $confirmrequest], [$individuals, $individual],
                 [$claims, $claim], [$cnecaeditions, $cnecaedition], [$cnecafixes, $cnecafix], [$missions, $mission],
                 [$missionagents, $missionagent], [$referents, $referent], [$thesisroles, $thesisrole], [$plans, $plan],
-                [$planlines, $planline]] as [$wrapper, $element]
+                [$planlines, $planline], [$linechanges, $linechange]] as [$wrapper, $element]
         ) {
             $campaign->add_child($wrapper);
             $wrapper->add_child($element);
@@ -316,6 +319,7 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
             $thesisrole->set_source_table('ose_thesis_role', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $plan->set_source_table('ose_plan', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $planline->set_source_table('ose_plan_line', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $linechange->set_source_table('ose_line_change', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
         }
 
         $campaign->annotate_ids('user', 'stateuser');
@@ -325,6 +329,7 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $plan->annotate_ids('user', 'decidedby');
         $planline->annotate_ids('user', 'decidedby');
         $planline->annotate_ids('user', 'usermodified');
+        $linechange->annotate_ids('user', 'decidedby');
         $campaign->annotate_ids('user', 'usermodified');
         $head->annotate_ids('user', 'userid');
         $sourcedef->annotate_ids('user', 'depositorid');

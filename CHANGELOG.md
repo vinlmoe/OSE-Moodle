@@ -6,6 +6,31 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+## mod_ose 0.13.1 — 2026-12-14
+
+Version 2026121400, alpha. Schéma : table `ose_line_change` (changements des sources sur les
+lignes publiées).
+
+### Ajouté
+
+- Réimport d'une source après la publication : une ligne publiée dont la source a été corrigée
+  n'est ni réécrite ni doublée. Le changement est enregistré ; l'agent voit, champ par champ, sa
+  valeur et celle de la source, puis reprend les valeurs de la source (sauf les champs qu'il avait
+  modifiés lui-même) ou garde les siennes. Une ligne retirée de la source est signalée et non
+  supprimée. Page « Changements des sources » pour l'agent et pour la gestion (qui a décidé,
+  quand), bandeau sur « Ma déclaration », mention sur la ligne, élément de l'encadré « À faire ».
+- Trace complète : journal `line_source_changed`, `line_source_removed`, `line_source_applied`,
+  `line_source_kept` ; action « Mise à jour depuis la source » dans l'historique de la ligne ;
+  les lignes ajoutées par le complément entrent dans l'historique ; chaque geste sur le
+  prévisionnel amont est journalisé avec les valeurs avant et après (`plan_line_added`,
+  `plan_line_updated`, `plan_line_deleted`, `plan_line_restored`, `plan_line_decided`).
+- Sauvegarde, restauration et API de confidentialité des changements des sources.
+
+### Corrigé
+
+- La suppression d'une activité efface aussi les tables du prévisionnel amont (`ose_plan`,
+  `ose_plan_line`).
+
 ## mod_ose 0.13.0 — 2026-12-13
 
 Version 2026121301, alpha. Schéma : champs `selfdeposit`, `restrictions` et `instructions` des
