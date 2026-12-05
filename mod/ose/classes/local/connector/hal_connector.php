@@ -34,7 +34,7 @@ use mod_ose\local\source\c2;
  */
 class hal_connector implements connector {
     /** @var string Champs demandés au service. */
-    const FIELDS = 'docid,halId_s,doiId_s,title_s,authFullName_s,journalTitle_s,producedDateY_i';
+    const FIELDS = 'docid,halId_s,doiId_s,title_s,authFullName_s,journalTitle_s,producedDateY_i,docType_s';
 
     /** @var int Nombre de résultats demandés pour la collection. */
     const COLLECTION_ROWS = 10000;
@@ -223,7 +223,7 @@ class hal_connector implements connector {
      * Documents d'une réponse, réduits aux champs conservés.
      *
      * @param string $response Réponse brute du service.
-     * @return array Liste de [halid, doi, title, authors, journal, year].
+     * @return array Liste de [halid, doi, title, authors, journal, year, doctype].
      * @throws connector_exception Si la réponse n'a pas la forme attendue.
      */
     public static function docs(string $response): array {
@@ -245,6 +245,7 @@ class hal_connector implements connector {
                 'authors' => implode(', ', array_map('strval', (array) ($doc['authFullName_s'] ?? []))),
                 'journal' => trim((string) ($doc['journalTitle_s'] ?? '')),
                 'year' => (string) ($doc['producedDateY_i'] ?? ''),
+                'doctype' => trim((string) ($doc['docType_s'] ?? '')),
             ];
         }
         return $docs;

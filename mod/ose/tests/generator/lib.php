@@ -404,4 +404,62 @@ class mod_ose_generator extends testing_module_generator {
         $DB->set_field('ose_declaration', 'state', declaration_manager::STATE_SUBMITTED, ['id' => $declaration->id]);
         \mod_ose\local\verification\verification_manager::refresh_agent((int) $campaign->id, (int) $agent->id);
     }
+    /**
+     * Ligne en vérification déjà décidée (jeu validé), sans passer par une déclaration : pour
+     * éprouver les sorties.
+     *
+     * @param stdClass $campaign Campagne.
+     * @param stdClass $agent Agent.
+     * @param string $rubric Rubrique.
+     * @param array $data Valeurs de la ligne.
+     * @param string $circuit Circuit.
+     * @param string $status État (validated par défaut).
+     * @param array $record Champs à changer (category, nature, excluded…).
+     * @return stdClass
+     */
+    public function create_validated_line(
+        stdClass $campaign,
+        stdClass $agent,
+        string $rubric,
+        array $data,
+        string $circuit,
+        string $status = 'validated',
+        array $record = []
+    ): stdClass {
+        global $DB, $USER;
+
+        $rank = $DB->count_records('ose_verif_line', ['campaignid' => $campaign->id]) + 1;
+        $settings = new \mod_ose\local\prefill\settings((int) $campaign->id);
+        $eqtd = $settings->eqtd($rubric, $settings->fields($rubric, $data) ?? $data, $agent);
+        $record = array_merge([
+            'campaignid' => $campaign->id, 'agentid' => $agent->id, 'lineid' => 0, 'initialid' => 0, 'arbitrationid' => 0,
+            'ref' => 'VAL-' . $rank, 'rubric' => $rubric, 'nature' => 'identical', 'category' => 'ssp', 'uncertain' => 0,
+            'declaredeqtd' => $eqtd, 'initialeqtd' => $eqtd, 'autostatus' => $status, 'autocircuit' => $circuit,
+            'autorule' => '', 'status' => $status, 'circuit' => $circuit, 'source' => 'auto', 'decisionid' => 0,
+            'data' => json_encode(['rubric' => $rubric, 'values' => $data], JSON_UNESCAPED_UNICODE), 'eqtd' => $eqtd,
+            'replacedby' => 0, 'excluded' => 0, 'version' => 1, 'timemodified' => time(), 'usermodified' => $USER->id,
+        ], $record);
+        $id = $DB->insert_record('ose_verif_line', (object) $record);
+        return $DB->get_record('ose_verif_line', ['id' => $id], '*', MUST_EXIST);
+    }
+
+    /**
+     * Clôt la vérification d'un agent (état validé) et recalcule son jeu validé, bilan compris.
+     *
+     * @param stdClass $campaign Campagne.
+     * @param stdClass $agent Agent.
+     * @param float|null $leaveeqtd eqTD de congé fixé par le validateur.
+     */
+    public function validate_agent(stdClass $campaign, stdClass $agent, ?float $leaveeqtd = null): void {
+        global $DB, $USER;
+
+        $record = \mod_ose\local\verification\verification_manager::agent_record((int) $campaign->id, (int) $agent->id);
+        $DB->update_record('ose_verif_agent', (object) ['id' => $record->id, 'state' => 'validated', 'leaveeqtd' => $leaveeqtd,
+            'userid' => $USER->id, 'timevalidated' => time(), 'timemodified' => time()]);
+        \mod_ose\local\calc\result_store::refresh_agent(
+            (int) $campaign->id,
+            (int) $agent->id,
+            [\mod_ose\local\calc\campaign_calculator::KIND_VALIDATED]
+        );
+    }
 }

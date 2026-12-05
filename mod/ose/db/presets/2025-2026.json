@@ -304,6 +304,163 @@
                 "innovation"
             ],
             "realised": []
+        },
+        {
+            "id": "formations_obligatoires",
+            "label": "Formations obligatoires",
+            "values": [
+                "Formation initiale à la pédagogie",
+                "Formation aux transitions écologiques"
+            ],
+            "realised": []
+        },
+        {
+            "id": "cneca_types_cours",
+            "label": "CNECA · types d'heure « Cours »",
+            "values": [
+                "CM",
+                "CM Asynchrone"
+            ],
+            "realised": []
+        },
+        {
+            "id": "cneca_types_tdtp",
+            "label": "CNECA · types d'heure « TD/TP »",
+            "values": [
+                "TD",
+                "TP",
+                "TD Asynchrone"
+            ],
+            "realised": []
+        },
+        {
+            "id": "cneca_types_tc",
+            "label": "CNECA · types d'heure « TC »",
+            "values": [
+                "TC",
+                "TC été"
+            ],
+            "realised": []
+        },
+        {
+            "id": "cneca_cursus_licence",
+            "label": "CNECA · cursus de niveau licence",
+            "values": [
+                "IUT",
+                "Licence Pro"
+            ],
+            "realised": []
+        },
+        {
+            "id": "cneca_cursus_master",
+            "label": "CNECA · cursus de niveau master",
+            "values": [
+                "Master RAPC"
+            ],
+            "realised": []
+        },
+        {
+            "id": "cneca_circuits_fc",
+            "label": "CNECA · circuits de formation continue rémunérée",
+            "values": [
+                "fc",
+                "ensv"
+            ],
+            "realised": []
+        },
+        {
+            "id": "cneca_enc_stages",
+            "label": "CNECA · encadrement de stages",
+            "values": [
+                "Stage en exploitation agricole A2 et stage A1 du cursus vétérinaire",
+                "Stage en exploitation agricole A1 cursus ingénieur",
+                "Stage entreprise agroalimentaire A2 cursus ingénieur",
+                "Stage pré-optionnel A2 cursus ingénieur",
+                "Stage de fin d'étude A3 cursus ingénieur",
+                "Stage de licence pro, M1, M2 d'étudiants extérieurs (par mois)",
+                "Coordination des stages en exploitation agricole"
+            ],
+            "realised": []
+        },
+        {
+            "id": "cneca_enc_memoires",
+            "label": "CNECA · mémoires de fin d'étude et thèses vétérinaires",
+            "values": [
+                "Directeur de thèse ou 1er assesseur de thèse d'exercice vétérinaire"
+            ],
+            "realised": []
+        },
+        {
+            "id": "cneca_enc_biblio",
+            "label": "CNECA · travaux bibliographiques",
+            "values": [
+                "Travaux de synthèse bibliographique"
+            ],
+            "realised": []
+        },
+        {
+            "id": "cneca_enc_non_biblio",
+            "label": "CNECA · travaux non bibliographiques",
+            "values": [
+                "Projet collectif avec grande autonomie des étudiants",
+                "VAE accompagnement individualisé",
+                "VAE travail individuel de rattrapage"
+            ],
+            "realised": []
+        },
+        {
+            "id": "cneca_enc_tutorats",
+            "label": "CNECA · tutorats",
+            "values": [
+                "Enseignant référent",
+                "Enseignant référent redoublant",
+                "Tutorat d'apprenti ou de contrat de professionnalisation"
+            ],
+            "realised": []
+        },
+        {
+            "id": "cneca_enc_residents",
+            "label": "CNECA · résidents et DESV",
+            "values": [
+                "Encadrement individuel d'un résident ou d'un étudiant en DESV"
+            ],
+            "realised": []
+        },
+        {
+            "id": "cneca_enc_orientation",
+            "label": "CNECA · orientation professionnelle",
+            "values": [
+                "Activités d'orientation active et professionnelle"
+            ],
+            "realised": []
+        },
+        {
+            "id": "cneca_enc_jurys",
+            "label": "CNECA · jurys",
+            "values": [
+                "Jury thèse, M2, Ing3 (hors encadrant et observateur)",
+                "Président thèse, M2, Ing3 (hors encadrant et observateur)",
+                "Jury licence",
+                "Autres jurys"
+            ],
+            "realised": []
+        },
+        {
+            "id": "cneca_enc_licence",
+            "label": "CNECA · encadrements de niveau licence",
+            "values": [
+                "Jury licence",
+                "Stage de licence pro, M1, M2 d'étudiants extérieurs (par mois)"
+            ],
+            "realised": []
+        },
+        {
+            "id": "cneca_enc_doctorat",
+            "label": "CNECA · encadrements de niveau doctorat",
+            "values": [
+                "Encadrement individuel d'un résident ou d'un étudiant en DESV"
+            ],
+            "realised": []
         }
     ],
     "variables": [
@@ -684,6 +841,174 @@
             "value": "type_encadrement,type_innovation,statut_reunion",
             "unit": "",
             "description": "Vérification : type saisi quand une ligne est déplacée vers une rubrique d'activité"
+        },
+        {
+            "id": "circuit_conge",
+            "label": "Circuit des congés spéciaux",
+            "value": "conge_special",
+            "unit": "",
+            "description": "Colonne CongSpe du bilan de paiement."
+        },
+        {
+            "id": "circuit_fc",
+            "label": "Circuit de la formation continue rémunérée",
+            "value": "fc",
+            "unit": "",
+            "description": "Tableaux de bord : charge « formation continue »."
+        },
+        {
+            "id": "seuil_ecart_bilan",
+            "label": "Seuil d'écart avec la campagne précédente",
+            "value": 30,
+            "unit": "eqTD",
+            "description": "Au-delà, la ligne du bilan porte le badge « à regarder »."
+        },
+        {
+            "id": "delai_reclamation_mois",
+            "label": "Délai de réclamation",
+            "value": 2,
+            "unit": "mois",
+            "description": "Compté à partir de la mise à disposition de l'OSE individuel."
+        },
+        {
+            "id": "champ_module",
+            "label": "Champ du module",
+            "value": "module",
+            "unit": "",
+            "description": "Synthèse par module de l'OSE individuel."
+        },
+        {
+            "id": "champ_cursus",
+            "label": "Champ du cursus",
+            "value": "cursus",
+            "unit": "",
+            "description": "Détail des lignes du bilan et de l'OSE individuel."
+        },
+        {
+            "id": "champ_intitule",
+            "label": "Champ de l'intitulé",
+            "value": "intitule",
+            "unit": "",
+            "description": "Détail des lignes du bilan et de l'OSE individuel."
+        },
+        {
+            "id": "champ_date",
+            "label": "Champ de la date",
+            "value": "date",
+            "unit": "",
+            "description": "Répartition par mois de l'année universitaire."
+        },
+        {
+            "id": "champ_formation",
+            "label": "Champ de l'intitulé de formation",
+            "value": "formation",
+            "unit": "",
+            "description": "Formations suivies et obligatoires."
+        },
+        {
+            "id": "champ_formation_realisee",
+            "label": "Champ « formation réalisée »",
+            "value": "realisee",
+            "unit": "",
+            "description": ""
+        },
+        {
+            "id": "champ_reference",
+            "label": "Champ de la référence d'une publication",
+            "value": "reference",
+            "unit": "",
+            "description": ""
+        },
+        {
+            "id": "champ_annee",
+            "label": "Champ de l'année d'une publication",
+            "value": "annee",
+            "unit": "",
+            "description": ""
+        },
+        {
+            "id": "champ_type_encadrement",
+            "label": "Champ du type d'encadrement",
+            "value": "type_encadrement",
+            "unit": "",
+            "description": "Thèses et jurys de l'OSE individuel."
+        },
+        {
+            "id": "champ_etudiant",
+            "label": "Champ de l'étudiant",
+            "value": "etudiant",
+            "unit": "",
+            "description": ""
+        },
+        {
+            "id": "champ_titre",
+            "label": "Champ du titre",
+            "value": "titre",
+            "unit": "",
+            "description": ""
+        },
+        {
+            "id": "rubrique_formations",
+            "label": "Rubrique des formations suivies",
+            "value": "formations",
+            "unit": "",
+            "description": ""
+        },
+        {
+            "id": "rubrique_expertises",
+            "label": "Rubrique des expertises",
+            "value": "expertises",
+            "unit": "",
+            "description": ""
+        },
+        {
+            "id": "rubrique_publications",
+            "label": "Rubrique des publications",
+            "value": "publications",
+            "unit": "",
+            "description": ""
+        },
+        {
+            "id": "rubrique_encadrement",
+            "label": "Rubrique de l'encadrement",
+            "value": "encadrement",
+            "unit": "",
+            "description": ""
+        },
+        {
+            "id": "seuil_similarite_titre",
+            "label": "Similarité de titre pour reconnaître une publication HAL",
+            "value": 0.8,
+            "unit": "",
+            "description": "Entre 0 et 1, quand la publication n'a pas de DOI."
+        },
+        {
+            "id": "annees_publications",
+            "label": "Années de publications présentées",
+            "value": 4,
+            "unit": "ans",
+            "description": ""
+        },
+        {
+            "id": "statuts_cneca",
+            "label": "Statuts concernés par le tableau CNECA",
+            "value": "EC",
+            "unit": "",
+            "description": "Liste séparée par des virgules."
+        },
+        {
+            "id": "cneca_colonne_defaut",
+            "label": "Colonne CNECA par défaut",
+            "value": "master",
+            "unit": "",
+            "description": "Colonne d'une ligne qu'aucune condition de colonne ne classe."
+        },
+        {
+            "id": "seuil_export_differe",
+            "label": "Nombre d'agents au-delà duquel un export est préparé en tâche de fond",
+            "value": 100,
+            "unit": "agents",
+            "description": ""
         }
     ],
     "tables": [
@@ -1053,6 +1378,155 @@
                         "*"
                     ],
                     "value": "intitule,date"
+                }
+            ]
+        },
+        {
+            "id": "nature_activite",
+            "label": "Nature d'activité d'une rubrique (OSE individuel)",
+            "keys": [
+                "rubrique"
+            ],
+            "rows": [
+                {
+                    "keys": [
+                        "enseignement"
+                    ],
+                    "value": "Enseignement en formation initiale"
+                },
+                {
+                    "keys": [
+                        "fc_chels"
+                    ],
+                    "value": "Formation continue"
+                },
+                {
+                    "keys": [
+                        "encadrement"
+                    ],
+                    "value": "Encadrement"
+                },
+                {
+                    "keys": [
+                        "missions"
+                    ],
+                    "value": "Missions"
+                },
+                {
+                    "keys": [
+                        "reunions"
+                    ],
+                    "value": "Réunions"
+                },
+                {
+                    "keys": [
+                        "coordination"
+                    ],
+                    "value": "Coordination"
+                },
+                {
+                    "keys": [
+                        "visites"
+                    ],
+                    "value": "Visites et innovation"
+                },
+                {
+                    "keys": [
+                        "innovation"
+                    ],
+                    "value": "Visites et innovation"
+                }
+            ]
+        },
+        {
+            "id": "nature_circuit",
+            "label": "Nature d'activité imposée par le circuit (OSE individuel)",
+            "keys": [
+                "circuit"
+            ],
+            "rows": [
+                {
+                    "keys": [
+                        "fc"
+                    ],
+                    "value": "Formation continue"
+                },
+                {
+                    "keys": [
+                        "ensv"
+                    ],
+                    "value": "Formation continue"
+                },
+                {
+                    "keys": [
+                        "chels"
+                    ],
+                    "value": "Formation continue"
+                },
+                {
+                    "keys": [
+                        "conge_special"
+                    ],
+                    "value": "Congés"
+                }
+            ]
+        },
+        {
+            "id": "motifs_non_comptes",
+            "label": "Motif d'une déclaration non comptée",
+            "keys": [
+                "champ",
+                "valeur"
+            ],
+            "rows": [
+                {
+                    "keys": [
+                        "realise",
+                        "Non"
+                    ],
+                    "value": "Non réalisée"
+                },
+                {
+                    "keys": [
+                        "realise",
+                        "Par un autre enseignant"
+                    ],
+                    "value": "Réalisée par un autre enseignant"
+                },
+                {
+                    "keys": [
+                        "realise",
+                        "Pas cette année (pour le prévisionnel)"
+                    ],
+                    "value": "Non réalisée"
+                },
+                {
+                    "keys": [
+                        "realise",
+                        "A confirmer"
+                    ],
+                    "value": "Non confirmée"
+                },
+                {
+                    "keys": [
+                        "presence",
+                        "Non"
+                    ],
+                    "value": "Absence à la réunion"
+                },
+                {
+                    "keys": [
+                        "presence",
+                        "Oui, mais inclus dans une mission"
+                    ],
+                    "value": "Incluse dans une mission"
+                },
+                {
+                    "keys": [
+                        "presence",
+                        "A confirmer"
+                    ],
+                    "value": "Non confirmée"
                 }
             ]
         }
@@ -1961,17 +2435,17 @@
             "id": "chels",
             "label": "CHELS",
             "formula": "contexte = \"CHELS\"",
-            "description": "[À CONFIRMER] reconnaissance par le contexte de la ligne",
+            "description": "[À CONFIRMER] reconnaissance par le contexte de la ligne Affiché pour information, hors paiement (script de paiement 2025-2026).",
             "column": "CHELS",
-            "role": "paid"
+            "role": "info"
         },
         {
             "id": "rapc",
             "label": "RAPC",
             "formula": "",
-            "description": "[À CONFIRMER] règle de reconnaissance à fixer : attribué par le validateur",
+            "description": "[À CONFIRMER] règle de reconnaissance à fixer : attribué par le validateur Affiché pour information, hors paiement (script de paiement 2025-2026).",
             "column": "RAPC",
-            "role": "paid"
+            "role": "info"
         },
         {
             "id": "ensv",
@@ -2211,6 +2685,233 @@
             "description": "Comparaison sur le total plafonné de l'agent"
         }
     ],
-    "cneca": [],
+    "payment": [
+        {
+            "id": "service_du",
+            "label": "Service",
+            "formula": "obligation_service",
+            "description": "Obligation de service de l'agent (indicateur de synthèse).",
+            "role": "service"
+        },
+        {
+            "id": "plafond_hc_paiement",
+            "label": "Plafond HC",
+            "formula": "plafond_hc",
+            "description": "",
+            "role": "ceiling"
+        },
+        {
+            "id": "tc_ete_paye",
+            "label": "TCetepaye",
+            "formula": "MIN(tcete; plafond_tc_ete)",
+            "description": "TC d'été payés, dans la limite du plafond.",
+            "role": "summer"
+        },
+        {
+            "id": "sous_plafond_paye",
+            "label": "Sous plafond",
+            "formula": "sous_plafond + MAX(tcete - plafond_tc_ete; 0)",
+            "description": "Les TC d'été au-delà du plafond rejoignent le sous plafond.",
+            "role": ""
+        },
+        {
+            "id": "solde",
+            "label": "Solde",
+            "formula": "sous_plafond_paye + congspe - service_du",
+            "description": "",
+            "role": "balance"
+        },
+        {
+            "id": "hc",
+            "label": "HC",
+            "formula": "MIN(MAX(solde; 0); plafond_hc_paiement)",
+            "description": "Heures complémentaires sous plafond.",
+            "role": "hc"
+        },
+        {
+            "id": "h_derog",
+            "label": "Heures dérogatoires",
+            "formula": "derogatoires + tc_ete_paye",
+            "description": "Circuits « dérogatoire payé » et TC d'été payés.",
+            "role": "derog"
+        },
+        {
+            "id": "hc_derog",
+            "label": "HC_derog",
+            "formula": "MAX(h_derog + MIN(solde; 0); 0)",
+            "description": "Les dérogatoires comblent d'abord un solde négatif.",
+            "role": "hcderog"
+        },
+        {
+            "id": "heqtd_a_payer",
+            "label": "heqTD à payer",
+            "formula": "hc + hc_derog",
+            "description": "",
+            "role": "total"
+        }
+    ],
+    "cneca": [
+        {
+            "id": "cours",
+            "label": "Cours",
+            "formula": "DANS(rubrique; LISTE(\"rubriques_cours\")) ET DANS(type_heure; LISTE(\"cneca_types_cours\"))",
+            "description": "",
+            "axis": "row"
+        },
+        {
+            "id": "td_tp",
+            "label": "TD/TP",
+            "formula": "DANS(rubrique; LISTE(\"rubriques_cours\")) ET DANS(type_heure; LISTE(\"cneca_types_tdtp\"))",
+            "description": "",
+            "axis": "row"
+        },
+        {
+            "id": "tc",
+            "label": "TC",
+            "formula": "DANS(rubrique; LISTE(\"rubriques_cours\")) ET DANS(type_heure; LISTE(\"cneca_types_tc\"))",
+            "description": "",
+            "axis": "row"
+        },
+        {
+            "id": "autres_enseignement",
+            "label": "Autres heures d'enseignement",
+            "formula": "DANS(rubrique; LISTE(\"rubriques_cours\"))",
+            "description": "",
+            "axis": "row"
+        },
+        {
+            "id": "sous_total_enseignement",
+            "label": "Sous-total enseignement",
+            "formula": "",
+            "description": "",
+            "axis": "subtotal"
+        },
+        {
+            "id": "organisation_visites",
+            "label": "Organisation de visites pédagogiques",
+            "formula": "rubrique = \"visites\"",
+            "description": "[À CONFIRMER] toutes les visites déclarées sont classées ici.",
+            "axis": "row"
+        },
+        {
+            "id": "accompagnement_visites",
+            "label": "Accompagnement de visites ou voyages d'études",
+            "formula": "FAUX",
+            "description": "[À CONFIRMER] alimentée par correction de ventilation.",
+            "axis": "row"
+        },
+        {
+            "id": "stages",
+            "label": "Encadrement de stages",
+            "formula": "rubrique = \"encadrement\" ET DANS(type_encadrement; LISTE(\"cneca_enc_stages\"))",
+            "description": "",
+            "axis": "row"
+        },
+        {
+            "id": "memoires_theses",
+            "label": "Encadrement de mémoires de fin d'étude / thèses vétérinaires",
+            "formula": "rubrique = \"encadrement\" ET DANS(type_encadrement; LISTE(\"cneca_enc_memoires\"))",
+            "description": "",
+            "axis": "row"
+        },
+        {
+            "id": "travaux_biblio",
+            "label": "Encadrement de travaux bibliographiques",
+            "formula": "rubrique = \"encadrement\" ET DANS(type_encadrement; LISTE(\"cneca_enc_biblio\"))",
+            "description": "",
+            "axis": "row"
+        },
+        {
+            "id": "travaux_non_biblio",
+            "label": "Encadrement de travaux non bibliographiques",
+            "formula": "rubrique = \"encadrement\" ET DANS(type_encadrement; LISTE(\"cneca_enc_non_biblio\"))",
+            "description": "",
+            "axis": "row"
+        },
+        {
+            "id": "tutorats",
+            "label": "Tutorats",
+            "formula": "rubrique = \"encadrement\" ET DANS(type_encadrement; LISTE(\"cneca_enc_tutorats\"))",
+            "description": "",
+            "axis": "row"
+        },
+        {
+            "id": "residents_desv",
+            "label": "Encadrement de résidents/DESV",
+            "formula": "rubrique = \"encadrement\" ET DANS(type_encadrement; LISTE(\"cneca_enc_residents\"))",
+            "description": "",
+            "axis": "row"
+        },
+        {
+            "id": "orientation",
+            "label": "Activité d'orientation professionnelle",
+            "formula": "rubrique = \"encadrement\" ET DANS(type_encadrement; LISTE(\"cneca_enc_orientation\"))",
+            "description": "",
+            "axis": "row"
+        },
+        {
+            "id": "jurys",
+            "label": "Membre de jurys",
+            "formula": "rubrique = \"encadrement\" ET DANS(type_encadrement; LISTE(\"cneca_enc_jurys\"))",
+            "description": "",
+            "axis": "row"
+        },
+        {
+            "id": "innovations",
+            "label": "Innovations pédagogiques",
+            "formula": "rubrique = \"innovation\"",
+            "description": "",
+            "axis": "row"
+        },
+        {
+            "id": "coordination_module",
+            "label": "Coordination de module",
+            "formula": "rubrique = \"coordination\"",
+            "description": "",
+            "axis": "row"
+        },
+        {
+            "id": "reunions_cneca",
+            "label": "Réunions",
+            "formula": "rubrique = \"reunions\"",
+            "description": "",
+            "axis": "row"
+        },
+        {
+            "id": "missions_cneca",
+            "label": "Missions",
+            "formula": "rubrique = \"missions\"",
+            "description": "",
+            "axis": "row"
+        },
+        {
+            "id": "licence",
+            "label": "Licence",
+            "formula": "DANS(cursus; LISTE(\"cneca_cursus_licence\")) OU DANS(type_encadrement; LISTE(\"cneca_enc_licence\"))",
+            "description": "",
+            "axis": "column"
+        },
+        {
+            "id": "master",
+            "label": "Master",
+            "formula": "DANS(cursus; LISTE(\"cneca_cursus_master\"))",
+            "description": "",
+            "axis": "column"
+        },
+        {
+            "id": "doctorat",
+            "label": "Doctorat",
+            "formula": "DANS(type_encadrement; LISTE(\"cneca_enc_doctorat\"))",
+            "description": "[À CONFIRMER] niveau des encadrements de résidents et DESV.",
+            "axis": "column"
+        },
+        {
+            "id": "fc_remuneree",
+            "label": "FC rémunérée",
+            "formula": "DANS(circuit; LISTE(\"cneca_circuits_fc\"))",
+            "description": "Circuits de validation marqués « formation continue rémunérée ».",
+            "axis": "column"
+        }
+    ],
     "hints": []
 }

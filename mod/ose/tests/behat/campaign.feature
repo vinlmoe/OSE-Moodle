@@ -83,7 +83,8 @@ Feature: Campaign life cycle
     And I should not see "My responsibilities"
     When I am on the "Service statements" "mod_ose > Activity" page logged in as board1
     Then I should see "Dashboards"
-    And I should see "Aggregated dashboards will be available"
+    And I should see "Dashboards — 2025-2026"
+    And I should see "The campaign is not validated yet"
     And I should not see "Campaign follow-up"
     When I am on the "Service statements" "mod_ose > Activity" page logged in as manager1
     Then I should see "Current stage: Collection of sources."

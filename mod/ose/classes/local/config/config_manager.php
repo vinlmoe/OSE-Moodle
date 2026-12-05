@@ -33,10 +33,11 @@ use mod_ose\local\journal;
  */
 class config_manager {
     /** Sections du paramétrage, dans l'ordre des pages. */
-    const SECTIONS = ['lists', 'variables', 'tables', 'rubrics', 'synthesis', 'circuits', 'rules', 'cneca', 'hints'];
+    const SECTIONS = ['lists', 'variables', 'tables', 'rubrics', 'synthesis', 'circuits', 'rules', 'payment', 'cneca',
+        'hints'];
 
     /** Sections faites d'une suite ordonnée de formules nommées. */
-    const FORMULA_SECTIONS = ['synthesis', 'circuits', 'cneca', 'hints'];
+    const FORMULA_SECTIONS = ['synthesis', 'circuits', 'payment', 'cneca', 'hints'];
 
     /** Séparateur des colonnes dans les zones de texte à plusieurs colonnes. */
     const COLUMN_SEPARATOR = '|';
@@ -136,6 +137,18 @@ class config_manager {
                     'description' => $text($item['description'] ?? ''),
                     'column' => $text($item['column'] ?? ''),
                     'role' => $text($item['role'] ?? \mod_ose\local\verification\vocabulary::ROLE_SERVICE),
+                ];
+            case 'payment':
+                return $base + [
+                    'formula' => $text($item['formula'] ?? ''),
+                    'description' => $text($item['description'] ?? ''),
+                    'role' => $text($item['role'] ?? ''),
+                ];
+            case 'cneca':
+                return $base + [
+                    'formula' => $text($item['formula'] ?? ''),
+                    'description' => $text($item['description'] ?? ''),
+                    'axis' => $text($item['axis'] ?? \mod_ose\local\output\vocabulary::AXIS_ROW),
                 ];
             case 'rules':
                 $words = static function ($value) use ($text): array {

@@ -336,8 +336,10 @@ class verification_view {
                                    AND v.replacedby = 0 AND v.status $insql)",
             $params + $inparams
         );
-        return ['alert' => $alert, 'answers' => $answers, 'tocheck' => $tocheck, 'incomplete' => $incomplete,
-            'ready' => $ready];
+        $claims = $DB->count_records('ose_claim', ['campaignid' => $campaignid,
+            'state' => \mod_ose\local\output\claim_manager::STATE_OPEN]);
+        return ['alert' => $alert, 'answers' => $answers, 'claims' => $claims, 'tocheck' => $tocheck,
+            'incomplete' => $incomplete, 'ready' => $ready];
     }
 
     /**

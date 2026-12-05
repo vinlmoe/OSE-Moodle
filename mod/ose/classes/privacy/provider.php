@@ -83,6 +83,12 @@ class provider implements
             'ose_verif_agent' => ['agentid', 'state', 'leaveeqtd', 'userid', 'reopenreason', 'reopenedby'],
             'ose_confirm_request' => ['agentid', 'userid', 'question', 'answer', 'comment', 'askedby'],
             'ose_arbitration' => ['agentid', 'data', 'eqtd', 'reason', 'userid', 'revokedby'],
+            'ose_export' => ['userid', 'filename', 'timecreated'],
+            'ose_individual' => ['agentid', 'figures', 'userid', 'timepublished'],
+            'ose_claim' => ['agentid', 'userid', 'state', 'decision', 'decidedby', 'timecreated'],
+            'ose_claim_message' => ['userid', 'message', 'timecreated'],
+            'ose_cneca_edition' => ['agentid', 'token', 'userid', 'timecreated'],
+            'ose_cneca_fix' => ['agentid', 'rowid', 'colid', 'reason', 'userid', 'revokedby'],
         ];
         foreach ($tables as $table => $fields) {
             $privacyfields = [];
@@ -150,6 +156,15 @@ class provider implements
             "SELECT c.oseid, t.askedby AS userid FROM {ose_confirm_request} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.userid FROM {ose_arbitration} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.revokedby AS userid FROM {ose_arbitration} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.userid FROM {ose_export} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.userid FROM {ose_individual} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.userid FROM {ose_claim} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.decidedby AS userid FROM {ose_claim} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, m.userid FROM {ose_claim_message} m JOIN {ose_claim} t ON t.id = m.claimid
+               JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.userid FROM {ose_cneca_edition} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.userid FROM {ose_cneca_fix} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.revokedby AS userid FROM {ose_cneca_fix} t JOIN {ose_campaign} c ON c.id = t.campaignid",
         ];
     }
 
@@ -494,6 +509,10 @@ class provider implements
             if ($verification) {
                 $writer->export_data([get_string('privacy:path:verification', 'mod_ose')], (object) $verification);
             }
+            $outputs = self::export_outputs($oseid, (int) $user->id);
+            if ($outputs) {
+                $writer->export_data([get_string('privacy:path:outputs', 'mod_ose')], (object) $outputs);
+            }
 
             $entries = [];
             foreach ($DB->get_records('ose_log', ['oseid' => $oseid, 'userid' => $user->id], 'timecreated, id') as $row) {
@@ -507,6 +526,68 @@ class provider implements
                 $writer->export_data([get_string('privacy:path:journal', 'mod_ose')], (object) ['entries' => $entries]);
             }
         }
+    }
+
+    /**
+     * Ses sorties : OSE mis à disposition, réclamations et leur fil, tableaux CNECA édités et
+     * corrections de leur ventilation.
+     *
+     * @param int $oseid Instance.
+     * @param int $userid Utilisateur.
+     * @return array
+     */
+    private static function export_outputs(int $oseid, int $userid): array {
+        global $DB;
+
+        $outputs = [];
+        $params = ['oseid' => $oseid, 'userid' => $userid];
+        $join = "JOIN {ose_agent} a ON a.id = t.agentid JOIN {ose_campaign} c ON c.id = t.campaignid
+                 WHERE c.oseid = :oseid AND a.userid = :userid";
+        foreach ($DB->get_records_sql("SELECT t.*, c.label FROM {ose_individual} t $join ORDER BY t.id", $params) as $row) {
+            $outputs['individual'][] = ['campaign' => $row->label, 'figures' => json_decode((string) $row->figures, true),
+                'published' => transform::datetime($row->timepublished),
+                'claimdue' => $row->claimdue ? transform::datetime($row->claimdue) : null];
+        }
+        $sql = "SELECT t.*, c.label FROM {ose_claim} t JOIN {ose_campaign} c ON c.id = t.campaignid
+             LEFT JOIN {ose_agent} a ON a.id = t.agentid
+                 WHERE c.oseid = :oseid AND (a.userid = :userid OR t.userid = :author OR t.decidedby = :decider)
+              ORDER BY t.id";
+        foreach ($DB->get_records_sql($sql, $params + ['author' => $userid, 'decider' => $userid]) as $row) {
+            $messages = [];
+            foreach ($DB->get_records('ose_claim_message', ['claimid' => $row->id], 'timecreated, id') as $message) {
+                $messages[] = ['mine' => transform::yesno((int) $message->userid === $userid), 'message' => $message->message,
+                    'date' => transform::datetime($message->timecreated)];
+            }
+            $outputs['claims'][] = ['campaign' => $row->label, 'state' => $row->state, 'decision' => $row->decision,
+                'date' => transform::datetime($row->timecreated), 'messages' => $messages];
+        }
+        foreach ($DB->get_records_sql("SELECT t.*, c.label FROM {ose_cneca_edition} t $join ORDER BY t.id", $params) as $row) {
+            $outputs['cneca'][] = ['campaign' => $row->label, 'code' => $row->token,
+                'date' => transform::datetime($row->timecreated)];
+        }
+        foreach ($DB->get_records_sql("SELECT t.*, c.label FROM {ose_cneca_fix} t $join ORDER BY t.id", $params) as $row) {
+            $outputs['cnecafixes'][] = ['campaign' => $row->label, 'ref' => $row->ref, 'row' => $row->rowid,
+                'column' => $row->colid, 'reason' => $row->reason, 'revoked' => transform::yesno($row->revoked),
+                'date' => transform::datetime($row->timecreated)];
+        }
+        $sql = "SELECT t.*, c.label FROM {ose_export} t JOIN {ose_campaign} c ON c.id = t.campaignid
+                 WHERE c.oseid = :oseid AND t.userid = :userid ORDER BY t.id";
+        foreach ($DB->get_records_sql($sql, $params) as $row) {
+            $outputs['exports'][] = ['campaign' => $row->label, 'kind' => $row->kind, 'filename' => $row->filename,
+                'date' => transform::datetime($row->timecreated)];
+        }
+        return $outputs;
+    }
+
+    /**
+     * Contexte du module d'une instance.
+     *
+     * @param int $oseid Instance.
+     * @return \context_module|null
+     */
+    private static function module_context(int $oseid): ?\context_module {
+        $cm = get_coursemodule_from_instance('ose', $oseid);
+        return $cm ? \context_module::instance($cm->id) : null;
     }
 
     /**
@@ -636,13 +717,35 @@ class provider implements
         foreach (
             ['ose_prefill_line', 'ose_prefill_proposal', 'ose_line', 'ose_line_initial', 'ose_publication', 'ose_line_history',
                 'ose_declaration', 'ose_result', 'ose_recalc_item', 'ose_verif_line', 'ose_verif_decision', 'ose_verif_agent',
-                'ose_confirm_request', 'ose_arbitration'] as $table
+                'ose_confirm_request', 'ose_arbitration', 'ose_individual', 'ose_cneca_fix'] as $table
         ) {
             $DB->delete_records_select(
                 $table,
                 "agentid IN (SELECT a.id FROM {ose_agent} a WHERE a.$agentsql)",
                 $campparams + $userparams
             );
+        }
+        // Ses réclamations, leurs fils, et ses tableaux CNECA édités avec leurs PDF.
+        $agentin = "agentid IN (SELECT a.id FROM {ose_agent} a WHERE a.$agentsql)";
+        $DB->delete_records_select(
+            'ose_claim_message',
+            "claimid IN (SELECT t.id FROM {ose_claim} t WHERE t.$agentin)",
+            $campparams + $userparams
+        );
+        $DB->delete_records_select('ose_claim', $agentin, $campparams + $userparams);
+        $editions = $DB->get_fieldset_select('ose_cneca_edition', 'id', $agentin, $campparams + $userparams);
+        $context = self::module_context($oseid);
+        if ($context) {
+            $storage = get_file_storage();
+            foreach ($editions as $editionid) {
+                $storage->delete_area_files($context->id, 'mod_ose', \mod_ose\local\output\cneca::AREA, (int) $editionid);
+            }
+        }
+        $DB->delete_records_select('ose_cneca_edition', $agentin, $campparams + $userparams);
+        if ($userids === null && $context) {
+            // Tout le contexte : les exports, qui portent les données de tous les agents, partent aussi.
+            get_file_storage()->delete_area_files($context->id, 'mod_ose', \mod_ose\local\output\export_manager::AREA);
+            $DB->delete_records_select('ose_export', "campaignid $campsql", $campparams);
         }
         $DB->delete_records_select('ose_agent', $agentsql, $campparams + $userparams);
         $DB->delete_records_select('ose_config_draft', $agentsql, $campparams + $userparams);
@@ -668,13 +771,17 @@ class provider implements
         $DB->set_field_select('ose_verif_line', 'usermodified', 0, "campaignid $campsql AND $modsql", $campparams + $modparams);
         foreach (
             ['ose_verif_decision' => ['userid', 'revokedby'], 'ose_verif_agent' => ['userid', 'reopenedby'],
-                'ose_confirm_request' => ['userid', 'askedby'], 'ose_arbitration' => ['userid', 'revokedby']] as $table => $fields
+                'ose_confirm_request' => ['userid', 'askedby'], 'ose_arbitration' => ['userid', 'revokedby'],
+                'ose_export' => ['userid'], 'ose_individual' => ['userid'], 'ose_claim' => ['userid', 'decidedby'],
+                'ose_cneca_edition' => ['userid'], 'ose_cneca_fix' => ['userid', 'revokedby']] as $table => $fields
         ) {
             foreach ($fields as $field) {
                 [$sql, $params] = $who($field);
                 $DB->set_field_select($table, $field, 0, "campaignid $campsql AND $sql", $campparams + $params);
             }
         }
+        $DB->set_field_select('ose_claim_message', 'userid', 0, "claimid IN (SELECT t.id FROM {ose_claim} t
+            WHERE t.campaignid $campsql) AND $usersql", $campparams + $userparams);
         [$sql, $params] = $who('decidedby');
         $DB->set_field_select('ose_prefill_proposal', 'decidedby', 0, "campaignid $campsql AND $sql", $campparams + $params);
         [$sql, $params] = $who('createdby');

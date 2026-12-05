@@ -213,5 +213,21 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026120800, 'ose');
     }
 
+    if ($oldversion < 2026120900) {
+        // Sorties : exports, mises à disposition des OSE individuels, réclamations, éditions et
+        // corrections de ventilation du tableau CNECA.
+        $tables = ['ose_export', 'ose_individual', 'ose_claim', 'ose_claim_message', 'ose_cneca_edition', 'ose_cneca_fix'];
+        foreach ($tables as $name) {
+            if (!$dbman->table_exists($name)) {
+                $dbman->install_one_table_from_xmldb_file($CFG->dirroot . '/mod/ose/db/install.xml', $name);
+            }
+        }
+        // Le bilan de paiement s'ajoute aux résultats du jeu validé des campagnes en vérification.
+        foreach ($DB->get_fieldset_sql('SELECT DISTINCT campaignid FROM {ose_verif_line}') as $campaignid) {
+            \mod_ose\local\calc\recalc_manager::start((int) $campaignid, 0, false);
+        }
+        upgrade_mod_savepoint(true, 2026120900, 'ose');
+    }
+
     return true;
 }

@@ -94,8 +94,10 @@ qu'elles n'existent pas.
 | Sources | `sources.php` | `mod/ose:managesources` |
 | Préremplissage | `prefill.php` | `mod/ose:prefill` |
 | Vérification | `verification.php` | `mod/ose:verify` |
-| Tableaux de bord | `dashboard.php` | `mod/ose:viewdashboard` |
-| Exports | `exports.php` (à venir) | `mod/ose:export` |
+| Mon OSE | `individual.php` | `mod/ose:declare` et fiche d'agent dans la campagne |
+| Bilan et sorties | `bilan.php` | `mod/ose:export` ou `mod/ose:verify` |
+| Tableaux de bord | `dashboard.php` | `mod/ose:viewdashboard`, ou responsable d'au moins un département |
+| Exports | `exports.php` | `mod/ose:export` |
 | Administration | `administration.php` | `mod/ose:managecampaign` ou `mod/ose:managehr` |
 
 À l'ouverture de l'activité, chacun arrive sur sa page : le gestionnaire sur le suivi de la
@@ -1194,6 +1196,142 @@ eux dans la copie. L'export des données personnelles d'un agent comprend ses li
 vérification, les décisions et arbitrages qui le concernent et les demandes qu'il a reçues ;
 leur effacement les supprime. Le validateur est dissocié de ce qu'il a décidé chez un autre.
 
+## 13. Bilan de paiement
+
+Le bilan se calcule sur le seul jeu « validé » (lignes validées, hors lignes exclues, en
+attente, incomplètes ou refusées) et s'enregistre avec les autres résultats (`ose_result`,
+jeu validé, réalisé) à chaque recalcul d'un agent validé.
+
+Colonnes de base, déduites des circuits de validation :
+
+| Colonne | Contenu |
+|---|---|
+| `sous_plafond` | Circuits au rôle « compte dans le service », hors congés et TC été |
+| `congspe` | Circuit `circuit_conge`, plus l'eqTD de congé fixé par arbitrage (P1) |
+| `tcete` | Circuit `circuit_tc_ete` |
+| `derogatoires` | Circuits au rôle « dérogatoire payé » |
+| `nonverif` | Circuits au rôle « affiché pour information » (CHELS, RAPC, NonVerif) : affichés, jamais payés |
+| `eqtd_circuit_<circuit>` | Une colonne par circuit dérogatoire ou pour information |
+| `retenu` | Total des lignes retenues |
+
+La formule de paiement n'est pas dans le code : c'est la section « Paiement » du paramétrage,
+une suite d'indicateurs nommés évalués dans l'ordre de leurs dépendances par l'interpréteur du
+§ 5, avec banc d'essai et simulation. Chaque indicateur peut porter un rôle (service, plafond,
+TC été payé, solde, HC, dérogatoires, HC dérogatoires, total à payer), utilisé par l'OSE
+individuel et l'ordre des colonnes ; un rôle n'est tenu que par un indicateur. Jeu livré
+2025-2026 :
+
+```text
+service_du          = obligation_service
+plafond_hc_paiement = plafond_hc
+tc_ete_paye         = MIN(tcete; plafond_tc_ete)
+sous_plafond_paye   = sous_plafond + MAX(tcete - plafond_tc_ete; 0)
+solde               = sous_plafond_paye + congspe - service_du
+hc                  = MIN(MAX(solde; 0); plafond_hc_paiement)
+h_derog             = derogatoires + tc_ete_paye
+hc_derog            = MAX(h_derog + MIN(solde; 0); 0)
+heqtd_a_payer       = hc + hc_derog
+```
+
+Ajouter un circuit ou un indicateur ajoute sa colonne au bilan et à l'export, sans
+développement. La page `bilan.php` (modèle de liste) filtre par département, statut et nom ;
+chaque agent a sa page de détail (`bilan_agent.php`, PDF par `bilan_pdf`). Le comparatif avec la
+campagne précédente (`previousid`, sinon la dernière campagne antérieure de l'instance ; agents
+appariés par compte puis par identifiant RH) donne l'écart par colonne et le badge « à
+regarder » au-delà de `seuil_ecart_bilan` (30 eqTD) ; un filtre ne garde que ces agents.
+
+L'export xlsx compte huit feuilles : Bilan, Bilan heures par agent, Détail heures, Heures par
+catégorie, Arbitrages manuels, Lignes en attente, Comparatif, Hors établissement.
+
+## 14. OSE individuels
+
+`individual.php` : identité, indicateurs en cartes, « Du réalisé au paiement » (barre empilée
+`core\chart_bar` doublée de son tableau, détail du calcul), répartitions par nature d'activité,
+type d'heure, mois et module, lignes retenues avec statut lisible et « compté dans le
+paiement », déclarations non comptées avec leur motif (table `motifs_non_comptes`) et le
+commentaire du validateur, arbitrages, thèses et jurys des deux dernières années, formations
+suivies et obligatoires (liste `formations_obligatoires`), expertises, publications (HAL par
+DOI, sinon titre de similarité ≥ `seuil_similarite_titre`, sur `annees_publications` ans ;
+publications HAL non déclarées proposées), tableau CNECA et réclamations. Les tableaux sont dans
+un conteneur `table-responsive`. Le PDF (`?format=pdf`, classe `mod_ose\pdf\ose_pdf`) imprime
+les mêmes blocs ; un test compare ses chiffres à ceux de la page.
+
+Logo et mentions des PDF : Administration du site › Plugins › Modules d'activité › OSE
+(`mod_ose/pdflogo`, zone de fichiers ; `mod_ose/pdfmentions`).
+
+Mise à disposition (`individual_publish.php`, `mod/ose:verify`, campagne validée ou clôturée) :
+une mise à disposition par agent et par version des chiffres (`ose_individual`, empreinte) ;
+l'agent reçoit le courriel « OSE individuel » et chaque responsable de son département une
+copie (textes dans « Courriels »), avec le résumé « X eqTD retenues pour une obligation de Y,
+soit Z heqTD à payer » et la fin du délai de réclamation (`delai_reclamation_mois`, 2 mois).
+L'agent ne lit son OSE qu'une fois mis à disposition ; le validateur, `mod/ose:viewall` et le
+responsable de son département le lisent toujours (événement « consulté par un tiers »).
+
+Réclamations (`claim.php`, `claims.php`) : l'agent ouvre une réclamation dans le délai, une à
+la fois ; un fil de messages ; le validateur répond, accepte (réouverture tracée de la
+vérification de l'agent, avec sa réponse pour motif) ou rejette. Les réclamations ouvertes
+figurent dans les actions en attente du validateur.
+
+## 15. Tableau CNECA
+
+Pour les statuts de `statuts_cneca` (EC). Colonnes et lignes sont la section « Tableau CNECA »
+du paramétrage : chaque élément a un axe (ligne, colonne, sous-total) et une condition ; une
+ligne retenue va dans la première ligne et la première colonne dont la condition est vraie,
+sinon en « Non classé » (masquée si nulle) et dans la colonne `cneca_colonne_defaut`. Cellule
+= somme des eqTD validés, non vérifiées comprises, congés exclus. Le jeu livré ventile les cours
+par type d'heure (`cneca_types_*`), le niveau par cursus (`cneca_cursus_*`), la FC rémunérée par
+circuit (`cneca_circuits_fc`), l'encadrement par type (`cneca_enc_*`) ; « Accompagnement de
+visites » n'a pas de condition : il se remplit par correction.
+
+`cneca.php` : tableau, rappel de l'année précédente, éditions, aperçu PDF, version imprimable ;
+pour le validateur, ventilation ligne à ligne et correction (`cneca_fix.php`, motif obligatoire,
+journalisée, la correction précédente annulée). « Éditer le tableau conforme » produit le PDF
+(`cneca_pdf` : logo, titre, nom et département, date, mention de conformité, filigrane, « – »
+pour zéro, une décimale) avec un code de vérification aléatoire (128 bits) enregistré avec
+l'empreinte des chiffres ; le PDF est conservé (zone `cneca`). La page publique
+`cneca_check.php?code=…`, sans compte, ne montre que le nom, la campagne, la date d'édition et
+« Conforme » ou « Modifié depuis l'édition » ; un code inconnu ne révèle rien.
+
+L'image PNG du tableau demande l'extension PHP Imagick ; sans elle, la page le dit et propose
+le PDF et la version imprimable.
+
+## 16. Tableaux de bord
+
+`dashboard.php`, trois onglets ; la bascule eqTD / % et le département sont des paramètres
+d'URL ; chaque graphique est doublé de son tableau, chaque tableau s'exporte par l'API
+dataformat.
+
+- Par département (direction ; un responsable de département voit les siens) : enseignants,
+  heures retenues, obligation, heures à payer ; charge par type (sous plafond, congés, non
+  vérifiées, formation continue `circuit_fc`, TC été, surcharge RH `circuit_surcharge`, autres
+  dérogatoires) et par nature d'activité.
+- Direction générale : synthèse par département, charge moyenne par enseignant-chercheur,
+  formations obligatoires réalisées, thèses dirigées.
+- Direction de la recherche : publications déclarées, absentes de HAL, HAL non déclarées,
+  production par année, place dans les auteurs, expertises.
+
+## 17. Exports et API
+
+`exports.php` (`mod/ose:export`) : bilan de paiement (xlsx), extrait CNECA (xlsx, une ligne par
+agent et par cellule non nulle) et archive des tableaux CNECA conformes (zip), pour un
+département ou l'établissement. Chaque export est un fichier horodaté et numéroté de la zone
+`export`, avec son auteur ; il n'est jamais écrasé. Au-delà de `seuil_export_differe` agents
+(100), il est préparé par la tâche ad hoc `generate_export`. Les fichiers sont écrits en flux
+(OpenSpout), un agent à la fois : l'export de 300 agents prend environ 8 Mo de mémoire. Le
+téléchargement passe par `ose_pluginfile`, qui vérifie la capacité.
+
+Événements : `bilan_exported`, `individual_published`, `individual_viewed`, `cneca_issued`,
+`claim_opened`, `claim_decided`.
+
+### Sauvegarde et confidentialité des sorties
+
+Avec les données utilisateur, la sauvegarde emporte les OSE mis à disposition, les
+réclamations et leurs fils, les tableaux CNECA édités (PDF et codes, qui restent vérifiables)
+et les corrections de ventilation ; les exports, refaits à la demande, ne suivent pas.
+L'export des données personnelles d'un agent comprend ces éléments ; leur effacement les
+supprime avec les PDF édités. L'auteur d'un export est dissocié ; effacer tout le contexte
+supprime aussi les exports.
+
 ## Tests unitaires
 
 Depuis un Moodle où le module est installé et l'environnement de test initialisé :
@@ -1212,8 +1350,8 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/campaign_seeder_test.php` | Options de reprise par étape de l'assistant ; reprise des départements et des sources attendues ; option annoncée mais pas encore disponible |
 | `tests/responsibility_test.php` | Un agent sans responsabilité ne dépose ni ne lit ; désigné, il le peut dans son seul périmètre ; la responsabilité retirée, il ne le peut plus |
 | `tests/navigation_test.php` | Barre de navigation par rôle et par responsabilité, page courante mise en évidence ; frise des états ; filtres de liste ; boutons d'action et badges |
-| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions, règles de classement, préremplissage, publications, instantanés, historique des lignes, états des déclarations et vérification (lignes, décisions, demandes, arbitrages) compris ; suppression de l'instance |
-| `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant ; auteur d'une règle de classement ; réattributions d'un agent et de leur auteur ; propositions et réponses d'un agent exportées puis dissociées ; déclaration, historique des lignes et résultats d'un agent exportés puis effacés ; vérification d'un agent exportée puis effacée, validateur dissocié |
+| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions, règles de classement, préremplissage, publications, instantanés, historique des lignes, états des déclarations et vérification (lignes, décisions, demandes, arbitrages) et sorties (OSE mis à disposition, réclamations, tableaux CNECA édités) compris ; suppression de l'instance |
+| `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant ; auteur d'une règle de classement ; réattributions d'un agent et de leur auteur ; propositions et réponses d'un agent exportées puis dissociées ; déclaration, historique des lignes et résultats d'un agent exportés puis effacés ; vérification d'un agent exportée puis effacée, validateur dissocié ; sorties d'un agent exportées puis effacées avec les PDF édités, auteur d'un export dissocié |
 | `tests/name_matcher_test.php` | Normalisation ; accents, noms composés, particules, ordre inversé, civilités ; nom d'usage court ; nom de famille seul, ambigu ou non ; alias ; co-intervention ; file et propositions ; décision du gestionnaire ; reprise des alias |
 | `tests/calc_interpreter_test.php` | Interpréteur sans règle métier : priorités, virgule décimale, fonctions, tables et défaut, agrégats filtrés et listes ; erreurs non bloquantes (valeurs manquantes, clé absente, division par zéro) et leur position ; trace ; analyse statique (identifiants, types, listes, attributs, agrégats interdits) ; ordre de calcul et référence circulaire ; tentatives d'injection ; profondeur, longueur et nombre d'étapes bornés ; décimaux exacts identiques par entiers et par BCMath ; affichage |
 | `tests/calc_preset_test.php` | Jeu livré 2025-2026 contre `tests/fixtures/calc_2025_2026.json` : eqTD de chaque ligne type (CM, TD, TC, asynchrone, NP, déplacement, réunions, encadrement, coordination, innovation et son plafond), obligation de service et plafond d'heures complémentaires à temps plein et à 80 % avec entrée au 1er janvier, indicateurs de synthèse ; par entiers et par BCMath ; changer une formule et une table change les résultats sans toucher au code |
@@ -1244,6 +1382,9 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/verification_test.php` | Chaque nature d'écart, clé de secours et appariement incertain ; classement des cours ; chaque règle de validation d'office (enseignement dans et au-delà du total initial, hors établissement, FC / CHELS et circuit inconnu, réunions, encadrement, coordination, visites, missions, innovation et son plafond) ; TC été, surcharge RH et congé jamais validés sans le validateur ; ligne incomplète jamais validée puis corrigée ; ligne non réalisée jamais comptée dans chaque rubrique, même validée ou par un groupe ; priorité ligne > groupe > office et annulation ; « Initiale » sur une ligne modifiée et sur une ligne ajoutée ; « Déplacée » vers chaque rubrique et vers un circuit ; deux décisions concurrentes ; validation d'office rejouée par la tâche ; demande de confirmation, réponse et relance ; arbitrages (ligne manuelle, plafonnement, reclassement, forçage, ajustement, registre, annulation, modèle) ; validation forcée et réouverture d'un agent ; campagne close |
 | `tests/behat/verification.feature` | Un validateur part de sa page d'arrivée, ouvre l'agent depuis la file, ramène une ligne à l'initiale (motif exigé), envoie une demande de confirmation à l'agent qui répond, valide la ligne, enregistre une ligne manuelle et valide l'agent ; registre et historique consultables ; l'agent voit l'arbitrage dans sa déclaration |
 | `tests/behat/calc.feature` | Un gestionnaire lance un recalcul complet en déclaration, lit le rapport qui attend sa confirmation, confirme, et le recalcul s'applique ; un autre rapport est écarté ; un agent n'atteint pas la page ; un agent ouvre le détail du calcul d'un indicateur de sa synthèse |
+| `tests/payment_test.php` | Paramétrage de paiement 2025-2026 sur fixtures : agent sous son service, au-delà du plafond HC, dérogatoires imputées sur un solde négatif et au-delà, TC été au-delà de 20, circuits pour information hors montant, congés, refus hors bilan ; cohérence lignes retenues = sous_plafond + CongSpe + TC été + dérogatoires + nonverif à 0,01 près ; colonnes déduites du paramétrage ; rôles contrôlés ; comparatif avec la campagne précédente |
+| `tests/outputs_test.php` | Ventilation CNECA d'un agent fictif couvrant chaque ligne et chaque colonne, sous-totaux, totaux, congés exclus ; « Non classé » et corrections tracées ; édition, code unique, page de vérification muette pour un code inconnu et « modifié » après changement ; PDF CNECA et OSE individuel fidèles à la page ; accès de l'agent à son seul OSE et à son seul tableau, par les pages et par l'adresse des fichiers ; mise à disposition et notifications une fois par version, réclamation acceptée qui rouvre l'agent, délai ; extrait et archive CNECA ; export du bilan de 300 agents en tâche ad hoc dans la mémoire par défaut ; tableaux de bord |
+| `tests/behat/outputs.feature` | Un agent ne voit son OSE qu'une fois mis à disposition, le lit et télécharge son PDF ; un gestionnaire consulte le bilan et l'exporte |
 
 Les scénarios Behat n'utilisent pas JavaScript, sauf celui marqué `@javascript` dans
 `declaration.feature`, qui demande un navigateur.

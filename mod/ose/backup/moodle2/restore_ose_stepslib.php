@@ -75,6 +75,11 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
                 'ose_verif_line' => 'veriflines/verifline',
                 'ose_verif_decision' => 'verifdecisions/verifdecision',
                 'ose_confirm_request' => 'confirmrequests/confirmrequest',
+                'ose_individual' => 'individuals/individual',
+                'ose_claim' => 'claims/claim',
+                'ose_claim_message' => 'claims/claim/claimmessages/claimmessage',
+                'ose_cneca_edition' => 'cnecaeditions/cnecaedition',
+                'ose_cneca_fix' => 'cnecafixes/cnecafix',
             ];
             foreach ($prefill as $name => $path) {
                 $paths[] = new restore_path_element($name, '/activity/ose/campaigns/campaign/' . $path);
@@ -767,6 +772,99 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
     }
 
     /**
+     * OSE individuel mis à disposition.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_individual($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->userid = $this->mapped_user($data->userid);
+        if ($data->agentid) {
+            $this->set_mapping('ose_individual', $oldid, $DB->insert_record('ose_individual', $data));
+        }
+    }
+
+    /**
+     * Réclamation.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_claim($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->individualid = (int) $this->get_mappingid('ose_individual', $data->individualid, 0);
+        $data->userid = $this->mapped_user($data->userid);
+        $data->decidedby = $this->mapped_user($data->decidedby);
+        if ($data->agentid) {
+            $this->set_mapping('ose_claim', $oldid, $DB->insert_record('ose_claim', $data));
+        }
+    }
+
+    /**
+     * Message du fil d'une réclamation.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_claim_message($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->claimid = (int) $this->get_new_parentid('ose_claim');
+        $data->userid = $this->mapped_user($data->userid);
+        if ($data->claimid) {
+            $DB->insert_record('ose_claim_message', $data);
+        }
+    }
+
+    /**
+     * Tableau CNECA édité. Son code reste le même : celui qui est imprimé sur le PDF continue de
+     * se vérifier, sauf s'il existe déjà sur ce site (restauration en double), auquel cas
+     * l'édition n'est pas reprise.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_cneca_edition($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->userid = $this->mapped_user($data->userid);
+        if ($data->agentid && !$DB->record_exists('ose_cneca_edition', ['token' => $data->token])) {
+            $this->set_mapping('ose_cneca_edition', $oldid, $DB->insert_record('ose_cneca_edition', $data), true);
+        }
+    }
+
+    /**
+     * Correction de la ventilation CNECA.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_cneca_fix($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->verifid = (int) $this->get_mappingid('ose_verif_line', $data->verifid, 0);
+        $data->userid = $this->mapped_user($data->userid);
+        $data->revokedby = $this->mapped_user($data->revokedby);
+        if ($data->agentid && $data->verifid) {
+            $DB->insert_record('ose_cneca_fix', $data);
+        }
+    }
+
+    /**
      * Envoi déjà inscrit : restauré, il n'est pas refait.
      *
      * @param array $data Données sauvegardées.
@@ -785,6 +883,8 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
             $data->refkey = (int) $this->get_mappingid('ose_agent', $data->refkey, 0);
         } else if (in_array($data->type, ['confirmrequest', 'confirmreminder'], true)) {
             $data->refkey = (int) $this->get_mappingid('ose_confirm_request', $data->refkey, 0);
+        } else if (in_array($data->type, ['individual', 'individualcopy'], true)) {
+            $data->refkey = (int) $this->get_mappingid('ose_individual', $data->refkey, 0);
         } else if ($data->type === 'complement') {
             $data->refkey = (int) $this->get_mappingid('ose_prefill_run', $data->refkey, 0);
         }
@@ -802,6 +902,7 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $this->add_related_files('mod_ose', 'intro', null);
         $this->add_related_files('mod_ose', 'batchfile', 'ose_source_batch');
         $this->add_related_files('mod_ose', 'attachment', 'ose_source_batch');
+        $this->add_related_files('mod_ose', 'cneca', 'ose_cneca_edition');
 
         $sql = "SELECT b.id, b.replacedby
                   FROM {ose_source_batch} b

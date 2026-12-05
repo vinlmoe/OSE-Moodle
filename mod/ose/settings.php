@@ -124,4 +124,25 @@ if ($ADMIN->fulltree) {
         2,
         PARAM_INT
     ));
+    // Sorties : logo et mentions de l'établissement imprimés sur les PDF (OSE individuel,
+    // tableau CNECA, bilan).
+    $settings->add(new admin_setting_heading(
+        'mod_ose/pdfheading',
+        get_string('settings:pdf', 'mod_ose'),
+        get_string('settings:pdf_desc', 'mod_ose')
+    ));
+    $settings->add(new admin_setting_configstoredfile(
+        'mod_ose/pdflogo',
+        get_string('settings:pdflogo', 'mod_ose'),
+        get_string('settings:pdflogo_desc', 'mod_ose'),
+        \mod_ose\pdf\base_pdf::LOGO_AREA,
+        0,
+        ['maxfiles' => 1, 'accepted_types' => ['.png', '.jpg', '.jpeg']]
+    ));
+    $settings->add(new admin_setting_configtextarea(
+        'mod_ose/pdfmentions',
+        get_string('settings:pdfmentions', 'mod_ose'),
+        get_string('settings:pdfmentions_desc', 'mod_ose'),
+        ''
+    ));
 }

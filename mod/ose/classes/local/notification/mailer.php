@@ -64,6 +64,14 @@ class mailer {
     /** Relance d'une demande de confirmation. */
     const TYPE_CONFIRMREMINDER = 'confirmreminder';
 
+    /** OSE individuel validé mis à disposition : à l'agent. */
+    const TYPE_INDIVIDUAL = 'individual';
+    /** OSE individuel mis à disposition : copie aux responsables du département de l'agent. */
+    const TYPE_INDIVIDUALCOPY = 'individualcopy';
+
+    /** Courriels de mise à disposition : refkey désigne la mise à disposition (une par version validée). */
+    const INDIVIDUAL_TYPES = [self::TYPE_INDIVIDUAL, self::TYPE_INDIVIDUALCOPY];
+
     /** Courriels des demandes de confirmation : refkey désigne la demande, sourcedefid le numéro de relance. */
     const CONFIRM_TYPES = [self::TYPE_CONFIRMREQUEST, self::TYPE_CONFIRMREMINDER];
 
@@ -77,11 +85,12 @@ class mailer {
     /** Textes personnalisables. */
     const TEMPLATES = [self::TYPE_OPENING, self::TYPE_REMINDER, self::TYPE_REJECTED, self::TYPE_ACCEPTED,
         self::TYPE_PUBLISHED, self::TYPE_PUBLISHEDCOPY, self::TYPE_COMPLEMENT, self::TYPE_SUBMITTED, self::TYPE_DECLREMINDER,
-        self::TYPE_DECLREMINDERCOPY, self::TYPE_CONFIRMREQUEST, self::TYPE_CONFIRMREMINDER];
+        self::TYPE_DECLREMINDERCOPY, self::TYPE_CONFIRMREQUEST, self::TYPE_CONFIRMREMINDER, self::TYPE_INDIVIDUAL,
+        self::TYPE_INDIVIDUALCOPY];
 
     /** Variables remplacées dans les textes. */
     const PLACEHOLDERS = ['firstname', 'lastname', 'campaign', 'source', 'sources', 'duedate', 'reason', 'url', 'agent',
-        'count', 'question'];
+        'count', 'question', 'retained', 'obligation', 'topay', 'claimdue'];
 
     /** En attente d'expédition. */
     const STATUS_PENDING = 'pending';
@@ -393,6 +402,9 @@ class mailer {
         if (in_array($notification->type, self::CONFIRM_TYPES, true)) {
             $message->name = 'confirmrequest';
         }
+        if (in_array($notification->type, self::INDIVIDUAL_TYPES, true)) {
+            $message->name = 'individualnotice';
+        }
         $message->userfrom = \core_user::get_noreply_user();
         $message->userto = $user;
         $message->subject = $subject;
@@ -425,9 +437,30 @@ class mailer {
         $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
         $url = new \moodle_url('/mod/ose/deposits.php', $params);
         $values = ['firstname' => $user->firstname, 'lastname' => $user->lastname, 'campaign' => $campaign->label,
-            'source' => '', 'sources' => '', 'duedate' => '', 'reason' => '', 'agent' => '', 'count' => '', 'question' => ''];
+            'source' => '', 'sources' => '', 'duedate' => '', 'reason' => '', 'agent' => '', 'count' => '', 'question' => '',
+            'retained' => '', 'obligation' => '', 'topay' => '', 'claimdue' => ''];
         if (in_array($notification->type, self::DECLARATION_TYPES, true)) {
             return self::render_declaration($notification, $campaign, $user, $cm, $values);
+        }
+        if (in_array($notification->type, self::INDIVIDUAL_TYPES, true)) {
+            $individual = $DB->get_record('ose_individual', ['id' => $notification->refkey]);
+            $agent = $individual ? $DB->get_record('ose_agent', ['id' => $individual->agentid]) : null;
+            $figures = $individual ? (array) json_decode((string) $individual->figures, true) : [];
+            $values['agent'] = $agent ? trim($agent->firstname . ' ' . $agent->lastname) : '';
+            foreach (['retained', 'obligation', 'topay'] as $name) {
+                $values[$name] = isset($figures[$name]) ? format_float((float) $figures[$name], 2, true, true) : '–';
+            }
+            $values['claimdue'] = $individual && $individual->claimdue
+                ? userdate($individual->claimdue, get_string('strftimedate', 'langconfig'), $user->timezone) : '';
+            $url = new \moodle_url('/mod/ose/individual.php', ['id' => $cm->id, 'campaignid' => $campaign->id]
+                + ($notification->type === self::TYPE_INDIVIDUALCOPY && $agent ? ['agentid' => $agent->id] : []));
+            $values['url'] = $url->out(false);
+            $template = self::template((int) $notification->oseid, $notification->type, $user->lang);
+            $replace = [];
+            foreach ($values as $name => $value) {
+                $replace['{' . $name . '}'] = $value;
+            }
+            return [strtr($template->subject, $replace), strtr($template->body, $replace), $url];
         }
         if (in_array($notification->type, self::CONFIRM_TYPES, true)) {
             $request = $DB->get_record('ose_confirm_request', ['id' => $notification->refkey]);

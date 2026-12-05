@@ -119,11 +119,22 @@ class agent_calculator {
      *      une référence circulaire (l'enregistrement l'aurait refusée).
      */
     public static function ordered_synthesis(array $content): array {
+        return self::ordered($content, 'synthesis');
+    }
+
+    /**
+     * Ordre de calcul des formules d'une section : chacune après celles de la section qu'elle lit.
+     *
+     * @param array $content Paramétrage.
+     * @param string $section Section de formules.
+     * @return array[] Éléments dans l'ordre de calcul.
+     */
+    public static function ordered(array $content, string $section): array {
         $items = [];
-        foreach ($content['synthesis'] ?? [] as $indicator) {
+        foreach ($content[$section] ?? [] as $indicator) {
             $items[(string) $indicator['id']] = $indicator;
         }
-        $key = sha1(json_encode($items));
+        $key = sha1($section . json_encode($items));
         if (!isset(self::$orders[$key])) {
             $parser = new parser();
             $reads = [];

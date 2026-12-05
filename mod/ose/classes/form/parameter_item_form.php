@@ -103,6 +103,24 @@ class parameter_item_form extends \moodleform {
                 $mform->addElement('text', 'position', get_string('configposition', 'mod_ose'), ['size' => 4]);
                 $mform->setType('position', PARAM_INT);
                 break;
+            case 'payment':
+                $textarea('formula', 3);
+                $textarea('description', 2);
+                $roles = self::menu('configpayrole_', \mod_ose\local\output\vocabulary::PAY_ROLES);
+                $mform->addElement('select', 'role', get_string('configpayrole', 'mod_ose'), $roles);
+                $mform->addHelpButton('role', 'configpayrole', 'mod_ose');
+                $mform->addElement('text', 'position', get_string('configposition', 'mod_ose'), ['size' => 4]);
+                $mform->setType('position', PARAM_INT);
+                break;
+            case 'cneca':
+                $axes = self::menu('configaxis_', \mod_ose\local\output\vocabulary::AXES);
+                $mform->addElement('select', 'axis', get_string('configaxis', 'mod_ose'), $axes);
+                $mform->addHelpButton('axis', 'configaxis', 'mod_ose');
+                $textarea('formula', 3);
+                $textarea('description', 2);
+                $mform->addElement('text', 'position', get_string('configposition', 'mod_ose'), ['size' => 4]);
+                $mform->setType('position', PARAM_INT);
+                break;
             case 'rules':
                 $content = $this->_customdata['content'];
                 $rubrics = [];

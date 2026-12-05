@@ -61,6 +61,10 @@ class item_codec {
             case 'circuits':
                 return $data + ['formula' => $item['formula'], 'description' => $item['description'],
                     'column' => $item['column'], 'role' => $item['role']];
+            case 'payment':
+                return $data + ['formula' => $item['formula'], 'description' => $item['description'], 'role' => $item['role']];
+            case 'cneca':
+                return $data + ['formula' => $item['formula'], 'description' => $item['description'], 'axis' => $item['axis']];
             case 'rules':
                 return $data + ['rubric' => $item['rubric'], 'category' => $item['category'], 'enabled' => (int) $item['enabled'],
                     'scope' => $item['scope'], 'groupby' => implode(', ', $item['groupby']), 'compare' => $item['compare'],
@@ -115,6 +119,14 @@ class item_codec {
                 $item += ['formula' => $data['formula'] ?? '', 'description' => $data['description'] ?? '',
                     'column' => $data['column'] ?? '', 'role' => $data['role'] ?? ''];
                 break;
+            case 'payment':
+                $item += ['formula' => $data['formula'] ?? '', 'description' => $data['description'] ?? '',
+                    'role' => $data['role'] ?? ''];
+                break;
+            case 'cneca':
+                $item += ['formula' => $data['formula'] ?? '', 'description' => $data['description'] ?? '',
+                    'axis' => $data['axis'] ?? ''];
+                break;
             case 'rules':
                 foreach (
                     ['rubric', 'category', 'scope', 'groupby', 'compare', 'initialcategories', 'tolerance', 'circuit',
@@ -143,6 +155,17 @@ class item_codec {
         foreach (config_manager::FORMULA_SECTIONS as $formulasection) {
             $indicators = array_merge($indicators, array_column($content[$formulasection], 'id'));
         }
+        $fields = $section === 'rubrics' && $item ? array_column($item['fields'], 'id') : [];
+        if ($section === 'payment') {
+            // Le paiement lit les colonnes du bilan.
+            $indicators = array_merge(\mod_ose\local\output\vocabulary::bilan_identifiers($content), $indicators);
+        } else if ($section === 'cneca') {
+            // La ventilation se décide ligne par ligne : champs de toutes les rubriques et attributs de ligne.
+            foreach ($content['rubrics'] as $rubric) {
+                $fields = array_merge($fields, array_column($rubric['fields'], 'id'));
+            }
+            $fields = array_values(array_unique(array_merge(array_keys(\mod_ose\local\calc\line_attributes::NAMES), $fields)));
+        }
         $tables = [];
         foreach ($content['tables'] as $table) {
             $tables[] = $table['id'] . ' (' . implode(' ; ', $table['keys']) . ')';
@@ -150,7 +173,7 @@ class item_codec {
         return [
             'variables' => array_column($content['variables'], 'id'),
             'tables' => $tables,
-            'fields' => $section === 'rubrics' && $item ? array_column($item['fields'], 'id') : [],
+            'fields' => $fields,
             'attributes' => array_keys(\mod_ose\local\calc\agent_calculator::ATTRIBUTES),
             'indicators' => in_array($section, config_manager::FORMULA_SECTIONS, true) ? $indicators : [],
             'functions' => \mod_ose\local\calc\formula_evaluator::function_names(),

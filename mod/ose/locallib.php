@@ -172,7 +172,11 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
         'navsources' => ['sources.php', has_capability('mod/ose:managesources', $context)],
         'navprefill' => ['prefill.php', has_capability('mod/ose:prefill', $context)],
         'navverification' => ['verification.php', has_capability('mod/ose:verify', $context)],
-        'navdashboard' => ['dashboard.php', has_capability('mod/ose:viewdashboard', $context)],
+        'navindividual' => ['individual.php', $campaign && has_capability('mod/ose:declare', $context)
+            && \mod_ose\local\agent_manager::get_for_user((int) $campaign->id, (int) $USER->id)],
+        'navbilan' => ['bilan.php', has_capability('mod/ose:export', $context) || has_capability('mod/ose:verify', $context)],
+        'navdashboard' => ['dashboard.php', has_capability('mod/ose:viewdashboard', $context) || ($campaign
+            && has_capability('mod/ose:viewdepartment', $context) && responsibility::departments_headed($campaign->id, $USER->id))],
         'navexports' => ['exports.php', has_capability('mod/ose:export', $context)],
         'navadministration' => ['administration.php', $manages || has_capability('mod/ose:managehr', $context)],
     ];
@@ -188,6 +192,8 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
         'prefill.php' => ['prefill_cases.php', 'prefill_proposals.php', 'prefill_publish.php', 'prefill_agent.php'],
         'verification.php' => ['verify_queue.php', 'verify_agent.php', 'verify_decide.php', 'verify_bulk.php',
             'verify_agent_state.php', 'verify_requests.php', 'verify_history.php', 'arbitrations.php', 'arbitration_edit.php'],
+        'individual.php' => ['cneca.php', 'claim.php'],
+        'bilan.php' => ['bilan_agent.php', 'individual_publish.php', 'claims.php', 'cneca_fix.php'],
     ];
     $current = $PAGE->has_set_url() ? basename((string) $PAGE->url->get_path()) : '';
     if (!$destinations['navsources'][1]) {
@@ -502,4 +508,34 @@ function ose_batch_file_links(context $context, int $batchid, string $area): arr
         $links[] = html_writer::link($url, s($file->get_filename()));
     }
     return $links;
+}
+
+/**
+ * Données du gabarit mod_ose/cneca_table : en-têtes, lignes (sous-totaux en gras), valeurs à une
+ * décimale, « – » pour zéro ; la ligne « Non classé » est masquée si elle est nulle.
+ *
+ * @param array $table Tableau (\mod_ose\local\output\cneca::table()).
+ * @param string $caption Légende.
+ * @return array
+ */
+function ose_cneca_template(array $table, string $caption = ''): array {
+    $vocabulary = \mod_ose\local\output\vocabulary::class;
+    $columns = [];
+    foreach ($table['columns'] as $label) {
+        $columns[] = ['label' => $label];
+    }
+    $rows = [];
+    foreach ($table['rows'] as $row => [$label, $axis]) {
+        if ($row === $vocabulary::CNECA_UNCLASSIFIED && $table['cells'][$row][$vocabulary::CNECA_TOTAL]->is_zero()) {
+            continue;
+        }
+        $cells = [];
+        foreach (array_keys($table['columns']) as $column) {
+            $cells[] = ['value' => \mod_ose\local\output\cneca::format($table['cells'][$row][$column]),
+                'key' => $row . '|' . $column];
+        }
+        $rows[] = ['label' => $label, 'subtotal' => $axis === $vocabulary::AXIS_SUBTOTAL, 'cells' => $cells];
+    }
+    return ['caption' => $caption, 'activity' => get_string('cnecaactivity', 'mod_ose'), 'columns' => $columns,
+        'rows' => $rows];
 }

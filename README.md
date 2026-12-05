@@ -40,8 +40,10 @@ exact et borné, sans règle métier dans le code, plafonds et indicateurs de sy
 trois jeux de résultats (initial, déclaré, validé), recalcul complet reprenable avec rapport
 avant/après à confirmer. La version 0.8.0 ajoute la vérification : rapprochement de la
 déclaration et de l'initiale, validation d'office paramétrée, décisions du validateur,
-demandes de confirmation, arbitrages manuels et clôture par agent. Les sorties viennent avec
-les prompts 9 et 10.
+demandes de confirmation, arbitrages manuels et clôture par agent. La version 0.9.0 ajoute les
+sorties : bilan de paiement paramétré et son export, OSE individuel validé (page, PDF,
+notification, réclamations), tableau CNECA avec code de vérification, tableaux de bord et
+exports groupés. La clôture vient avec le prompt 10.
 
 ## Le circuit
 

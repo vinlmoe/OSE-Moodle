@@ -46,6 +46,9 @@ final class backup_restore_test extends \advanced_testcase {
     const VERIFICATION_TABLES = ['ose_verif_agent', 'ose_verif_line', 'ose_verif_decision', 'ose_confirm_request',
         'ose_arbitration'];
 
+    /** Tables des sorties, rattachées à une campagne. */
+    const OUTPUT_TABLES = ['ose_individual', 'ose_claim', 'ose_cneca_edition', 'ose_cneca_fix'];
+
     /**
      * Sauvegarde un cours et le restaure dans un nouveau cours.
      *
@@ -705,6 +708,79 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * Ajoute à la campagne en vérification, passée validée, un agent validé, son OSE mis à
+     * disposition, une réclamation avec sa réponse, un tableau CNECA édité et une correction.
+     *
+     * @param \stdClass $ose Instance du module.
+     * @param \stdClass $agent Utilisateur, agent de la campagne.
+     * @return \stdClass La campagne.
+     */
+    private function add_outputs(\stdClass $ose, \stdClass $agent): \stdClass {
+        global $DB;
+
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_ose');
+        $campaign = $this->add_verification($ose, $agent);
+        $DB->set_field('ose_campaign', 'state', 'validee', ['id' => $campaign->id]);
+        $campaign = $DB->get_record('ose_campaign', ['id' => $campaign->id], '*', MUST_EXIST);
+        $sheet = $generator->create_agent($campaign, ['userid' => $agent->id, 'lastname' => 'Sorties']);
+        $line = $generator->create_validated_line($campaign, $sheet, 'missions', ['mission' => 'M', 'eqtd' => '200',
+            'renouveler' => 'Non', 'commentaire' => ''], 'ssp');
+        $generator->validate_agent($campaign, $sheet);
+        $admin = (int) get_admin()->id;
+        \mod_ose\local\output\individual::publish($campaign, [$sheet], $admin);
+        $claim = \mod_ose\local\output\claim_manager::open($campaign, $sheet, 'Réclamation', (int) $agent->id);
+        \mod_ose\local\output\claim_manager::reply($claim, $admin, 'Réponse');
+        \mod_ose\local\output\cneca::issue($campaign, $sheet, $admin);
+        \mod_ose\local\output\cneca::fix($campaign, $sheet, (int) $line->id, 'cours', 'licence', 'Correction', $admin);
+        return $campaign;
+    }
+
+    /**
+     * Sorties avec les données utilisateur : OSE mis à disposition, réclamations et leur fil,
+     * corrections suivent, reliés à l'agent et à la ligne de la copie. Un tableau édité dont le
+     * code existe déjà sur le site (restauration sur le même site) n'est pas repris : son code
+     * reste celui de l'original.
+     */
+    public function test_outputs_with_user_data(): void {
+        global $DB;
+
+        [$course, $ose, $agent] = $this->prepare();
+        $original = $this->add_outputs($ose, $agent);
+        $newcourseid = $this->backup_and_restore($course, true);
+
+        $copy = $DB->get_record('ose', ['course' => $newcourseid], '*', MUST_EXIST);
+        $campaign = $DB->get_record('ose_campaign', ['oseid' => $copy->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        $sheet = $DB->get_record('ose_agent', ['campaignid' => $campaign->id, 'lastname' => 'Sorties'], '*', MUST_EXIST);
+        foreach (['ose_individual', 'ose_claim', 'ose_cneca_fix'] as $table) {
+            $this->assertSame(1, $DB->count_records($table, ['campaignid' => $campaign->id, 'agentid' => $sheet->id]), $table);
+        }
+        $claim = $DB->get_record('ose_claim', ['campaignid' => $campaign->id], '*', MUST_EXIST);
+        $this->assertEquals($DB->get_field('ose_individual', 'id', ['campaignid' => $campaign->id]), $claim->individualid);
+        $this->assertSame(2, $DB->count_records('ose_claim_message', ['claimid' => $claim->id]));
+        $fix = $DB->get_record('ose_cneca_fix', ['campaignid' => $campaign->id], '*', MUST_EXIST);
+        $this->assertEquals($sheet->id, $DB->get_field('ose_verif_line', 'agentid', ['id' => $fix->verifid]));
+        $this->assertSame(0, $DB->count_records('ose_cneca_edition', ['campaignid' => $campaign->id]));
+        $this->assertSame(1, $DB->count_records('ose_cneca_edition', ['campaignid' => $original->id]));
+    }
+
+    /**
+     * Sorties sans les données utilisateur : rien ne suit.
+     */
+    public function test_outputs_without_user_data(): void {
+        global $DB;
+
+        [$course, $ose, $agent] = $this->prepare();
+        $this->add_outputs($ose, $agent);
+        $newcourseid = $this->backup_and_restore($course, false);
+
+        $copy = $DB->get_record('ose', ['course' => $newcourseid], '*', MUST_EXIST);
+        $campaign = $DB->get_record('ose_campaign', ['oseid' => $copy->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        foreach (self::OUTPUT_TABLES as $table) {
+            $this->assertSame(0, $DB->count_records($table, ['campaignid' => $campaign->id]), $table);
+        }
+    }
+
+    /**
      * Supprimer l'activité emporte tout ce qu'elle porte.
      */
     public function test_delete_instance(): void {
@@ -712,7 +788,9 @@ final class backup_restore_test extends \advanced_testcase {
 
         [, $ose, $agent] = $this->prepare();
         $original = $this->add_prefill($ose, $agent);
-        $this->add_verification($ose, $agent);
+        $this->add_outputs($ose, $agent);
+        $export = \mod_ose\local\output\export_manager::request($original, 'bilan', 0, (int) get_admin()->id);
+        $this->assertSame('done', $export->state);
         // L'enregistrement du paramétrage a consommé le brouillon : on en refait un.
         \mod_ose\local\config\config_manager::save_draft(
             $original,
@@ -726,7 +804,7 @@ final class backup_restore_test extends \advanced_testcase {
             'ose_alias', 'ose_unmatched', 'ose_config', 'ose_config_draft', 'ose_import', 'ose_import_map', 'ose_source_batch',
             'ose_source_line', 'ose_notification', 'ose_mail_template', 'ose_hp_rule', 'ose_connector_state', 'ose_line_reassign',
             'ose_reassign_proposal', ...self::PREFILL_TABLES, 'ose_result', 'ose_recalc_run', 'ose_recalc_item',
-            ...self::VERIFICATION_TABLES];
+            ...self::VERIFICATION_TABLES, ...self::OUTPUT_TABLES, 'ose_claim_message', 'ose_export'];
         foreach ($tables as $table) {
             $this->assertGreaterThan(0, $DB->count_records($table), $table);
         }

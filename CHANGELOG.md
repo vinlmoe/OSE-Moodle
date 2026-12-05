@@ -6,6 +6,57 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+## mod_ose 0.9.0 — 2026-12-09
+
+Version 2026120900, alpha. La mise à niveau depuis 0.8.0 crée les tables `ose_export`,
+`ose_individual`, `ose_claim`, `ose_claim_message`, `ose_cneca_edition` et `ose_cneca_fix`, puis
+met en file le recalcul des campagnes déjà en vérification, qui calcule leur bilan. Le jeu livré
+2025-2026 gagne les sections « Paiement » et « Tableau CNECA », les listes et variables des
+sorties (seuil d'écart du bilan, délai de réclamation, champs et rubriques lus par l'OSE
+individuel, seuil de similarité HAL, statuts CNECA, colonne CNECA par défaut, seuil d'export
+différé, circuit de la formation continue) et les tables `nature_activite`, `nature_circuit` et
+`motifs_non_comptes` ; une campagne déjà paramétrée les reçoit en rechargeant le jeu livré ou en
+les ajoutant dans son paramétrage.
+
+### Ajouté
+
+- Bilan de paiement calculé sur le jeu validé : colonnes déduites des circuits (sous plafond,
+  congés, TC été, dérogatoires, pour information, une colonne par circuit) ; formule de
+  paiement paramétrée dans la section « Paiement » (indicateurs nommés et rôles), jeu 2025-2026
+  du script de paiement. Page du bilan (filtres, détail par agent, PDF), comparatif avec la
+  campagne précédente et badge « à regarder » au-delà de 30 eqTD.
+- Export xlsx du bilan en huit feuilles, écrit en flux ; exports horodatés, conservés, jamais
+  écrasés, page « Exports », tâche ad hoc `generate_export` au-delà d'un seuil.
+- OSE individuel validé (page et PDF) : indicateurs, « Du réalisé au paiement », répartitions,
+  lignes retenues et non comptées avec motif, arbitrages, thèses et jurys, formations,
+  expertises, publications rapprochées de HAL (DOI ou similarité du titre), tableau CNECA.
+- Mise à disposition des OSE individuels, une fois par version des chiffres, avec notification
+  à l'agent et copie au responsable de département ; réclamations avec fil, acceptation qui
+  rouvre la vérification, rejet ; réclamations ouvertes dans les priorités du validateur.
+- Tableau CNECA paramétré (section « Tableau CNECA » : lignes, colonnes, sous-totaux,
+  conditions) ; correction de la ventilation par le validateur, journalisée ; PDF conforme
+  (logo, filigrane, « – », une décimale) avec code de vérification et page publique de
+  vérification ; rappel de l'année précédente ; extrait xlsx et archive des tableaux.
+- Tableaux de bord par département, de la direction générale et de la direction de la
+  recherche, bascule eqTD / %, export dataformat.
+- Réglages du site : logo et mentions des PDF.
+- Événements : bilan exporté, OSE individuel mis à disposition, consulté par un tiers, tableau
+  CNECA édité, réclamation ouverte, réclamation traitée.
+- Sauvegarde et restauration, export et effacement des données personnelles des sorties.
+- Tests `payment_test`, `outputs_test` et scénario Behat `outputs.feature`.
+
+### Modifié
+
+- Connecteur HAL : le type de document (`docType_s`) est lu et conservé.
+- Navigation : boutons « Mon OSE » et « Bilan et sorties » ; les tableaux de bord sont ouverts
+  aux responsables de département pour leurs départements.
+
+### Limites connues
+
+- L'image PNG du tableau CNECA demande l'extension PHP Imagick ; sans elle, PDF et version
+  imprimable seulement.
+- Suite testée sur PostgreSQL seulement.
+
 ## mod_ose 0.8.0 — 2026-12-08
 
 Version 2026120800, alpha. La mise à niveau depuis 0.7.0 crée les tables `ose_verif_agent`,

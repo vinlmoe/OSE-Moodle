@@ -199,6 +199,22 @@ if (!$items) {
                 get_string('configrole', 'mod_ose')
             );
             break;
+        case 'payment':
+            array_push(
+                $table->head,
+                get_string('configformula', 'mod_ose'),
+                get_string('configpayrole', 'mod_ose'),
+                get_string('configdescription', 'mod_ose')
+            );
+            break;
+        case 'cneca':
+            array_push(
+                $table->head,
+                get_string('configaxis', 'mod_ose'),
+                get_string('configformula', 'mod_ose'),
+                get_string('configdescription', 'mod_ose')
+            );
+            break;
         case 'rules':
             array_push(
                 $table->head,
@@ -241,6 +257,14 @@ if (!$items) {
                 break;
             case 'circuits':
                 array_push($row, $code($item['formula']), s($item['column']), get_string('configrole_' . $item['role'], 'mod_ose'));
+                break;
+            case 'payment':
+                $role = get_string('configpayrole_' . $item['role'], 'mod_ose');
+                array_push($row, $code($item['formula']), $role, s($item['description']));
+                break;
+            case 'cneca':
+                $axis = get_string('configaxis_' . $item['axis'], 'mod_ose');
+                array_push($row, $axis, $code($item['formula']), s($item['description']));
                 break;
             case 'rules':
                 $scope = get_string('configscope_' . $item['scope'], 'mod_ose');

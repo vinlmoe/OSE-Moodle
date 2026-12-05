@@ -114,7 +114,9 @@ function ose_delete_instance($id) {
             'ose_line_reassign', 'ose_reassign_proposal', 'ose_prefill_run', 'ose_line_key', 'ose_prefill_line',
             'ose_prefill_proposal', 'ose_line', 'ose_line_initial', 'ose_publication', 'ose_line_history', 'ose_declaration',
             'ose_result', 'ose_recalc_run', 'ose_verif_decision', 'ose_verif_line', 'ose_verif_agent', 'ose_confirm_request',
-            'ose_arbitration'];
+            'ose_arbitration', 'ose_export', 'ose_individual', 'ose_cneca_edition', 'ose_cneca_fix'];
+        $DB->delete_records_select('ose_claim_message', "claimid IN (SELECT id FROM {ose_claim} WHERE campaignid $insql)", $params);
+        $DB->delete_records_select('ose_claim', "campaignid $insql", $params);
         foreach ($tables as $table) {
             $DB->delete_records_select($table, "campaignid $insql", $params);
         }
@@ -151,6 +153,41 @@ function ose_pluginfile($course, $cm, $context, $filearea, $args, $forcedownload
         return false;
     }
     require_login($course, true, $cm);
+    if ($filearea === \mod_ose\local\output\export_manager::AREA) {
+        // Exports : réservés à qui peut exporter, et seulement ceux de cette activité.
+        $exportid = (int) array_shift($args);
+        $sql = "SELECT e.*
+                  FROM {ose_export} e
+                  JOIN {ose_campaign} c ON c.id = e.campaignid
+                 WHERE e.id = :id AND c.oseid = :oseid";
+        $export = $DB->get_record_sql($sql, ['id' => $exportid, 'oseid' => $cm->instance]);
+        if (!$export || !\mod_ose\local\output\export_manager::can_download($context)) {
+            return false;
+        }
+        $file = get_file_storage()->get_file($context->id, 'mod_ose', $filearea, $exportid, '/', (string) array_pop($args));
+        if (!$file || $file->is_directory()) {
+            return false;
+        }
+        send_stored_file($file, 0, 0, true, $options);
+    }
+    if ($filearea === \mod_ose\local\output\cneca::AREA) {
+        // Tableau CNECA édité : l'agent lui-même, ou qui peut voir ses sorties.
+        $editionid = (int) array_shift($args);
+        $sql = "SELECT e.*
+                  FROM {ose_cneca_edition} e
+                  JOIN {ose_campaign} c ON c.id = e.campaignid
+                 WHERE e.id = :id AND c.oseid = :oseid";
+        $edition = $DB->get_record_sql($sql, ['id' => $editionid, 'oseid' => $cm->instance]);
+        $agent = $edition ? $DB->get_record('ose_agent', ['id' => $edition->agentid]) : null;
+        if (!$agent || !\mod_ose\local\output\individual::can_view($context, $agent, (int) $USER->id)) {
+            return false;
+        }
+        $file = get_file_storage()->get_file($context->id, 'mod_ose', $filearea, $editionid, '/', (string) array_pop($args));
+        if (!$file || $file->is_directory()) {
+            return false;
+        }
+        send_stored_file($file, 0, 0, true, $options);
+    }
     $areas = [\mod_ose\local\source\batch_manager::AREA_FILE, \mod_ose\local\source\batch_manager::AREA_ATTACHMENT];
     if (!in_array($filearea, $areas, true) || !has_capability('mod/ose:view', $context)) {
         return false;

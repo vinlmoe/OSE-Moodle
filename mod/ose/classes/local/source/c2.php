@@ -42,6 +42,7 @@ class c2 extends source_type {
             'authors' => [],
             'journal' => [],
             'year' => ['type' => self::NUMBER],
+            'doctype' => [],
             'agentid' => ['type' => self::NUMBER, 'required' => true],
             'agentname' => [],
             'tocheck' => ['type' => self::BOOL],

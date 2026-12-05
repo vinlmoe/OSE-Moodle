@@ -736,10 +736,11 @@ class verification_manager {
                 continue;
             }
             $data = (array) json_decode((string) $row->data, true);
-            $counted = $row->status === vocabulary::STATUS_VALIDATED && !$row->excluded
-                && ($roles[$row->circuit] ?? '') !== vocabulary::ROLE_INFO;
+            $retained = $row->status === vocabulary::STATUS_VALIDATED && !$row->excluded;
+            $counted = $retained && ($roles[$row->circuit] ?? '') !== vocabulary::ROLE_INFO;
             $lines[] = ['id' => (int) $row->id, 'ref' => (string) $row->ref, 'rubric' => (string) ($data['rubric'] ?? ''),
-                'data' => (array) ($data['values'] ?? []), 'circuit' => (string) $row->circuit, 'counted' => $counted];
+                'data' => (array) ($data['values'] ?? []), 'circuit' => (string) $row->circuit, 'counted' => $counted,
+                'retained' => $retained];
         }
         return $lines;
     }

@@ -94,7 +94,8 @@ class config_validator {
         foreach (config_manager::FORMULA_SECTIONS as $section) {
             $indicators = array_merge($indicators, array_column($content[$section], 'id'));
         }
-        $names = array_merge($variables, $attributes, $indicators);
+        $bilan = \mod_ose\local\output\vocabulary::bilan_identifiers($content);
+        $names = array_merge($variables, $attributes, $indicators, $bilan);
         foreach (array_diff_assoc($names, array_unique($names)) as $duplicate) {
             $this->error('config:ambiguousid', $duplicate);
         }
@@ -142,12 +143,23 @@ class config_validator {
                 $context = $this->context($base + $indicatortypes, $tables, $lists, $lineattributes);
             } else if ($section === 'circuits') {
                 $context = $this->context($base + $indicatortypes + $allfields, $tables, $lists, null);
+            } else if ($section === 'payment') {
+                // Le paiement lit les colonnes du bilan, les indicateurs et l'agent, sans les lignes.
+                $context = $this->context(
+                    $base + $indicatortypes + array_fill_keys($bilan, analyser::NUMBER),
+                    $tables,
+                    $lists,
+                    null
+                );
+            } else if ($section === 'cneca') {
+                // La ventilation CNECA se décide ligne par ligne, sur ses champs et ses attributs.
+                $context = $this->context($base + $allfields + line_attributes::NAMES, $tables, $lists, null);
             } else {
                 $context = $this->context($base + $indicatortypes + $allfields, $tables, $lists, $lineattributes);
             }
             foreach ($content[$section] as $item) {
                 // Un circuit sans condition n'est attribué que par le validateur.
-                if ($section === 'circuits' && trim((string) $item['formula']) === '') {
+                if (in_array($section, ['circuits', 'cneca'], true) && trim((string) $item['formula']) === '') {
                     $graph[$item['id']] = [];
                     continue;
                 }
@@ -157,6 +169,7 @@ class config_validator {
         }
         $this->check_cycles($graph);
         $this->check_verification($content, $rubricfields);
+        $this->check_outputs($content);
 
         return $this->errors;
     }
@@ -208,6 +221,29 @@ class config_validator {
             $known = $rule['circuit'] === vocabulary::CIRCUIT_OF_LINE || in_array($rule['circuit'], $circuits, true);
             if (($needscircuit || $rule['circuit'] !== '') && !$known) {
                 $this->error('config:rulecircuit', $id);
+            }
+        }
+    }
+
+    /**
+     * Contrôle les indicateurs de paiement et la ventilation CNECA : rôles et axes connus, un
+     * rôle tenu au plus une fois.
+     *
+     * @param array $content Paramétrage.
+     */
+    private function check_outputs(array $content): void {
+        $roles = [];
+        foreach ($content['payment'] as $item) {
+            if (!in_array($item['role'], \mod_ose\local\output\vocabulary::PAY_ROLES, true)) {
+                $this->error('config:payrole', $item['id']);
+            } else if ($item['role'] !== '' && isset($roles[$item['role']])) {
+                $this->error('config:payroletwice', $item['id']);
+            }
+            $roles[$item['role']] = true;
+        }
+        foreach ($content['cneca'] as $item) {
+            if (!in_array($item['axis'], \mod_ose\local\output\vocabulary::AXES, true)) {
+                $this->error('config:cnecaaxis', $item['id']);
             }
         }
     }

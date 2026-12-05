@@ -82,9 +82,10 @@ class campaign_calculator {
      * dix-millième comme il est enregistré.
      *
      * @param iterable $records Lignes : rubric, data (texte JSON ou tableau), et éventuellement id, ref ;
-     *      le jeu validé ajoute circuit (circuit décidé) et counted (faux pour une ligne qui ne compte pas).
+     *      le jeu validé ajoute circuit (circuit décidé), counted (faux pour une ligne qui ne compte pas)
+     *      et retained (vrai pour une ligne validée et non exclue, qui entre dans le bilan).
      * @param \stdClass|array $agent Agent.
-     * @return array[] [id, ref, rubric, data, eqtd (decimal|null), circuit, counted].
+     * @return array[] [id, ref, rubric, data, eqtd (decimal|null), circuit, counted, retained].
      */
     public function prepare(iterable $records, $agent): array {
         $lines = [];
@@ -100,7 +101,7 @@ class campaign_calculator {
             $eqtd = $trace && !$trace->error && $trace->exact instanceof decimal ? $trace->exact->round() : null;
             $lines[] = ['id' => (int) ($record->id ?? 0), 'ref' => (string) ($record->ref ?? ''), 'rubric' => $rubric,
                 'data' => $data, 'eqtd' => $eqtd, 'circuit' => $record->circuit ?? null,
-                'counted' => $record->counted ?? null];
+                'counted' => $record->counted ?? null, 'retained' => $record->retained ?? null];
         }
         return $lines;
     }

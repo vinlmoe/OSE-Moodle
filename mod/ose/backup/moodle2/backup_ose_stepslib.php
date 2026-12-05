@@ -150,6 +150,22 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
             'userid', 'question', 'answer', 'comment', 'state', 'askedby', 'timecreated', 'timeanswered', 'timereminded',
             'reminders']);
 
+        // Sorties : OSE mis à disposition, réclamations et leur fil, tableaux CNECA édités et
+        // corrections de leur ventilation. Les exports, refaits à la demande, ne suivent pas.
+        $individuals = new backup_nested_element('individuals');
+        $individual = new backup_nested_element('individual', ['id'], ['agentid', 'hash', 'figures', 'userid', 'timepublished',
+            'claimdue']);
+        $claims = new backup_nested_element('claims');
+        $claim = new backup_nested_element('claim', ['id'], ['agentid', 'individualid', 'state', 'userid', 'decision',
+            'decidedby', 'timedecided', 'timecreated', 'timemodified']);
+        $claimmessages = new backup_nested_element('claimmessages');
+        $claimmessage = new backup_nested_element('claimmessage', ['id'], ['userid', 'message', 'timecreated']);
+        $cnecaeditions = new backup_nested_element('cnecaeditions');
+        $cnecaedition = new backup_nested_element('cnecaedition', ['id'], ['agentid', 'token', 'hash', 'userid', 'timecreated']);
+        $cnecafixes = new backup_nested_element('cnecafixes');
+        $cnecafix = new backup_nested_element('cnecafix', ['id'], ['agentid', 'verifid', 'ref', 'rowid', 'colid', 'reason',
+            'userid', 'timecreated', 'revoked', 'revokedby', 'timerevoked']);
+
         $notifications = new backup_nested_element('notifications');
         $notification = new backup_nested_element('notification', ['id'], [
             'userid', 'type', 'sourcedefid', 'refkey', 'status', 'attempts', 'timecreated', 'timesent',
@@ -208,11 +224,14 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
                 [$prefilllines, $prefillline], [$publications, $publication], [$initials, $initial],
                 [$worklines, $workline], [$linehistories, $linehistory], [$declarations, $declaration],
                 [$verifagents, $verifagent], [$arbitrations, $arbitration], [$veriflines, $verifline],
-                [$verifdecisions, $verifdecision], [$confirmrequests, $confirmrequest]] as [$wrapper, $element]
+                [$verifdecisions, $verifdecision], [$confirmrequests, $confirmrequest], [$individuals, $individual],
+                [$claims, $claim], [$cnecaeditions, $cnecaedition], [$cnecafixes, $cnecafix]] as [$wrapper, $element]
         ) {
             $campaign->add_child($wrapper);
             $wrapper->add_child($element);
         }
+        $claim->add_child($claimmessages);
+        $claimmessages->add_child($claimmessage);
         $campaign->add_child($notifications);
         $notifications->add_child($notification);
         $ose->add_child($mailtemplates);
@@ -265,6 +284,11 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
             $verifline->set_source_table('ose_verif_line', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $verifdecision->set_source_table('ose_verif_decision', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $confirmrequest->set_source_table('ose_confirm_request', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $individual->set_source_table('ose_individual', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $claim->set_source_table('ose_claim', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $claimmessage->set_source_table('ose_claim_message', ['claimid' => backup::VAR_PARENTID], 'id ASC');
+            $cnecaedition->set_source_table('ose_cneca_edition', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $cnecafix->set_source_table('ose_cneca_fix', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
         }
 
         $campaign->annotate_ids('user', 'stateuser');
@@ -305,10 +329,18 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $verifdecision->annotate_ids('user', 'revokedby');
         $confirmrequest->annotate_ids('user', 'userid');
         $confirmrequest->annotate_ids('user', 'askedby');
+        $individual->annotate_ids('user', 'userid');
+        $claim->annotate_ids('user', 'userid');
+        $claim->annotate_ids('user', 'decidedby');
+        $claimmessage->annotate_ids('user', 'userid');
+        $cnecaedition->annotate_ids('user', 'userid');
+        $cnecafix->annotate_ids('user', 'userid');
+        $cnecafix->annotate_ids('user', 'revokedby');
 
         $ose->annotate_files('mod_ose', 'intro', null);
         $batch->annotate_files('mod_ose', 'batchfile', 'id');
         $batch->annotate_files('mod_ose', 'attachment', 'id');
+        $cnecaedition->annotate_files('mod_ose', 'cneca', 'id');
 
         return $this->prepare_activity_structure($ose);
     }

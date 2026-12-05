@@ -186,7 +186,7 @@ final class hal_connector_test extends \advanced_testcase {
             'status' => analyser::STATUS_OK], '*', IGNORE_MULTIPLE);
         $this->assertSame(
             ['halid' => 'hal-0001', 'doi' => '10.1000/a1', 'title' => 'Étude des sols',
-            'authors' => 'Élodie Hébrard, Jean Tiers', 'journal' => 'Revue fictive', 'year' => '2024',
+            'authors' => 'Élodie Hébrard, Jean Tiers', 'journal' => 'Revue fictive', 'year' => '2024', 'doctype' => '',
             'agentid' => (string) $this->agents['hebrard']->id, 'agentname' => 'Hébrard Élodie', 'tocheck' => '0'],
             json_decode($line->data, true)
         );

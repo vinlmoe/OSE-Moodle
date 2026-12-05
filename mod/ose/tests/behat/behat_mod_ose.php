@@ -77,6 +77,11 @@ class behat_mod_ose extends behat_base {
             'my confirmation requests' => 'confirm_answer.php',
             'manual arbitrations' => 'arbitrations.php',
             'decision history' => 'verify_history.php',
+            'my individual ose' => 'individual.php',
+            'individual ose publication' => 'individual_publish.php',
+            'payment bilan' => 'bilan.php',
+            'exports' => 'exports.php',
+            'claims' => 'claims.php',
         ];
         $key = strtolower($type);
         if (!isset($pages[$key])) {

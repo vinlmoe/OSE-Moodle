@@ -67,6 +67,7 @@ $queueurl = new moodle_url('/mod/ose/verify_queue.php', $base);
 $priorities = [
     'alert' => new moodle_url($queueurl, ['alert' => 1, 'pending' => 1]),
     'answers' => new moodle_url('/mod/ose/verify_requests.php', $base + ['state' => vocabulary::REQUEST_ANSWERED]),
+    'claims' => new moodle_url('/mod/ose/claims.php', $base + ['state' => \mod_ose\local\output\claim_manager::STATE_OPEN]),
     'tocheck' => new moodle_url($queueurl, ['status' => vocabulary::STATUS_TOCHECK]),
     'incomplete' => new moodle_url($queueurl, ['status' => vocabulary::STATUS_INCOMPLETE]),
     'ready' => new moodle_url($pageurl, [], 'ready'),

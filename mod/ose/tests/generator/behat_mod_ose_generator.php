@@ -107,6 +107,18 @@ class behat_mod_ose_generator extends behat_generator_base {
                 'required' => ['ose', 'campaign', 'agent'],
                 'switchids' => ['ose' => 'oseid'],
             ],
+            'validated lines' => [
+                'singular' => 'validated line',
+                'datagenerator' => 'validated_line',
+                'required' => ['ose', 'campaign', 'agent', 'rubric', 'circuit', 'data'],
+                'switchids' => ['ose' => 'oseid'],
+            ],
+            'validated agents' => [
+                'singular' => 'validated agent',
+                'datagenerator' => 'validated_agent',
+                'required' => ['ose', 'campaign', 'agent'],
+                'switchids' => ['ose' => 'oseid'],
+            ],
         ];
     }
 
@@ -374,5 +386,40 @@ class behat_mod_ose_generator extends behat_generator_base {
         $agent = $DB->get_record('ose_agent', ['campaignid' => $campaignid, 'lastname' => $data['agent']], '*', MUST_EXIST);
         $this->set_user_if_needed();
         $this->get_data_generator()->submit_declaration($campaign, $agent);
+    }
+    /**
+     * Ligne validée en vérification.
+     * Colonnes : ose, campaign, agent (nom), rubric, circuit, data (objet JSON).
+     *
+     * @param array $data Ligne du tableau.
+     */
+    protected function process_validated_line(array $data): void {
+        global $DB;
+
+        $campaignid = $this->campaign_id($data['oseid'], $data['campaign']);
+        $fields = json_decode($data['data'], true);
+        if (!is_array($fields)) {
+            throw new Exception('The "data" column must hold a JSON object.');
+        }
+        $campaign = $DB->get_record('ose_campaign', ['id' => $campaignid], '*', MUST_EXIST);
+        $agent = $DB->get_record('ose_agent', ['campaignid' => $campaignid, 'lastname' => $data['agent']], '*', MUST_EXIST);
+        $this->set_user_if_needed();
+        $this->get_data_generator()->create_validated_line($campaign, $agent, $data['rubric'], $fields, $data['circuit']);
+    }
+
+    /**
+     * Agent dont la vérification est close : son jeu validé et son bilan sont calculés.
+     * Colonnes : ose, campaign, agent (nom).
+     *
+     * @param array $data Ligne du tableau.
+     */
+    protected function process_validated_agent(array $data): void {
+        global $DB;
+
+        $campaignid = $this->campaign_id($data['oseid'], $data['campaign']);
+        $campaign = $DB->get_record('ose_campaign', ['id' => $campaignid], '*', MUST_EXIST);
+        $agent = $DB->get_record('ose_agent', ['campaignid' => $campaignid, 'lastname' => $data['agent']], '*', MUST_EXIST);
+        $this->set_user_if_needed();
+        $this->get_data_generator()->validate_agent($campaign, $agent);
     }
 }

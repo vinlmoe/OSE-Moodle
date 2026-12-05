@@ -93,9 +93,14 @@ final class no_hardcoded_values_test extends \advanced_testcase {
         foreach (glob($CFG->dirroot . '/mod/ose/db/presets/*.json') as $file) {
             $content = json_decode(file_get_contents($file), true);
             $this->assertIsArray($content, $file);
-            // Identifiants de rubrique, de champ et d'indicateur : le code peut les nommer. Une
+            // Identifiants de rubrique, de champ, d'indicateur et de case du tableau CNECA : le code peut les nommer. Une
             // variable qui ne contient que de tels identifiants désigne des champs, pas une valeur métier.
-            $ids = array_merge(array_column($content['rubrics'], 'id'), array_column($content['synthesis'], 'id'));
+            $ids = array_merge(
+                array_column($content['rubrics'], 'id'),
+                array_column($content['synthesis'], 'id'),
+                array_column($content['payment'] ?? [], 'id'),
+                array_column($content['cneca'] ?? [], 'id')
+            );
             foreach ($content['rubrics'] as $rubric) {
                 $ids = array_merge($ids, array_column($rubric['fields'], 'id'));
             }

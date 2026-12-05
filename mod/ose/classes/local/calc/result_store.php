@@ -96,7 +96,18 @@ class result_store {
             // Le jeu validé ne compte le congé que si le validateur l'a fixé (P1).
             $seen = $kind === campaign_calculator::KIND_VALIDATED
                 ? \mod_ose\local\verification\verification_manager::validated_agent($agent) : $agent;
-            $results[$kind] = campaign_calculator::results($calculator->agent($seen, $calculator->prepare($lines, $seen)));
+            $prepared = $calculator->prepare($lines, $seen);
+            $computed = $calculator->agent($seen, $prepared);
+            $results[$kind] = campaign_calculator::results($computed);
+            if ($kind === campaign_calculator::KIND_VALIDATED) {
+                // Le jeu validé porte aussi le bilan de paiement de l'agent.
+                $results[$kind][campaign_calculator::MODE_REALISED] += \mod_ose\local\output\payment::results(
+                    $calculator,
+                    $seen,
+                    $prepared,
+                    $computed[campaign_calculator::MODE_REALISED]
+                );
+            }
         }
         return $results;
     }

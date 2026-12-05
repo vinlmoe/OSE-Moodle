@@ -431,4 +431,47 @@ final class privacy_provider_test extends \advanced_testcase {
         $this->assertEquals(0, $DB->get_field('ose_verif_decision', 'userid', ['verifid' => $otherrow->id]));
         $this->assertSame('Doublon', $DB->get_field('ose_verif_decision', 'reason', ['verifid' => $otherrow->id]));
     }
+    /**
+     * Les sorties d'un agent (OSE mis à disposition, réclamation, tableau CNECA édité et sa
+     * correction) sont exportées puis effacées ; l'export fait par le gestionnaire est dissocié.
+     */
+    public function test_outputs(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_ose');
+        $generator->create_config($this->campaign, $generator->config_fixture('preset:2025-2026'));
+        $DB->set_field('ose_campaign', 'state', campaign_manager::STATE_VALIDEE, ['id' => $this->campaign->id]);
+        $campaign = $DB->get_record('ose_campaign', ['id' => $this->campaign->id]);
+        $sheet = $generator->create_agent($campaign, ['userid' => $this->agent->id]);
+        $line = $generator->create_validated_line($campaign, $sheet, 'missions', ['mission' => 'M', 'eqtd' => '200',
+            'renouveler' => 'Non', 'commentaire' => ''], 'ssp');
+        $generator->validate_agent($campaign, $sheet);
+        \mod_ose\local\output\individual::publish($campaign, [$sheet], (int) $this->manager->id);
+        $claim = \mod_ose\local\output\claim_manager::open($campaign, $sheet, 'Il manque une ligne.', (int) $this->agent->id);
+        \mod_ose\local\output\claim_manager::reply($claim, (int) $this->manager->id, 'Laquelle ?');
+        $edition = \mod_ose\local\output\cneca::issue($campaign, $sheet, (int) $this->manager->id);
+        $managerid = (int) $this->manager->id;
+        \mod_ose\local\output\cneca::fix($campaign, $sheet, (int) $line->id, 'cours', 'master', 'Reclassement', $managerid);
+        $export = \mod_ose\local\output\export_manager::request($campaign, 'bilan', 0, (int) $this->manager->id);
+
+        provider::export_user_data(new approved_contextlist($this->agent, 'mod_ose', [$this->context->id]));
+        $data = writer::with_context($this->context)->get_data([get_string('privacy:path:outputs', 'mod_ose')]);
+        $this->assertCount(1, $data->individual);
+        $this->assertSame('Il manque une ligne.', $data->claims[0]['messages'][0]['message']);
+        $this->assertSame($edition->token, $data->cneca[0]['code']);
+        $this->assertSame('Reclassement', $data->cnecafixes[0]['reason']);
+        writer::reset();
+
+        provider::delete_data_for_user(new approved_contextlist($this->agent, 'mod_ose', [$this->context->id]));
+        foreach (['ose_individual', 'ose_claim', 'ose_cneca_edition', 'ose_cneca_fix'] as $table) {
+            $this->assertSame(0, $DB->count_records($table, ['agentid' => $sheet->id]), $table);
+        }
+        $this->assertSame(0, $DB->count_records('ose_claim_message', ['claimid' => $claim->id]));
+        $this->assertEmpty(get_file_storage()->get_area_files($this->context->id, 'mod_ose', 'cneca', $edition->id, '', false));
+
+        provider::delete_data_for_users(new approved_userlist($this->context, 'mod_ose', [$this->manager->id]));
+        $this->assertEquals(0, $DB->get_field('ose_export', 'userid', ['id' => $export->id]));
+        provider::delete_data_for_all_users_in_context($this->context);
+        $this->assertFalse($DB->record_exists('ose_export', ['id' => $export->id]));
+    }
 }
