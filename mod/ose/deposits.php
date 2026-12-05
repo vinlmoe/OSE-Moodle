@@ -77,9 +77,11 @@ $table->attributes['class'] = 'generaltable';
 $table->head = [get_string('source', 'mod_ose'), get_string('sourceduedate', 'mod_ose'), get_string('status'),
     get_string('actions')];
 foreach ($sourcedefs as $sourcedef) {
-    $batch = $current[$sourcedef->id] ?? null;
+    $self = sourcedef_manager::is_self($sourcedef);
+    $batch = $self ? batch_manager::current_own((int) $sourcedef->id, (int) $USER->id) : ($current[$sourcedef->id] ?? null);
     $status = sourcedef_manager::status($sourcedef, $batch);
-    $depositurl = new moodle_url('/mod/ose/deposit.php', $params + ['sourcedefid' => $sourcedef->id]);
+    $depositurl = new moodle_url($self ? '/mod/ose/deposit_grid.php' : '/mod/ose/deposit.php', $params + [
+        'sourcedefid' => $sourcedef->id]);
     $reporturl = $batch ? new moodle_url('/mod/ose/batch.php', $params + ['batchid' => $batch->id]) : null;
     // Une seule action principale par ligne, selon l'état.
     $actions = [];
@@ -98,7 +100,8 @@ foreach ($sourcedefs as $sourcedef) {
     $table->data[] = [
         format_string($sourcedef->title) . html_writer::empty_tag('br')
             . html_writer::span(
-                s($sourcedef->sourcetype) . ($sourcedef->mandatory ? '' : ' - ' . get_string('sourceoptional', 'mod_ose')),
+                s($sourcedef->sourcetype) . ($sourcedef->mandatory ? '' : ' - ' . get_string('sourceoptional', 'mod_ose'))
+                    . ($self ? ' - ' . get_string('sourceselfdeposit', 'mod_ose') : ''),
                 'text-muted small'
             ),
         $sourcedef->duedate ? ose_format_date($sourcedef->duedate) : '–',

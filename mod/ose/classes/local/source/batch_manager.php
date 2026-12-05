@@ -134,15 +134,22 @@ class batch_manager {
             }
             $campaign = $DB->get_record('ose_campaign', ['id' => $batch->campaignid], '*', MUST_EXIST);
             campaign_manager::require_not_closed($campaign);
+            $sourcedef = $DB->get_record('ose_source_def', ['id' => $batch->sourcedefid], '*', MUST_EXIST);
             $now = time();
 
             $transaction = $DB->start_delegated_transaction();
             // Le dépôt précédent reste en base avec ses lignes : il est seulement marqué remplacé.
+            // Saisie par l'enseignant : seul son propre dépôt précédent est remplacé.
             [$insql, $params] = $DB->get_in_or_equal([self::STATE_SUBMITTED, self::STATE_CHECKED, self::STATE_ACCEPTED,
                 self::STATE_REJECTED], SQL_PARAMS_NAMED);
+            $own = '';
+            if (sourcedef_manager::is_self($sourcedef)) {
+                $own = ' AND userid = :userid';
+                $params['userid'] = $batch->userid;
+            }
             $DB->execute(
                 "UPDATE {ose_source_batch} SET state = :replaced, replacedby = :newid, timemodified = :now
-                  WHERE sourcedefid = :sourcedefid AND id <> :id AND state $insql",
+                  WHERE sourcedefid = :sourcedefid AND id <> :id AND state $insql$own",
                 $params + ['replaced' => self::STATE_REPLACED, 'newid' => $batch->id, 'now' => $now,
                     'sourcedefid' => $batch->sourcedefid, 'id' => $batch->id]
             );
@@ -204,7 +211,29 @@ class batch_manager {
             $lock->release();
         }
         self::trigger('batch_checked', $batch, $campaign);
+        $sourcedef = $DB->get_record('ose_source_def', ['id' => $batch->sourcedefid]);
+        if ($sourcedef && sourcedef_manager::is_self($sourcedef) && self::clean($summary)) {
+            // Saisie par l'enseignant sans anomalie : acceptée d'office, sans attendre le gestionnaire.
+            $batch = self::move($batchid, self::STATE_ACCEPTED, ['decidedby' => 0, 'timedecided' => time()]);
+            self::decided($batch, 'batch_accepted', mailer::TYPE_ACCEPTED);
+        }
         return true;
+    }
+
+    /**
+     * Un rapport d'analyse est-il sans anomalie ni ligne à rapprocher ?
+     *
+     * @param array $summary Compteurs de l'analyse.
+     * @return bool
+     */
+    public static function clean(array $summary): bool {
+        $statuses = [analyser::STATUS_ANOMALY, analyser::STATUS_UNMATCHED, analyser::STATUS_EXTERNAL, analyser::STATUS_TOCHECK];
+        foreach ($statuses as $status) {
+            if (!empty($summary[$status])) {
+                return false;
+            }
+        }
+        return !empty($summary[analyser::STATUS_OK]);
     }
 
     /**
@@ -222,6 +251,9 @@ class batch_manager {
         $rows = (array) json_decode((string) $batch->content, true);
         $reassigns = line_reassigner::for_source((int) $sourcedef->id);
         $lines = (new analyser($campaign, $type, $reassigns))->analyse($rows, 'batch:' . $batch->id . ':');
+        if (sourcedef_manager::is_self($sourcedef)) {
+            $lines = self::self_lines($sourcedef, (int) $batch->userid, $lines);
+        }
         $DB->delete_records('ose_source_line', ['batchid' => $batch->id]);
         $now = time();
         $records = [];
@@ -247,6 +279,44 @@ class batch_manager {
         }
         $DB->insert_records('ose_source_line', $records);
         return analyser::summary($rows, $lines);
+    }
+
+    /**
+     * Saisie par l'enseignant : chaque ligne est la sienne, et doit entrer dans les restrictions.
+     *
+     * @param \stdClass $sourcedef Source attendue.
+     * @param int $userid Déposant.
+     * @param array $lines Lignes analysées.
+     * @return array Lignes corrigées.
+     */
+    public static function self_lines(\stdClass $sourcedef, int $userid, array $lines): array {
+        $agent = sourcedef_manager::self_agent((int) $sourcedef->campaignid, $userid);
+        $restrictions = sourcedef_manager::restrictions($sourcedef);
+        foreach ($lines as &$line) {
+            if ($line['status'] === analyser::STATUS_IGNORED) {
+                continue;
+            }
+            if (!$agent) {
+                $line['agentid'] = null;
+                $line['status'] = analyser::STATUS_ANOMALY;
+                $line['messages'] = [get_string('selfnoagent', 'mod_ose')];
+                continue;
+            }
+            $tocheck = [analyser::STATUS_UNMATCHED, analyser::STATUS_EXTERNAL, analyser::STATUS_TOCHECK];
+            if (in_array($line['status'], $tocheck, true)) {
+                // Le nom saisi ne compte pas : la ligne est celle du déposant.
+                $line['status'] = analyser::STATUS_OK;
+                $line['messages'] = [];
+            }
+            $line['agentid'] = (int) $agent->id;
+            $line['rawname'] = $agent->lastname . ' ' . $agent->firstname;
+            foreach (sourcedef_manager::outside($restrictions, (array) $line['data']) as $field) {
+                $line['status'] = analyser::STATUS_ANOMALY;
+                $line['messages'][] = get_string('selfoutside', 'mod_ose', (object) ['field' => $field,
+                    'values' => implode(' ; ', $restrictions[$field])]);
+            }
+        }
+        return $lines;
     }
 
     /**
@@ -436,6 +506,59 @@ class batch_manager {
     }
 
     /**
+     * Lot en vigueur d'un déposant pour une source.
+     *
+     * @param int $sourcedefid Source attendue.
+     * @param int $userid Déposant.
+     * @return \stdClass|null
+     */
+    public static function current_own(int $sourcedefid, int $userid): ?\stdClass {
+        global $DB;
+
+        $batches = $DB->get_records_select(
+            'ose_source_batch',
+            'sourcedefid = :sourcedefid AND userid = :userid AND state NOT IN (:draft, :replaced)',
+            ['sourcedefid' => $sourcedefid, 'userid' => $userid, 'draft' => self::STATE_DRAFT, 'replaced' => self::STATE_REPLACED],
+            'id DESC',
+            'id, sourcedefid, campaignid, userid, state, origin, filename, report, rejectreason, replacedby, decidedby,
+                timedecided, timesubmitted, timeanalysed, timecreated, timemodified',
+            0,
+            1
+        );
+        return $batches ? reset($batches) : null;
+    }
+
+    /**
+     * Lots en vigueur de sources attendues : un par source, un par enseignant pour une source
+     * saisie par l'enseignant.
+     *
+     * @param int[] $sourcedefids Sources attendues.
+     * @return \stdClass[] Lots, dans l'ordre des identifiants.
+     */
+    public static function current_batches(array $sourcedefids): array {
+        global $DB;
+
+        if (!$sourcedefids) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal($sourcedefids, SQL_PARAMS_NAMED);
+        $self = $DB->get_records_select_menu('ose_source_def', "id $insql", $params, '', 'id, selfdeposit');
+        $batches = $DB->get_records_select(
+            'ose_source_batch',
+            "sourcedefid $insql AND state NOT IN (:draft, :replaced)",
+            $params + ['draft' => self::STATE_DRAFT, 'replaced' => self::STATE_REPLACED],
+            'id ASC',
+            'id, sourcedefid, campaignid, userid, state, origin, filename, replacedby, timedecided'
+        );
+        $current = [];
+        foreach ($batches as $batch) {
+            $owner = !empty($self[$batch->sourcedefid]) ? (int) $batch->userid : 0;
+            $current[$batch->sourcedefid . ':' . $owner] = $batch;
+        }
+        return array_values($current);
+    }
+
+    /**
      * Tous les dépôts d'une source, du plus récent au plus ancien, brouillons exclus.
      *
      * @param int $sourcedefid Source attendue.
@@ -470,6 +593,9 @@ class batch_manager {
             return true;
         }
         $sourcedef = $DB->get_record('ose_source_def', ['id' => $batch->sourcedefid]);
+        if ($sourcedef && sourcedef_manager::is_self($sourcedef) && (int) $batch->userid !== $userid) {
+            return false;
+        }
         return $sourcedef && responsibility::can_deposit($context, $sourcedef, $userid);
     }
 

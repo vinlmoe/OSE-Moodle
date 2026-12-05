@@ -164,8 +164,12 @@ foreach (proposals::KINDS as $kind) {
     ) . ' : ' . (int) ($counts[$kind] ?? 0);
 }
 echo html_writer::alist($items);
-echo html_writer::div(ose_render_actions([get_string('prefillproposalsall', 'mod_ose') =>
-    new moodle_url('/mod/ose/prefill_proposals.php', $params)], 'btn btn-secondary mr-1 mb-1'), 'mb-3');
+$links = [get_string('prefillproposalsall', 'mod_ose') => new moodle_url('/mod/ose/prefill_proposals.php', $params)];
+if (\mod_ose\local\plan\plan_manager::in_force($campaign)) {
+    // Prévisionnel amont validé : comparatif des lignes prévues et préremplies.
+    $links[get_string('plancompare', 'mod_ose')] = new moodle_url('/mod/ose/plan_compare.php', $params);
+}
+echo html_writer::div(ose_render_actions($links, 'btn btn-secondary mr-1 mb-1'), 'mb-3');
 
 // Synthèse par agent et comparaison avec la campagne précédente.
 echo $OUTPUT->heading(get_string('prefillsummary', 'mod_ose'), 3);

@@ -66,6 +66,9 @@ class sourcedef_manager {
         if (!in_array($data->sourcetype, array_merge(source_type::codes(), source_type::connector_codes()), true)) {
             throw new \moodle_exception('error:sourcetype', 'mod_ose', '', $data->sourcetype);
         }
+        if (!empty($data->selfdeposit) && in_array($data->sourcetype, source_type::connector_codes(), true)) {
+            throw new \moodle_exception('error:selfdepositconnector', 'mod_ose');
+        }
         $now = time();
         $record = (object) [
             'campaignid' => $campaign->id,
@@ -76,8 +79,16 @@ class sourcedef_manager {
             'duedate' => (int) ($data->duedate ?? 0),
             'mandatory' => (int) !empty($data->mandatory),
             'sortorder' => (int) ($data->sortorder ?? 0),
+            'selfdeposit' => (int) !empty($data->selfdeposit),
+            'restrictions' => json_encode(self::parse_restrictions((string) ($data->restrictions ?? '')), JSON_UNESCAPED_UNICODE),
+            'instructions' => trim((string) ($data->instructions ?? '')),
             'timemodified' => $now,
         ];
+        if ($record->selfdeposit) {
+            // Chaque enseignant dépose pour lui-même : ni déposant désigné, ni département.
+            $record->depositorid = null;
+            $record->deptid = null;
+        }
         if (!empty($data->id)) {
             $existing = self::get((int) $data->id, (int) $campaign->id);
             // Le type ne change plus dès qu'un dépôt existe : ses lignes ont été lues avec ce type.
@@ -120,6 +131,100 @@ class sourcedef_manager {
         $DB->delete_records('ose_source_def', ['id' => $sourcedef->id]);
         journal::add($campaign->oseid, $campaign->id, 'sourcedef_deleted', 'source_def', $sourcedef->id, [
             'title' => $sourcedef->title]);
+    }
+
+    /**
+     * La source est-elle saisie par chaque enseignant pour lui-même ?
+     *
+     * @param \stdClass $sourcedef Source attendue.
+     * @return bool
+     */
+    public static function is_self(\stdClass $sourcedef): bool {
+        return !empty($sourcedef->selfdeposit);
+    }
+
+    /**
+     * Restrictions d'une source saisie par l'enseignant.
+     *
+     * @param \stdClass $sourcedef Source attendue.
+     * @return array Champ => valeurs permises.
+     */
+    public static function restrictions(\stdClass $sourcedef): array {
+        $restrictions = json_decode((string) ($sourcedef->restrictions ?? ''), true);
+        return is_array($restrictions) ? $restrictions : [];
+    }
+
+    /**
+     * Lit les restrictions saisies : une par ligne, « champ = valeur ; valeur ».
+     *
+     * @param string $text Texte saisi.
+     * @return array Champ => valeurs permises.
+     */
+    public static function parse_restrictions(string $text): array {
+        $restrictions = [];
+        foreach (preg_split('/\R/u', $text) as $line) {
+            if (strpos($line, '=') === false) {
+                continue;
+            }
+            [$field, $values] = explode('=', $line, 2);
+            $field = trim($field);
+            $values = array_values(array_filter(array_map('trim', explode(';', $values)), 'strlen'));
+            if ($field !== '' && $values) {
+                $restrictions[$field] = array_values(array_unique(array_merge($restrictions[$field] ?? [], $values)));
+            }
+        }
+        return $restrictions;
+    }
+
+    /**
+     * Restrictions sous la forme saisie.
+     *
+     * @param array $restrictions Champ => valeurs permises.
+     * @return string
+     */
+    public static function format_restrictions(array $restrictions): string {
+        $lines = [];
+        foreach ($restrictions as $field => $values) {
+            $lines[] = $field . ' = ' . implode(' ; ', $values);
+        }
+        return implode("\n", $lines);
+    }
+
+    /**
+     * La valeur d'un champ entre-t-elle dans les restrictions ?
+     *
+     * @param array $restrictions Champ => valeurs permises.
+     * @param array $data Champs de la ligne.
+     * @return string[] Champs hors restriction.
+     */
+    public static function outside(array $restrictions, array $data): array {
+        $outside = [];
+        foreach ($restrictions as $field => $values) {
+            $value = \mod_ose\local\prefill\line_builder::normalise((string) ($data[$field] ?? ''));
+            $allowed = array_map([\mod_ose\local\prefill\line_builder::class, 'normalise'], $values);
+            if (!in_array($value, $allowed, true)) {
+                $outside[] = $field;
+            }
+        }
+        return $outside;
+    }
+
+    /**
+     * Agent de la campagne qui saisit pour lui-même.
+     *
+     * @param int $campaignid Campagne.
+     * @param int $userid Utilisateur.
+     * @return \stdClass|null Nul si l'utilisateur n'est pas un agent retenu de la campagne.
+     */
+    public static function self_agent(int $campaignid, int $userid): ?\stdClass {
+        global $DB;
+
+        if (!$userid) {
+            return null;
+        }
+        $conditions = ['campaignid' => $campaignid, 'userid' => $userid, 'included' => 1];
+        $agents = $DB->get_records('ose_agent', $conditions, 'id', '*', 0, 1);
+        return $agents ? reset($agents) : null;
     }
 
     /**

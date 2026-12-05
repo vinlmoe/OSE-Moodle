@@ -63,6 +63,7 @@ l'accès sans toucher aux rôles.
 | `mod/ose:export` | Exports de paiement, tableau détaillé, extraits | `teacher`, `editingteacher`, `manager` |
 | `mod/ose:viewdashboard` | Tableaux de bord agrégés | `teacher`, `editingteacher`, `manager` |
 | `mod/ose:viewall` | Lire toutes les déclarations | `teacher`, `editingteacher`, `manager` |
+| `mod/ose:validateplan` | Valider le prévisionnel amont (direction) | `manager` |
 
 ### Si la RH ne doit pas avoir les droits du gestionnaire
 
@@ -451,6 +452,20 @@ intitulé, type, périmètre, échéance, déposants. Un déposant est un utilis
 être désigné sans changer de rôle. Une personne non désignée n'accède à aucune page de dépôt.
 Les sources et leurs déposants sont repris de la campagne précédente par l'assistant de création,
 avec la correspondance de colonnes déjà mémorisée.
+
+**Saisie par chaque enseignant.** Certains enseignements (Master extérieur notamment) ne
+figurent dans aucune source. Cochez « Saisie par chaque enseignant » et donnez les valeurs
+permises, une restriction par ligne, avec les noms de champ du type (`cursus = Master
+extérieur`). Il n'y a plus de déposant désigné : tout agent retenu de la campagne qui a un compte
+et la capacité `mod/ose:deposit` voit la source dans « Mes dépôts » et saisit pour lui-même, dans
+la grille en ligne seulement (la colonne agent est remplie d'office, les listes ne proposent que
+les valeurs permises). Chaque enseignant a son propre lot ; déposer de nouveau ne remplace que le
+sien. Au contrôle, la ligne est toujours attribuée au déposant ; une ligne hors des valeurs
+permises est une anomalie. Un lot sans anomalie ni ligne à rapprocher est accepté d'office ;
+sinon le gestionnaire le décide comme un autre lot, depuis « Saisies des enseignants »
+(`sources_self.php`). Pas de relance : personne n'est tenu d'en déposer. Si le prévisionnel amont
+est validé, la première grille d'un enseignant reprend ses lignes prévues de la rubrique
+enseignement qui entrent dans les restrictions (source S1).
 
 ### Les douze types de source
 
@@ -1034,6 +1049,62 @@ La synthèse du prévisionnel (`forecast.php`, lien depuis la page de la campagn
 
 Elle s'exporte en xlsx, un onglet par tableau.
 
+### Prévisionnel amont, validé par la direction
+
+Avant l'année, chaque enseignant annonce ses activités prévues ; la direction les valide. C'est
+une troisième machine d'états de la campagne, indépendante du réalisé : fermé → saisie par les
+enseignants → validation par la direction → validé (retour en arrière motivé, rien après la
+clôture). Page « Prévisionnel amont » (`plan_admin.php`, `mod/ose:managecampaign` ou
+`mod/ose:validateplan`).
+
+- **Préremplissage administratif** (gestionnaire, état fermé ou saisie) : pour chaque agent, les
+  lignes de la campagne précédente annoncées au prévisionnel (`champs_previsionnel` à « Oui ») et
+  celles des rubriques reprises d'une année sur l'autre (coordination, visites, formations,
+  expertises). La date de l'an passé n'est pas reprise. Relancé, il n'ajoute que ce qui manque.
+- **Saisie** (« Mon prévisionnel », `plan.php`) : l'enseignant ajoute, modifie ou supprime des
+  lignes dans les rubriques du paramétrage, sans les champs de réalisation ni de prévisionnel, voit
+  l'eqTD prévu, puis soumet. Une proposition de l'administration rendue à ses valeurs d'origine
+  redevient la proposition.
+- **Validation par la direction seule** (`mod/ose:validateplan`, archétype gestionnaire), ligne à
+  ligne : seules les lignes ajoutées, modifiées ou supprimées par l'enseignant sont à valider ; une
+  proposition laissée telle quelle est réputée validée. Un refus est motivé : une ligne ajoutée est
+  écartée, une proposition modifiée ou supprimée revient à l'origine. Toutes décidées, le
+  prévisionnel de l'agent est validé. La direction peut le rendre à l'enseignant.
+- **Paramètres du prévisionnel** (`plan_settings.php`, gestionnaire, résumés en tête de la page
+  « Prévisionnel amont ») ; les valeurs par défaut reproduisent le circuit ci-dessus, et ils
+  suivent sur la campagne suivante, sans la date limite :
+  - ce que voient les enseignants : consignes affichées en tête de leur prévisionnel, date limite
+    (annoncée sur leur page d'accueil, et qui peut fermer la saisie une fois passée), eqTD prévu
+    affiché ou non ;
+  - ce qu'ils peuvent faire : rubriques ouvertes (toutes par défaut ; le préremplissage
+    administratif s'y limite aussi), ajouter des lignes, modifier ou supprimer les propositions
+    de l'administration ; leurs propres lignes, ils les reprennent toujours ;
+  - ce que la direction valide : seulement les changements (défaut), toutes les lignes (une
+    proposition refusée est alors écartée) ou rien (prévisionnel validé à la soumission) ;
+  - la proposition de l'administration : lignes annoncées au prévisionnel l'an passé, rubriques
+    reconduites, chacune activable ;
+  - la fin d'année : le prévisionnel validé préremplit ou non la déclaration, avec ou sans le
+    drapeau « Prévu, non retrouvé ».
+- **Côté enseignant**, la page d'accueil porte un encadré « À faire » (prévisionnel à remplir avec
+  sa date, enseignements à saisir soi-même) ; « Mon prévisionnel » dit en une phrase où il en est
+  et ce qu'il reste à faire, rappelle les consignes et la marche à suivre adaptée aux paramètres,
+  ne montre que les rubriques qui ont des lignes, propose un seul bouton « Ajouter une ligne »
+  (rubrique au choix) et annonce avant la soumission ce que la direction aura à examiner.
+- **Fin d'année** : prévisionnel validé, le préremplissage ajoute une étape « plan » après les
+  sources et avant la reprise. Une ligne prévue est appariée aux lignes de source du même agent et
+  de la même rubrique dont chaque champ d'identification (texte ou liste, hors commentaire,
+  renseigné au prévisionnel) est égal, à la casse et aux accents près. Retrouvée, la source
+  l'emporte et rien n'est ajouté ; non retrouvée, elle est préremplie d'origine « prévisionnel »,
+  réalisation « à confirmer », drapeau « Prévu » (et « Prévu, non retrouvé » si une source a
+  alimenté la rubrique pour l'agent). La reprise de l'année précédente saute les lignes que le
+  prévisionnel porte, y compris celles que l'enseignant y a supprimées : pas de doublon.
+- **Comparatif** (« Prévisionnel et préremplissage », `plan_compare.php`, `mod/ose:prefill`) :
+  par agent, lignes retrouvées (volume prévu et prérempli), prévues non retrouvées, et lignes de
+  source des mêmes rubriques non prévues.
+
+Tables `ose_plan` et `ose_plan_line` ; sauvegardées avec les données utilisateur, exportées et
+effacées avec l'agent par l'API de confidentialité.
+
 ### Sauvegarde et confidentialité de la déclaration
 
 Avec les données utilisateur, la sauvegarde emporte en plus l'historique des lignes
@@ -1583,6 +1654,7 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/hp_rules_test.php` | Jeu de règles 2025-2026 sur quarante séances couvrant chaque règle, résultat attendu ligne à ligne ; ordre, cumul, règle « sinon », règle désactivée ; enregistrement, contrôles, déplacement, export et reprise des règles ; fichier d'extraction et lignes non retenues ; contrôles et signalements ; compteurs, simulation sans écriture, reclassement du lot |
 | `tests/hal_connector_test.php` | Sur réponses enregistrées, sans appel réseau : attribution des publications, dédoublonnage, publications à vérifier et décisions gardées ; réglages par campagne ; bascule sur le cache ; reprise après une panne sans doublon ; rien d'écrit hors des lots ; tâche planifiée, connecteur non réglé, annuaire ; emploi du temps par le service |
 | `tests/prefill_test.php` | Génération complète sur cinq agents fictifs couvrant chaque rubrique, résultat attendu ligne à ligne, propositions P1 à P5, contrôles et synthèse comparée à la campagne précédente ; deux générations donnent les mêmes identifiants ; reprise après une panne au milieu de la génération ; décisions du validateur et mention d'arbitrage ; publication refusée tant qu'un contrôle bloquant reste, puis publiée avec ses envois ; instantané initial qu'aucune API ne modifie ; deux publications simultanées pour le même agent ne créent qu'une initiale et qu'un envoi ; complément après publication sans écraser la copie de travail |
+| `tests/plan_test.php` | Restrictions des sources saisies par l'enseignant ; un lot par enseignant, aucun ne remplace l'autre, accepté d'office s'il est conforme, anomalie hors des valeurs permises, ligne toujours attribuée au déposant ; prévisionnel amont : préremplissage administratif idempotent, modification rendue à l'origine, ajout, suppression, soumission, refus qui rétablit la proposition, validation ; fin d'année : ligne prévue retrouvée non doublée, ligne non retrouvée préremplie avec ses drapeaux, reprise qui ne double pas le prévisionnel, rien de changé sans prévisionnel validé ; machine d'états ; paramètres du gestionnaire (rubriques, droits, date limite, trois modes de validation, fin d'année, reconduction) |
 | `tests/no_hardcoded_values_test.php` | Aucun libellé, aucun nombre distinctif ni aucune formule du jeu livré dans le code (hors langues, tests et fichier de paramétrage) |
 | `tests/lang_test.php` | Chaînes françaises et anglaises : mêmes clés, même ordre, mêmes variables ; chaque état a ses libellés |
 | `tests/behat/campaign.feature` | Un gestionnaire crée une campagne, l'ouvre en collecte puis la ramène en préparation ; chaque rôle arrive sur sa page et ne voit que ce qui le concerne |

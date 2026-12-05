@@ -49,6 +49,9 @@ class run_context {
     /** @var \stdClass|false|null Campagne précédente validée. */
     private $previous = null;
 
+    /** @var array|null Lignes de la campagne précédente reprises au prévisionnel amont. */
+    private $planrefs = null;
+
     /**
      * Constructeur.
      *
@@ -257,6 +260,30 @@ class run_context {
         }
         $id = $this->previousmap[$previousagentid] ?? 0;
         return $id ? $this->agent($id) : null;
+    }
+
+    /**
+     * Une ligne de la campagne précédente a-t-elle été reprise au prévisionnel amont en vigueur ?
+     *
+     * @param int $agentid Agent de la campagne.
+     * @param string $ref Référence de la ligne de la campagne précédente.
+     * @return bool
+     */
+    public function planned(int $agentid, string $ref): bool {
+        global $DB;
+
+        if ($this->planrefs === null) {
+            $this->planrefs = [];
+            if (\mod_ose\local\plan\plan_manager::in_force($this->campaign)) {
+                $rs = $DB->get_recordset_select('ose_plan_line', 'campaignid = :campaignid AND prevref IS NOT NULL', [
+                    'campaignid' => $this->campaign->id], '', 'id, agentid, prevref');
+                foreach ($rs as $line) {
+                    $this->planrefs[$line->agentid . '|' . $line->prevref] = true;
+                }
+                $rs->close();
+            }
+        }
+        return isset($this->planrefs[$agentid . '|' . $ref]);
     }
 
     /**

@@ -43,7 +43,7 @@ déclaration et de l'initiale, validation d'office paramétrée, décisions du v
 demandes de confirmation, arbitrages manuels et clôture par agent. La version 0.9.0 ajoute les
 sorties : bilan de paiement paramétré et son export, OSE individuel validé (page, PDF,
 notification, réclamations), tableau CNECA avec code de vérification, tableaux de bord et
-exports groupés. La version 0.13.0 ajoute l'extrait annuel HTML, autonome et sauvegardable, à
+exports groupés. La version 0.14.0 ajoute l'extrait annuel HTML, autonome et sauvegardable, à
 l'en-tête de l'établissement, avec le tableau CNECA conforme en image filigranée (logo et texte). La clôture
 vient avec le prompt 10.
 

@@ -60,13 +60,31 @@ $PAGE->set_context($context);
 
 $sourcedefs = sourcedef_manager::get_all($campaign->id);
 $current = batch_manager::current_for(array_keys($sourcedefs));
+// Saisie par l'enseignant : un lot par enseignant ; la source est « à contrôler » tant qu'un lot l'est.
+$selfbatches = [];
+foreach (batch_manager::current_batches(array_keys(array_filter($sourcedefs, [sourcedef_manager::class, 'is_self']))) as $batch) {
+    $selfbatches[$batch->sourcedefid][] = $batch;
+}
 $statuses = [];
 foreach ($sourcedefs as $sourcedef) {
+    if (sourcedef_manager::is_self($sourcedef)) {
+        $states = array_column($selfbatches[$sourcedef->id] ?? [], 'state');
+        $statuses[$sourcedef->id] = 'missing';
+        foreach ([batch_manager::STATE_CHECKED, batch_manager::STATE_SUBMITTED, batch_manager::STATE_ACCEPTED] as $state) {
+            if (in_array($state, $states, true)) {
+                $statuses[$sourcedef->id] = $state;
+                break;
+            }
+        }
+        continue;
+    }
     $statuses[$sourcedef->id] = sourcedef_manager::status($sourcedef, $current[$sourcedef->id] ?? null);
 }
-// Sont à relancer les sources sans dépôt, ou dont le dépôt a été rejeté.
+// Sont à relancer les sources sans dépôt, ou dont le dépôt a été rejeté. Pas de relance des
+// saisies par l'enseignant : personne n'est tenu d'en déposer.
 $waiting = array_filter($sourcedefs, static function (stdClass $sourcedef) use ($statuses): bool {
-    return in_array($statuses[$sourcedef->id], ['missing', 'late', batch_manager::STATE_REJECTED], true);
+    return !sourcedef_manager::is_self($sourcedef)
+        && in_array($statuses[$sourcedef->id], ['missing', 'late', batch_manager::STATE_REJECTED], true);
 });
 
 // Relance : d'un déposant (remind = la source) ou de tous les retardataires (remind = -1).
@@ -136,7 +154,8 @@ foreach ($sourcedefs as $sourcedef) {
     ) {
         continue;
     }
-    $batch = $current[$sourcedef->id] ?? null;
+    $self = sourcedef_manager::is_self($sourcedef);
+    $batch = $self ? null : ($current[$sourcedef->id] ?? null);
     $summary = $batch ? (array) json_decode((string) $batch->report, true) : [];
     $depositors = array_map(static function (int $userid) use ($users): string {
         return $users[$userid] ?? get_string('deptheadgone', 'mod_ose');
@@ -148,6 +167,11 @@ foreach ($sourcedefs as $sourcedef) {
         $rowactions[get_string($key, 'mod_ose')] = new moodle_url('/mod/ose/batch.php', $params + ['batchid' => $batch->id]);
     } else if ($fromconnector) {
         $rowactions[get_string('adminconnectors', 'mod_ose')] = new moodle_url('/mod/ose/connectors.php', $params);
+    } else if ($self) {
+        $rowactions[get_string('selfbatches', 'mod_ose', count($selfbatches[$sourcedef->id] ?? []))] = new moodle_url(
+            '/mod/ose/sources_self.php',
+            $params + ['sourcedefid' => $sourcedef->id]
+        );
     } else if (batch_manager::can_deposit($context, $campaign, $sourcedef, $USER->id)) {
         $rowactions[get_string('depositaction', 'mod_ose')] = new moodle_url('/mod/ose/deposit.php', $params + [
             'sourcedefid' => $sourcedef->id]);
@@ -158,10 +182,10 @@ foreach ($sourcedefs as $sourcedef) {
     $table->data[] = [
         format_string($sourcedef->title) . html_writer::empty_tag('br') . html_writer::span(s($sourcedef->sourcetype)
             . ($sourcedef->mandatory ? '' : ' - ' . get_string('sourceoptional', 'mod_ose')), 'text-muted small'),
-        $depositors ? s(implode(', ', $depositors)) : ose_render_status_badge(
+        $self ? s(get_string('selfdepositors', 'mod_ose')) : ($depositors ? s(implode(', ', $depositors)) : ose_render_status_badge(
             get_string($fromconnector ? 'batchorigin_connector' : 'sourcenodepositor', 'mod_ose'),
             $fromconnector ? 'badge-info' : 'badge-warning'
-        ),
+        )),
         $sourcedef->duedate ? ose_format_date($sourcedef->duedate) : '–',
         ose_source_status_badge($state),
         $summary['lines'] ?? '–',

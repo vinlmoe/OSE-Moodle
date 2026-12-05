@@ -82,7 +82,9 @@ if (!$campaign) {
 }
 
 // Responsabilités : dites en tête, à ceux-là seuls qui en portent une.
-$sources = has_capability('mod/ose:deposit', $context) ? responsibility::sources_to_deposit($campaign->id, $USER->id) : [];
+$deposits = has_capability('mod/ose:deposit', $context) ? responsibility::sources_to_deposit($campaign->id, $USER->id) : [];
+$selfsources = array_filter($deposits, [\mod_ose\local\source\sourcedef_manager::class, 'is_self']);
+$sources = array_diff_key($deposits, $selfsources);
 $departments = has_capability('mod/ose:viewdepartment', $context)
     ? responsibility::departments_headed($campaign->id, $USER->id) : [];
 if ($sources || $departments) {
@@ -147,6 +149,43 @@ if (has_capability('mod/ose:declare', $context)) {
                 ['class' => 'btn btn-primary']
             ), 'mb-3');
         }
+    }
+
+    // À faire : le prévisionnel de l'année et les enseignements que l'enseignant saisit lui-même.
+    $todo = [];
+    if ($sheet && $campaign->planstate !== campaign_manager::PLAN_FERME) {
+        $plan = \mod_ose\local\plan\plan_manager::plan((int) $campaign->id, (int) $sheet->id, false);
+        $planoptions = \mod_ose\local\plan\plan_options::get($campaign);
+        $planurl = new moodle_url('/mod/ose/plan.php', ['id' => $cm->id, 'campaignid' => $campaign->id]);
+        if (\mod_ose\local\plan\plan_manager::editable($campaign, $plan)) {
+            $text = get_string('todoplan', 'mod_ose');
+            if ($planoptions['deadline']) {
+                $text .= ' ' . get_string('plandeadline', 'mod_ose', ose_format_date($planoptions['deadline']));
+            }
+            $todo[] = [$text, $planurl, get_string('todoplanbutton', 'mod_ose'), true];
+        } else if ($plan) {
+            $todo[] = [get_string('todoplan_' . $plan->state, 'mod_ose'), $planurl, get_string('todoplanview', 'mod_ose'), false];
+        }
+    }
+    foreach ($selfsources as $selfsource) {
+        $own = \mod_ose\local\source\batch_manager::current_own((int) $selfsource->id, (int) $USER->id);
+        $text = get_string($own ? 'todoselfdone' : 'todoself', 'mod_ose', format_string($selfsource->title));
+        if (!$own && $selfsource->duedate) {
+            $text .= ' ' . get_string('plandeadline', 'mod_ose', ose_format_date((int) $selfsource->duedate));
+        }
+        $todo[] = [$text, new moodle_url('/mod/ose/deposit_grid.php', ['id' => $cm->id, 'campaignid' => $campaign->id,
+            'sourcedefid' => $selfsource->id]), get_string($own ? 'todoselfedit' : 'todoselfbutton', 'mod_ose'), !$own];
+    }
+    if ($todo) {
+        $items = [];
+        foreach ($todo as [$text, $url, $label, $primary]) {
+            $items[] = html_writer::span($text, 'mr-2') . html_writer::link($url, $label, ['class' => 'btn btn-sm '
+                . ($primary ? 'btn-primary' : 'btn-secondary')]);
+        }
+        echo $OUTPUT->box(
+            $OUTPUT->heading(get_string('todoheading', 'mod_ose'), 3) . html_writer::alist($items, ['class' => 'list-unstyled']),
+            'generalbox ose-todo'
+        );
     }
 
     // Cours mal attribués : l'enseignant propose, ses collègues confirment.

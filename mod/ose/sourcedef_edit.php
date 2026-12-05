@@ -67,7 +67,10 @@ $form = new sourcedef_form($pageurl, ['types' => $types, 'connector' => $fromcon
 if ($sourcedef) {
     $form->set_data(['sourcetype' => $sourcedef->sourcetype, 'title' => $sourcedef->title,
         'depositorid' => (int) $sourcedef->depositorid, 'deptid' => (int) $sourcedef->deptid, 'duedate' => $sourcedef->duedate,
-        'mandatory' => $sourcedef->mandatory, 'sortorder' => $sourcedef->sortorder]);
+        'mandatory' => $sourcedef->mandatory, 'sortorder' => $sourcedef->sortorder,
+        'selfdeposit' => (int) $sourcedef->selfdeposit,
+        'restrictions' => sourcedef_manager::format_restrictions(sourcedef_manager::restrictions($sourcedef)),
+        'instructions' => (string) ($sourcedef->instructions ?? '')]);
 } else {
     $form->set_data(['duedate' => $campaign->sourcesdue]);
 }

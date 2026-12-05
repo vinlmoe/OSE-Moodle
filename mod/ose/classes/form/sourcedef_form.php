@@ -47,6 +47,20 @@ class sourcedef_form extends \moodleform {
         $depts = [0 => get_string('sourcenodept', 'mod_ose')] + $this->_customdata['depts'];
         $mform->addElement('select', 'deptid', get_string('sourcedept', 'mod_ose'), $depts);
 
+        // Saisie par chaque enseignant : ni déposant désigné ni département, des valeurs permises.
+        $mform->addElement('advcheckbox', 'selfdeposit', get_string('sourceselfdeposit', 'mod_ose'));
+        $mform->addHelpButton('selfdeposit', 'sourceselfdeposit', 'mod_ose');
+        $mform->addElement('textarea', 'restrictions', get_string('sourcerestrictions', 'mod_ose'), ['rows' => 3, 'cols' => 50]);
+        $mform->setType('restrictions', PARAM_TEXT);
+        $mform->addHelpButton('restrictions', 'sourcerestrictions', 'mod_ose');
+        $mform->hideIf('restrictions', 'selfdeposit', 'notchecked');
+        $mform->addElement('textarea', 'instructions', get_string('sourceinstructions', 'mod_ose'), ['rows' => 4, 'cols' => 50]);
+        $mform->setType('instructions', PARAM_TEXT);
+        $mform->addHelpButton('instructions', 'sourceinstructions', 'mod_ose');
+        $mform->hideIf('instructions', 'selfdeposit', 'notchecked');
+        $mform->hideIf('depositorid', 'selfdeposit', 'checked');
+        $mform->hideIf('deptid', 'selfdeposit', 'checked');
+
         $mform->addElement('date_selector', 'duedate', get_string('sourceduedate', 'mod_ose'), ['optional' => true]);
         $mform->addElement('advcheckbox', 'mandatory', get_string('sourcemandatory', 'mod_ose'));
         $mform->setDefault('mandatory', 1);
@@ -69,8 +83,21 @@ class sourcedef_form extends \moodleform {
             $errors['title'] = get_string('required');
         }
         // Une source alimentée par un connecteur n'a pas besoin de déposant.
-        if (empty($this->_customdata['connector']) && empty($data['depositorid']) && empty($data['deptid'])) {
+        $self = !empty($data['selfdeposit']);
+        if (empty($this->_customdata['connector']) && !$self && empty($data['depositorid']) && empty($data['deptid'])) {
             $errors['depositorid'] = get_string('error:sourcenodepositor', 'mod_ose');
+        }
+        if ($self && !empty($this->_customdata['connector'])) {
+            $errors['selfdeposit'] = get_string('error:selfdepositconnector', 'mod_ose');
+        }
+        if ($self && !empty($data['sourcetype'])) {
+            // Les restrictions ne portent que sur des champs du type de source.
+            $fields = \mod_ose\local\source\source_type::create((string) $data['sourcetype'], [])->fields();
+            $restrictions = \mod_ose\local\source\sourcedef_manager::parse_restrictions((string) ($data['restrictions'] ?? ''));
+            $unknown = array_diff(array_keys($restrictions), array_keys($fields));
+            if ($unknown) {
+                $errors['restrictions'] = get_string('error:restrictionfield', 'mod_ose', implode(', ', $unknown));
+            }
         }
         return $errors;
     }

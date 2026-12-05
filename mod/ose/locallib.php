@@ -165,12 +165,16 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
     $destinations = [
         'navcampaign' => ['campaign.php', $manages],
         'navdeclaration' => ['declaration.php', has_capability('mod/ose:declare', $context)],
+        'navplan' => ['plan.php', $campaign && $campaign->planstate !== campaign_manager::PLAN_FERME
+            && has_capability('mod/ose:declare', $context)
+            && \mod_ose\local\agent_manager::get_for_user((int) $campaign->id, (int) $USER->id)],
         'navdeposits' => ['deposits.php', $campaign && has_capability('mod/ose:deposit', $context)
             && responsibility::sources_to_deposit($campaign->id, $USER->id)],
         'navdepartment' => ['department.php', $campaign && has_capability('mod/ose:viewdepartment', $context)
             && responsibility::departments_headed($campaign->id, $USER->id)],
         'navsources' => ['sources.php', has_capability('mod/ose:managesources', $context)],
         'navprefill' => ['prefill.php', has_capability('mod/ose:prefill', $context)],
+        'navplanadmin' => ['plan_admin.php', has_capability('mod/ose:validateplan', $context) || $manages],
         'navverification' => ['verification.php', has_capability('mod/ose:verify', $context)],
         'navindividual' => ['individual.php', $campaign && has_capability('mod/ose:declare', $context)
             && \mod_ose\local\agent_manager::get_for_user((int) $campaign->id, (int) $USER->id)],
@@ -187,10 +191,13 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
             'declaration_xlsx.php', 'declaration_calc.php'],
         'campaign.php' => ['declarations.php', 'campaign_reopen.php', 'forecast.php', 'recalc.php'],
         'deposits.php' => ['deposit.php', 'deposit_grid.php'],
+        'plan.php' => ['plan_line.php'],
+        'plan_admin.php' => ['plan_settings.php'],
         'sources.php' => ['batch.php', 'batch_decide.php', 'source_definitions.php', 'sourcedef_edit.php', 'names.php',
             'name_resolve.php', 'reassign.php', 'reassign_proposal.php', 'missions.php', 'connector_options.php',
-            'activity_tables.php'],
-        'prefill.php' => ['prefill_cases.php', 'prefill_proposals.php', 'prefill_publish.php', 'prefill_agent.php'],
+            'activity_tables.php', 'sources_self.php'],
+        'prefill.php' => ['prefill_cases.php', 'prefill_proposals.php', 'prefill_publish.php', 'prefill_agent.php',
+            'plan_compare.php'],
         'verification.php' => ['verify_queue.php', 'verify_agent.php', 'verify_decide.php', 'verify_bulk.php',
             'verify_agent_state.php', 'verify_requests.php', 'verify_history.php', 'arbitrations.php', 'arbitration_edit.php'],
         'individual.php' => ['cneca.php', 'claim.php'],

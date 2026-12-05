@@ -66,6 +66,11 @@ $PAGE->set_title(format_string($ose->name) . ' - ' . $title);
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
 
+if (sourcedef_manager::is_self($sourcedef)) {
+    // Saisie par l'enseignant : seulement dans la grille, où l'agent est rempli d'office.
+    redirect(new moodle_url('/mod/ose/deposit_grid.php', $params + ['sourcedefid' => $sourcedef->id]));
+}
+
 $importer = new source_importer($sourcedef);
 $type = $importer->source_type();
 if (!$type->accepts_file()) {

@@ -44,8 +44,8 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $campaigns = new backup_nested_element('campaigns');
         $campaign = new backup_nested_element('campaign', ['id'], [
             'label', 'startdate', 'enddate', 'state', 'forecaststate', 'sourcesdue', 'declarationsdue', 'verificationdue',
-            'previousid', 'seedoptions', 'statetime', 'stateuser', 'forecasttime', 'forecastuser', 'timecreated',
-            'timemodified', 'usermodified',
+            'previousid', 'seedoptions', 'statetime', 'stateuser', 'forecasttime', 'forecastuser', 'planstate', 'plantime',
+            'planuser', 'planoptions', 'timecreated', 'timemodified', 'usermodified',
         ]);
 
         $depts = new backup_nested_element('depts');
@@ -55,7 +55,8 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
 
         $sourcedefs = new backup_nested_element('sourcedefs');
         $sourcedef = new backup_nested_element('sourcedef', ['id'], [
-            'sourcetype', 'title', 'depositorid', 'deptid', 'duedate', 'mandatory', 'sortorder', 'timecreated', 'timemodified',
+            'sourcetype', 'title', 'depositorid', 'deptid', 'duedate', 'mandatory', 'sortorder', 'selfdeposit', 'restrictions',
+            'instructions', 'timecreated', 'timemodified',
         ]);
 
         $reopenings = new backup_nested_element('reopenings');
@@ -171,6 +172,12 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $missionagents = new backup_nested_element('missionagents');
         $missionagent = new backup_nested_element('missionagent', ['id'], ['missionid', 'agentid', 'eqtd', 'share', 'c2points',
             'comment', 'usermodified', 'timecreated', 'timemodified']);
+        $plans = new backup_nested_element('plans');
+        $plan = new backup_nested_element('plan', ['id'], ['agentid', 'state', 'timesubmitted', 'submittedby', 'timedecided',
+            'decidedby', 'timecreated', 'timemodified']);
+        $planlines = new backup_nested_element('planlines');
+        $planline = new backup_nested_element('planline', ['id'], ['planid', 'agentid', 'rubric', 'origin', 'prevref', 'data',
+            'origdata', 'deleted', 'state', 'reason', 'decidedby', 'timedecided', 'usermodified', 'timecreated', 'timemodified']);
         $referents = new backup_nested_element('referents');
         $referent = new backup_nested_element('referent', ['id'], ['stageid', 'stagename', 'studentid', 'studentname',
             'teacherid', 'teachername', 'agentid', 'timesnapshot']);
@@ -238,7 +245,8 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
                 [$verifagents, $verifagent], [$arbitrations, $arbitration], [$veriflines, $verifline],
                 [$verifdecisions, $verifdecision], [$confirmrequests, $confirmrequest], [$individuals, $individual],
                 [$claims, $claim], [$cnecaeditions, $cnecaedition], [$cnecafixes, $cnecafix], [$missions, $mission],
-                [$missionagents, $missionagent], [$referents, $referent], [$thesisroles, $thesisrole]] as [$wrapper, $element]
+                [$missionagents, $missionagent], [$referents, $referent], [$thesisroles, $thesisrole], [$plans, $plan],
+                [$planlines, $planline]] as [$wrapper, $element]
         ) {
             $campaign->add_child($wrapper);
             $wrapper->add_child($element);
@@ -306,10 +314,17 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
             $missionagent->set_source_table('ose_mission_agent', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $referent->set_source_table('ose_referent', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $thesisrole->set_source_table('ose_thesis_role', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $plan->set_source_table('ose_plan', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $planline->set_source_table('ose_plan_line', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
         }
 
         $campaign->annotate_ids('user', 'stateuser');
         $campaign->annotate_ids('user', 'forecastuser');
+        $campaign->annotate_ids('user', 'planuser');
+        $plan->annotate_ids('user', 'submittedby');
+        $plan->annotate_ids('user', 'decidedby');
+        $planline->annotate_ids('user', 'decidedby');
+        $planline->annotate_ids('user', 'usermodified');
         $campaign->annotate_ids('user', 'usermodified');
         $head->annotate_ids('user', 'userid');
         $sourcedef->annotate_ids('user', 'depositorid');

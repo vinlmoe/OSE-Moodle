@@ -60,6 +60,25 @@ class campaign_manager {
     /** Prévisionnel : a servi à amorcer la campagne suivante. */
     const FORECAST_REPRIS = 'repris';
 
+    /** Prévisionnel amont : fermé. */
+    const PLAN_FERME = 'ferme';
+    /** Prévisionnel amont : saisie par les enseignants. */
+    const PLAN_SAISIE = 'saisie';
+    /** Prévisionnel amont : validation par la direction, saisie close. */
+    const PLAN_VALIDATION = 'validation';
+    /** Prévisionnel amont : validé, il servira au préremplissage. */
+    const PLAN_VALIDE = 'valide';
+
+    /** États du prévisionnel amont, dans l'ordre. */
+    const PLAN_STATES = [self::PLAN_FERME, self::PLAN_SAISIE, self::PLAN_VALIDATION, self::PLAN_VALIDE];
+
+    /** Retours en arrière permis pour le prévisionnel amont. */
+    const PLAN_BACKWARD = [
+        self::PLAN_SAISIE => self::PLAN_FERME,
+        self::PLAN_VALIDATION => self::PLAN_SAISIE,
+        self::PLAN_VALIDE => self::PLAN_VALIDATION,
+    ];
+
     /** États du réalisé, dans l'ordre du processus. */
     const STATES = [
         self::STATE_PREPARATION,
@@ -110,6 +129,16 @@ class campaign_manager {
      */
     public static function allowed_forecast_transitions(string $from): array {
         return self::allowed(self::FORECAST_STATES, self::FORECAST_BACKWARD, $from);
+    }
+
+    /**
+     * Transitions permises depuis un état du prévisionnel amont.
+     *
+     * @param string $from État de départ.
+     * @return array État d'arrivée => vrai si c'est un retour en arrière.
+     */
+    public static function allowed_plan_transitions(string $from): array {
+        return self::allowed(self::PLAN_STATES, self::PLAN_BACKWARD, $from);
     }
 
     /**
@@ -224,6 +253,10 @@ class campaign_manager {
             'enddate' => (int) $data->enddate,
             'state' => self::STATE_PREPARATION,
             'forecaststate' => self::FORECAST_FERME,
+            'planstate' => self::PLAN_FERME,
+            // Les paramètres du prévisionnel suivent d'une année sur l'autre, sauf la date limite.
+            'planoptions' => $previous && $previous->planoptions !== null ? json_encode(['deadline' => 0]
+                + \mod_ose\local\plan\plan_options::get($previous), JSON_UNESCAPED_UNICODE) : null,
             'sourcesdue' => (int) ($data->sourcesdue ?? 0),
             'declarationsdue' => (int) ($data->declarationsdue ?? 0),
             'verificationdue' => (int) ($data->verificationdue ?? 0),
@@ -329,9 +362,22 @@ class campaign_manager {
     }
 
     /**
-     * Applique une transition de l'une des deux machines, sous verrou.
+     * Fait passer le prévisionnel amont d'une campagne d'un état à un autre.
      *
-     * @param string $field « state » (réalisé) ou « forecaststate » (prévisionnel).
+     * @param int $campaignid Campagne.
+     * @param string $from État que l'appelant a vu : la transition est refusée s'il a changé.
+     * @param string $to État demandé.
+     * @param string $reason Motif, obligatoire pour un retour en arrière.
+     * @return \stdClass La campagne à jour.
+     */
+    public static function plan_transition(int $campaignid, string $from, string $to, string $reason = ''): \stdClass {
+        return self::move('planstate', $campaignid, $from, $to, $reason);
+    }
+
+    /**
+     * Applique une transition de l'une des trois machines, sous verrou.
+     *
+     * @param string $field « state » (réalisé), « forecaststate » (prévisionnel) ou « planstate » (amont).
      * @param int $campaignid Campagne.
      * @param string $from État vu par l'appelant.
      * @param string $to État demandé.
@@ -358,7 +404,12 @@ class campaign_manager {
             }
             // Une campagne clôturée est en lecture seule, prévisionnel compris.
             self::require_not_closed($campaign);
-            $allowed = $isstate ? self::allowed_transitions($from) : self::allowed_forecast_transitions($from);
+            $isplan = $field === 'planstate';
+            if ($isplan) {
+                $allowed = self::allowed_plan_transitions($from);
+            } else {
+                $allowed = $isstate ? self::allowed_transitions($from) : self::allowed_forecast_transitions($from);
+            }
             if (!array_key_exists($to, $allowed)) {
                 throw new \moodle_exception('error:transitionnotallowed', 'mod_ose');
             }
@@ -372,14 +423,15 @@ class campaign_manager {
 
             $now = time();
             $campaign->$field = $to;
-            $campaign->{$isstate ? 'statetime' : 'forecasttime'} = $now;
-            $campaign->{$isstate ? 'stateuser' : 'forecastuser'} = $USER->id;
+            $prefix = $isplan ? 'plan' : ($isstate ? 'state' : 'forecast');
+            $campaign->{$prefix . 'time'} = $now;
+            $campaign->{$prefix . 'user'} = $USER->id;
             $campaign->timemodified = $now;
             $campaign->usermodified = $USER->id;
 
             $transaction = $DB->start_delegated_transaction();
             $DB->update_record('ose_campaign', $campaign);
-            $action = $isstate ? 'campaign_state_changed' : 'campaign_forecast_changed';
+            $action = $isplan ? 'campaign_plan_changed' : ($isstate ? 'campaign_state_changed' : 'campaign_forecast_changed');
             journal::add($campaign->oseid, $campaign->id, $action, 'campaign', $campaign->id, [
                 'from' => $from,
                 'to' => $to,
@@ -401,6 +453,9 @@ class campaign_manager {
         }
 
         $eventclass = $isstate ? campaign_state_changed::class : campaign_forecast_changed::class;
+        if ($isplan) {
+            $eventclass = \mod_ose\event\campaign_plan_changed::class;
+        }
         $eventclass::create([
             'objectid' => $campaign->id,
             'context' => self::context($campaign->oseid),

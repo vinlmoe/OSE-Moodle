@@ -84,6 +84,8 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
                 'ose_mission_agent' => 'missionagents/missionagent',
                 'ose_referent' => 'referents/referent',
                 'ose_thesis_role' => 'thesisroles/thesisrole',
+                'ose_plan' => 'plans/plan',
+                'ose_plan_line' => 'planlines/planline',
             ];
             foreach ($prefill as $name => $path) {
                 $paths[] = new restore_path_element($name, '/activity/ose/campaigns/campaign/' . $path);
@@ -134,8 +136,9 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $oldid = $data->id;
         $data->oseid = $this->get_new_parentid('ose');
         $data->previousid = $data->previousid ? ($this->get_mappingid('ose_campaign', $data->previousid, null) ?: null) : null;
-        foreach (['stateuser', 'forecastuser', 'usermodified'] as $field) {
-            $data->$field = $this->mapped_user($data->$field);
+        $data->planstate = $data->planstate ?? 'ferme';
+        foreach (['stateuser', 'forecastuser', 'planuser', 'usermodified'] as $field) {
+            $data->$field = $this->mapped_user($data->$field ?? 0);
         }
         $newid = $DB->insert_record('ose_campaign', $data);
         $this->set_mapping('ose_campaign', $oldid, $newid);
@@ -881,6 +884,46 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $data->campaignid = $this->get_new_parentid('ose_campaign');
         $data->usermodified = $this->mapped_user($data->usermodified);
         $this->set_mapping('ose_mission', $oldid, $DB->insert_record('ose_mission', $data));
+    }
+
+    /**
+     * Prévisionnel amont d'un agent.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_plan($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        foreach (['submittedby', 'decidedby'] as $field) {
+            $data->$field = $this->mapped_user($data->$field);
+        }
+        if ($data->agentid) {
+            $this->set_mapping('ose_plan', $oldid, $DB->insert_record('ose_plan', $data));
+        }
+    }
+
+    /**
+     * Ligne du prévisionnel amont.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_plan_line($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->planid = (int) $this->get_mappingid('ose_plan', $data->planid, 0);
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        foreach (['decidedby', 'usermodified'] as $field) {
+            $data->$field = $this->mapped_user($data->$field);
+        }
+        if ($data->planid && $data->agentid) {
+            $DB->insert_record('ose_plan_line', $data);
+        }
     }
 
     /**

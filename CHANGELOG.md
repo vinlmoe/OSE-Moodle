@@ -6,9 +6,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
-## mod_ose 0.13.0 — 2026-12-13
+## mod_ose 0.14.0 — 2026-12-14
 
-Version 2026121300, alpha. Pas de changement de schéma. Trois réglages du site s'ajoutent :
+Version 2026121400, alpha. Pas de changement de schéma. Trois réglages du site s'ajoutent :
 `mod_ose/institution`, `mod_ose/extractlogo` et `mod_ose/watermarklogo`.
 
 ### Ajouté
@@ -33,6 +33,33 @@ Version 2026121300, alpha. Pas de changement de schéma. Trois réglages du site
   `item`, `answer`) déclaraient une valeur par défaut vide, que XMLDB retire en émettant un
   message de débogage ; l'installation de la suite de tests échouait sur ce message. Le schéma
   installé est inchangé.
+
+## mod_ose 0.13.0 — 2026-12-13
+
+Version 2026121301, alpha. Schéma : champs `selfdeposit`, `restrictions` et `instructions` des
+sources attendues, `planstate`, `plantime`, `planuser` et `planoptions` des campagnes, tables
+`ose_plan` et `ose_plan_line`. Nouvelle capacité `mod/ose:validateplan` (gestionnaire).
+
+### Ajouté
+
+- Source « saisie par chaque enseignant » : chaque agent saisit ses propres lignes (Master
+  extérieur notamment) dans la grille en ligne, dans les valeurs permises de la source ; un lot
+  par enseignant, accepté d'office sans anomalie ; page « Saisies des enseignants ».
+- Prévisionnel amont de l'année : préremplissage par l'administration, saisie et soumission par
+  l'enseignant, validation ligne à ligne par la direction des seules lignes ajoutées, modifiées ou
+  supprimées ; machine d'états fermé, saisie, validation, validé.
+- Préremplissage de fin d'année : lignes prévues non retrouvées dans les sources, d'origine
+  « prévisionnel » ; la reprise de l'année précédente ne double pas le prévisionnel ; comparatif
+  prévisionnel et préremplissage.
+- Paramètres du prévisionnel, par campagne : consignes, date limite (fermant ou non la saisie),
+  eqTD affiché, rubriques ouvertes, droits d'ajouter, de modifier, de supprimer, validation des
+  seuls changements, de toutes les lignes ou d'aucune, sources de la proposition administrative,
+  usage en fin d'année ; reconduits sur la campagne suivante. Consignes propres à chaque source
+  « saisie par chaque enseignant ».
+- Pages enseignant simplifiées : encadré « À faire » sur la page d'accueil, phrase d'état et marche
+  à suivre sur « Mon prévisionnel », ajout d'une ligne par un seul bouton, annonce de ce que la
+  direction examinera ; grille de saisie sans codes de source pour l'enseignant.
+- Jeu de paramétrage 2025-2026 : cursus « Master extérieur » (niveau master au CNECA).
 
 ## mod_ose 0.12.0 — 2026-12-12
 
