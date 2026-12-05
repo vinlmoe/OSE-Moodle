@@ -27,6 +27,13 @@ Version 2026121300, alpha. Pas de changement de schéma. Trois réglages du site
 - Réglages : nom de l'établissement, logo propre à l'extrait (PNG, JPEG, GIF, WebP ou SVG,
   le logo des PDF étant repris à défaut) et logo de l'école pour le filigrane du tableau CNECA.
 
+### Corrigé
+
+- `db/install.xml` : six champs texte obligatoires (`objecttype`, `campus`, `treatment`, `mode`,
+  `item`, `answer`) déclaraient une valeur par défaut vide, que XMLDB retire en émettant un
+  message de débogage ; l'installation de la suite de tests échouait sur ce message. Le schéma
+  installé est inchangé.
+
 ## mod_ose 0.12.0 — 2026-12-12
 
 Version 2026121200, alpha. Aucune modification du schéma. La charge par type et par nature du
