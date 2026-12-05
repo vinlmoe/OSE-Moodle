@@ -59,3 +59,62 @@
 .ose-declaration-grid .ose-cell-failed {
     box-shadow: inset 0 0 0 2px #ca3120;
 }
+
+/* Contrastes (WCAG AA, 4,5:1) : identifiants en code sur les lignes grisées des tableaux, messages
+   d'erreur sur les lignes signalées. */
+.path-mod-ose #region-main .generaltable code,
+.path-mod-ose #region-main .ose-calc-trace code {
+    color: #a3135a;
+}
+
+/* Bootstrap impose .text-danger en !important : la règle doit l'être aussi. */
+.path-mod-ose #region-main .table-warning .text-danger,
+.path-mod-ose #region-main .table-danger .text-danger {
+    color: #96220f !important;
+}
+
+/* Petits écrans : les champs, graphiques et listes de définitions tiennent dans la largeur. */
+.path-mod-ose #region-main input.form-control,
+.path-mod-ose #region-main select.custom-select,
+.path-mod-ose #region-main canvas {
+    max-width: 100%;
+}
+
+.path-mod-ose #region-main dl.row {
+    margin-left: 0;
+    margin-right: 0;
+}
+
+/* Grille de saisie : bouton « Recopier » assez grand pour le doigt (24 px au moins). */
+.ose-copyabove {
+    min-width: 2rem;
+    min-height: 2rem;
+}
+
+/* Liste à choix multiple vide (aucune activité à lire) : elle reste une cible visible. */
+.path-mod-ose #region-main select[multiple] {
+    min-height: 6rem;
+    min-width: 12rem;
+}
+
+/* Téléphone : champs du formulaire des missions sur toute la largeur, en-tête de la synthèse de la
+   déclaration sans les marges négatives de la grille. */
+@media (max-width: 575.98px) {
+    .ose-mission-form .form-control {
+        display: block;
+        width: 100% !important;
+        margin-right: 0 !important;
+    }
+}
+
+@media (max-width: 767.98px) {
+    .path-mod-ose #region-main .ose-summary-head {
+        margin-left: 0;
+        margin-right: 0;
+    }
+
+    .path-mod-ose #region-main .ose-summary-head > [class*="col-"] {
+        padding-left: 0;
+        padding-right: 0;
+    }
+}

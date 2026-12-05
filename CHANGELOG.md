@@ -6,9 +6,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
-## mod_ose 0.12.0 — 2026-12-12
+## mod_ose 0.13.0 — 2026-12-13
 
-Version 2026121200, alpha. Pas de changement de schéma. Trois réglages du site s'ajoutent :
+Version 2026121300, alpha. Pas de changement de schéma. Trois réglages du site s'ajoutent :
 `mod_ose/institution`, `mod_ose/extractlogo` et `mod_ose/watermarklogo`.
 
 ### Ajouté
@@ -26,6 +26,55 @@ Version 2026121200, alpha. Pas de changement de schéma. Trois réglages du site
 - Export groupé « Extraits annuels HTML des enseignants-chercheurs (zip) ».
 - Réglages : nom de l'établissement, logo propre à l'extrait (PNG, JPEG, GIF, WebP ou SVG,
   le logo des PDF étant repris à défaut) et logo de l'école pour le filigrane du tableau CNECA.
+
+## mod_ose 0.12.0 — 2026-12-12
+
+Version 2026121200, alpha. Aucune modification du schéma. La charge par type et par nature du
+tableau de bord est enregistrée avec le bilan de chaque agent au prochain recalcul ; d'ici là,
+elle est calculée à l'affichage comme en 0.11.0.
+
+**RIPEC C2, à reprendre à la main** : une campagne paramétrée en 0.11.0 garde dans
+`ripec_c2_groupes` des plafonds en points (40, 25, 10), désormais lus en euros. Rechargez le jeu
+livré ou saisissez les plafonds en euros, puis ajoutez la variable `ripec_c2_enveloppe`.
+
+### Ajouté
+
+- Grille de saisie en ligne : bouton « Recopier » par ligne, qui remplit les cellules vides avec
+  celles de la ligne du dessus sans rien écraser (sur place avec JavaScript, par le serveur sans
+  JavaScript ou depuis la page précédente) ; Ctrl+D (Cmd+D) recopie la cellule du dessus.
+- Tests de charge et de design (`tests/load/`) : jeu de 300 agents et 60 000 lignes
+  (`generate.php`), contrôle des invariants (`check.php`), parcours des pages mesurant temps
+  serveur, requêtes, mémoire, erreurs, débordements sur bureau et téléphone, cibles tactiles et
+  règles WCAG d'axe-core (`audit.js`).
+
+### Modifié
+
+- RIPEC C2 : la valeur du point vient d'une enveloppe annuelle répartie au prorata des points
+  (variable `ripec_c2_enveloppe` ; à 0, valeur fixe `ripec_c2_valeur_point`). Les plafonds de la
+  table `ripec_c2_groupes` sont en euros par agent (G1 18 000 €, G2 12 000 €, G3 6 000 €) et un
+  agent a le plus élevé des groupes de ses missions ; son montant y est ramené et, avec une
+  enveloppe, ce qui est retenu est réparti entre les autres agents. La variable
+  `ripec_c2_plafond_agent` (plafond de points toutes missions) n'est plus lue. Export RH : plafond
+  et montant de l'agent, montant de chaque affectation au prorata de ses points.
+- Tableau de bord par département : la charge par type et par nature est relue dans les résultats
+  enregistrés (`dash:charge:*`, `dash:nature:*`) au lieu d'être recalculée pour chaque agent ;
+  300 agents : 11,7 s → 0,06 s.
+- Onglets direction et recherche du tableau de bord : lignes des agents lues d'avance en quelques
+  requêtes (890 → 60 requêtes) ; page de l'agent chez le validateur : lignes initiales et
+  déclarées lues en trois requêtes (655 → 58) ; synthèse du prévisionnel : règles lues une fois
+  par rubrique (1,4 s → 0,7 s). Résultats identiques.
+
+### Corrigé
+
+- Jeu de charge : valeurs de cursus lues dans le paramétrage (elles étaient hors liste) et
+  missions partagées à 100 %.
+- Lien « Import d'un fichier SLE » de la page des connecteurs : il ouvrait l'import sans son type
+  et finissait en erreur.
+- Accessibilité : contrastes des identifiants (`code`) sur les lignes grisées et des messages
+  d'erreur sur les lignes signalées ; libellés des filtres des tableaux partagés ; tableau du
+  paramétrage défilant au clavier.
+- Téléphone : les champs de la page des missions, les graphiques, les listes de définitions et
+  les indicateurs de la déclaration ne débordent plus de l'écran.
 
 ## mod_ose 0.11.0 — 2026-12-11
 

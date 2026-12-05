@@ -102,6 +102,7 @@ $blank = max(0, min($perpage - $count, $total + $extra - $start - $count));
 
 $messages = grid::check($campaign, $type, $rows);
 // Listes filtrées au clavier dans les cellules ; sans JavaScript, les listes de données suffisent.
+$PAGE->requires->js_call_amd('mod_ose/grid_fill', 'init', [get_string('gridcopied', 'mod_ose')]);
 $PAGE->requires->js_call_amd('mod_ose/combobox', 'init', [[
     'count' => get_string('gridsuggestions', 'mod_ose'),
     'none' => get_string('gridnosuggestion', 'mod_ose'),
@@ -155,6 +156,11 @@ if ($data = $form->get_data()) {
     foreach (array_keys($type->fields()) as $field) {
         $cells[$field] = optional_param_array('f_' . $field, [], PARAM_TEXT);
     }
+    // « Recopier » : les cellules vides de la ligne reçoivent la ligne du dessus.
+    $copyabove = optional_param('copyabove', -1, PARAM_INT);
+    if ($copyabove >= (int) $data->gridstart && $copyabove < (int) $data->gridstart + (int) $data->gridshown) {
+        $cells = grid::copy_above($type, $cells, $rows, $copyabove, (int) $data->gridstart);
+    }
     $posted = grid::posted(
         $type,
         $cells,
@@ -189,7 +195,10 @@ if ($data = $form->get_data()) {
     }
     $target = $gridpage;
     $newextra = grid::STEP;
-    if (!empty($data->gotoprev)) {
+    if ($copyabove >= 0) {
+        // Même page, mêmes lignes vides : la saisie continue sous la ligne recopiée.
+        $newextra = max(grid::STEP, (int) $data->extra);
+    } else if (!empty($data->gotoprev)) {
         $target--;
     } else if (!empty($data->gotonext)) {
         $target++;

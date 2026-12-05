@@ -95,6 +95,33 @@ class grid {
     }
 
     /**
+     * Recopie la ligne du dessus dans les cellules vides d'une ligne : la ligne du dessus est
+     * celle envoyée par la page, ou la ligne en cours quand elle est sur la page précédente. Une
+     * cellule déjà remplie n'est jamais écrasée.
+     *
+     * @param source_type $type Type de source.
+     * @param array $cells Champ => [indice => texte], tel qu'envoyé.
+     * @param array $rows Lignes en cours.
+     * @param int $index Indice de la ligne à remplir.
+     * @param int $start Premier indice affiché.
+     * @return array Cellules complétées.
+     */
+    public static function copy_above(source_type $type, array $cells, array $rows, int $index, int $start): array {
+        if ($index < 1) {
+            return $cells;
+        }
+        $rows = array_values($rows);
+        foreach (array_keys($type->fields()) as $field) {
+            $above = $index - 1 >= $start ? (string) ($cells[$field][$index - 1] ?? '')
+                : (string) ($rows[$index - 1]['data'][$field] ?? '');
+            if (trim((string) ($cells[$field][$index] ?? '')) === '' && trim($above) !== '') {
+                $cells[$field][$index] = $above;
+            }
+        }
+        return $cells;
+    }
+
+    /**
      * Remplace, dans les lignes en cours, celles qu'une page affichait par ce qu'elle a renvoyé,
      * puis renumérote : la ligne n de la grille est la ligne n du rapport.
      *
@@ -210,7 +237,7 @@ class grid {
             $columns[] = $column;
         }
 
-        $context = ['columns' => [], 'rows' => [], 'datalists' => [], 'colspan' => count($columns) + 1];
+        $context = ['columns' => [], 'rows' => [], 'datalists' => [], 'colspan' => count($columns) + 2];
         foreach ($columns as $column) {
             $context['columns'][] = ['label' => $column['label'], 'required' => $column['required']];
         }
@@ -252,6 +279,8 @@ class grid {
             }
             $rowmessages = $offset < $count ? ($messages[$number] ?? []) : [];
             $context['rows'][] = ['index' => $index, 'number' => $number, 'sheet' => (string) ($row['sheet'] ?? ''),
+                'cancopy' => $index > 0,
+                'copylabel' => get_string('gridcopyabove', 'mod_ose', (object) ['from' => $number - 1, 'to' => $number]),
                 'isnew' => $offset >= $count, 'cells' => $cells, 'messages' => $rowmessages, 'hasmessages' => (bool) $rowmessages,
                 'deletelabel' => get_string('griddeleterow', 'mod_ose', $number)];
         }

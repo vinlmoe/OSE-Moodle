@@ -271,25 +271,86 @@ final class activity_test extends \advanced_testcase {
         mission_manager::assign($this->campaign, $direction, (int) $c->id, '', '', 2, '25');
         $this->assertEquals(125.0, mission_manager::shares((int) $this->campaign->id)[$direction]);
 
-        // Plafonds du jeu livré : 40 points en G1, 60 toutes missions.
+        // Plafonds du jeu livré, en euros ; sans enveloppe, valeur fixe du point (100 €).
+        $tutorat = mission_manager::save_mission($this->campaign, ['label' => 'Tutorat', 'c2points' => '100',
+            'c2group' => 'G3'], 2);
+        $stages = mission_manager::save_mission($this->campaign, ['label' => 'Stages', 'c2points' => '100',
+            'c2group' => 'G3'], 2);
+        $d = $this->generator->create_agent($this->campaign, ['lastname' => 'Durand', 'hrid' => 'M13']);
+        $e = $this->generator->create_agent($this->campaign, ['lastname' => 'Etienne', 'hrid' => 'M14']);
+        mission_manager::assign($this->campaign, $tutorat, (int) $d->id, '', '', 2);
+        mission_manager::assign($this->campaign, $relations, (int) $d->id, '', '', 2, '100');
+        mission_manager::assign($this->campaign, $stages, (int) $e->id, '', '', 2);
         $ripec = new ripec_c2((int) $this->campaign->id);
-        $this->assertEquals(['G1' => 40.0, 'G2' => 25.0, 'G3' => 10.0], $ripec->groups());
+        $this->assertEquals(['G1' => 18000.0, 'G2' => 12000.0, 'G3' => 6000.0], $ripec->groups());
+        $this->assertFalse($ripec->legacy());
+        $this->assertSame([12000.0, 'G2'], $ripec->ceiling(['G3', 'G2']));
+        $this->assertSame([18000.0, 'G1'], $ripec->ceiling(['G2', 'G1', 'G3']));
+        $this->assertEquals(100.0, $ripec->point_value());
         $summary = $ripec->summary();
-        $this->assertSame([], $summary[$a->id]->alerts);
         $this->assertEquals(['G1' => 15.0], $summary[$a->id]->groups);
         $this->assertEquals(1500.0, $summary[$a->id]->amount);
+        $this->assertSame([], $summary[$a->id]->alerts);
         $this->assertEquals(['G1' => 45.0, 'G2' => 25.0], $summary[$b->id]->groups);
         $this->assertEquals(70.0, $summary[$b->id]->total);
-        $this->assertCount(2, $summary[$b->id]->alerts);
-        $this->assertStringContainsString('G1', $summary[$b->id]->alerts[0]);
-        $this->assertSame($summary[$b->id]->alerts, $ripec->alerts((int) $b->id));
+        $this->assertEquals(7000.0, $summary[$b->id]->amount);
         $this->assertEquals(7.5, $summary[$c->id]->total);
+        // Une mission G3 et une G2 : le plafond le plus élevé (G2, 12 000 €) s'applique.
+        $this->assertEquals(125.0, $summary[$d->id]->total);
+        $this->assertEquals(12500.0, $summary[$d->id]->rawamount);
+        $this->assertEquals(12000.0, $summary[$d->id]->amount);
+        $this->assertSame('G2', $summary[$d->id]->ceilinggroup);
+        $this->assertTrue($summary[$d->id]->capped);
+        $this->assertCount(1, $summary[$d->id]->alerts);
+        $this->assertSame($summary[$d->id]->alerts, $ripec->alerts((int) $d->id));
+        // Une seule mission G3 : plafond de 6 000 €.
+        $this->assertEquals(6000.0, $summary[$e->id]->amount);
 
+        // Enveloppe annuelle répartie au prorata des points : 31 750 € pour 317,5 points font
+        // 100 € le point ; Durand et Etienne atteignent leur plafond, les 13 750 € restants se
+        // répartissent entre les 92,5 points des autres.
+        $content = $this->generator->config_fixture('preset:2025-2026');
+        $withbudget = static function (array $content, float $budget): array {
+            foreach ($content['variables'] as $index => $variable) {
+                if ($variable['id'] === ripec_c2::VAR_BUDGET) {
+                    $content['variables'][$index]['value'] = $budget;
+                }
+            }
+            return $content;
+        };
+        $ripec = new ripec_c2((int) $this->campaign->id, new settings((int) $this->campaign->id, $withbudget($content, 31750)));
+        $distribution = $ripec->distribution();
+        $this->assertEquals(317.5, $distribution->points);
+        $this->assertEqualsWithDelta(13750 / 92.5, $distribution->pointvalue, 0.000001);
+        $this->assertEquals(12000.0, $distribution->agents[$d->id]->amount);
+        $this->assertEquals(6000.0, $distribution->agents[$e->id]->amount);
+        $this->assertEquals(round(15 * 13750 / 92.5, 2), $distribution->agents[$a->id]->amount);
+        $this->assertEquals(round(70 * 13750 / 92.5, 2), $distribution->agents[$b->id]->amount);
+        $this->assertFalse($distribution->agents[$b->id]->capped);
+        $this->assertEqualsWithDelta(31750.0, $distribution->distributed, 0.02);
+        $this->assertEquals(0.0, $distribution->leftover);
+
+        // Enveloppe trop large : chacun reçoit son plafond, le reliquat est affiché.
+        $large = new settings((int) $this->campaign->id, $withbudget($content, 1000000));
+        $ripec = new ripec_c2((int) $this->campaign->id, $large);
+        $distribution = $ripec->distribution();
+        $this->assertEquals(72000.0, $distribution->distributed);
+        $this->assertEquals(928000.0, $distribution->leftover);
+
+        // Export RH : une ligne par affectation, montant de l'agent réparti au prorata des points.
+        $ripec = new ripec_c2((int) $this->campaign->id);
         $rows = $ripec->export_rows();
-        $this->assertCount(4, $rows);
+        $this->assertCount(7, $rows);
         $this->assertSame(array_keys(ripec_c2::export_columns()), array_keys($rows[0]));
-        $this->assertSame(['M10', 'Direction des études', 'G1', '50', '15', '1500.00'], [$rows[0]['hrid'],
-            $rows[0]['mission'], $rows[0]['group'], $rows[0]['share'], $rows[0]['points'], $rows[0]['amount']]);
+        $this->assertSame(['M10', 'Direction des études', 'G1', '50', '15', '1500.00', '18000.00', '1500.00'], [$rows[0]['hrid'],
+            $rows[0]['mission'], $rows[0]['group'], $rows[0]['share'], $rows[0]['points'], $rows[0]['amount'],
+            $rows[0]['ceiling'], $rows[0]['agentamount']]);
+        $durand = array_values(array_filter($rows, static function (array $row): bool {
+            return $row['hrid'] === 'M13';
+        }));
+        $this->assertEqualsWithDelta(12000.0, array_sum(array_map(static function (array $row): float {
+            return (float) $row['amount'];
+        }, $durand)), 0.01);
 
         // La ligne préremplie porte la quote-part et l'eqTD qui en découle.
         $this->redirectMessages();

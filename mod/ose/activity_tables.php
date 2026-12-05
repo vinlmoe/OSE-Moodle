@@ -122,23 +122,18 @@ $filterform = html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'id
     . html_writer::empty_tag('input', ['type' => 'text', 'name' => 'search', 'id' => 'id_activitysearch', 'value' => $search,
         'class' => 'form-control mr-2', 'placeholder' => get_string('activitysearch', 'mod_ose')]);
 if ($table === activity_tables::REFERENTS && $activitymenu) {
-    $filterform .= html_writer::select($activitymenu, 'activity', $activityid ?: '', ['' => get_string(
-        'activityallpromotions',
-        'mod_ose'
-    )], ['class' => 'custom-select mr-2']);
+    $all = ['' => get_string('activityallpromotions', 'mod_ose')];
+    $filterform .= html_writer::label(get_string('activitypromotion', 'mod_ose'), 'menuactivity', false, ['class' => 'sr-only']);
+    $filterform .= html_writer::select($activitymenu, 'activity', $activityid ?: '', $all, ['class' => 'custom-select mr-2']);
 }
 if ($table === activity_tables::THESES) {
     $roles = [];
     foreach (\mod_ose\local\connector\these_connector::ROLES as $name) {
         $roles[$name] = get_string('activityrole_' . $name, 'mod_ose');
     }
-    $filterform .= html_writer::select(
-        $roles,
-        'role',
-        $role,
-        ['' => get_string('activityallroles', 'mod_ose')],
-        ['class' => 'custom-select mr-2']
-    );
+    $all = ['' => get_string('activityallroles', 'mod_ose')];
+    $filterform .= html_writer::label(get_string('activityrole', 'mod_ose'), 'menurole', false, ['class' => 'sr-only']);
+    $filterform .= html_writer::select($roles, 'role', $role, $all, ['class' => 'custom-select mr-2']);
 }
 $filterform .= html_writer::tag('button', get_string('filter'), ['type' => 'submit', 'class' => 'btn btn-secondary']);
 echo html_writer::tag('form', $filterform, ['method' => 'get', 'action' => (new moodle_url('/mod/ose/activity_tables.php'))

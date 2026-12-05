@@ -184,10 +184,11 @@ foreach ($byrubric as $rubric => $lines) {
         get_string('verifeqtddeclared', 'mod_ose'), get_string('verifeqtdvalidated', 'mod_ose'),
         get_string('verifstatus', 'mod_ose'), get_string('actions')];
     $withfiles = \mod_ose\local\activity\proof::lines_with_files((int) $context->id);
+    $cache = verification_view::prefetch($lines);
     foreach ($lines as $row) {
-        [$initial, $declared] = verification_view::values($row);
+        [$initial, $declared] = verification_view::values($row, $cache);
         $proof = '';
-        if ($row->lineid && ($record = $DB->get_record('ose_line', ['id' => $row->lineid], 'id, rubric, data, flags'))) {
+        if ($row->lineid && ($record = $cache['line'][(int) $row->lineid] ?? null)) {
             $proof = \mod_ose\local\activity\proof::html($context, $tools->settings, $record, $withfiles);
         }
         $status = verification_view::status_badge((string) $row->status) . ' '

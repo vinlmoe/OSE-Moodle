@@ -40,6 +40,7 @@ commentaires en français, style Moodle sans écart, contrôle continu sur trois
 | 8 | Vérification, décisions et arbitrages du validateur | [`08-verification.md`](08-verification.md) |
 | 9 | Bilan de paiement, OSE individuels et extraits CNECA | [`09-sorties.md`](09-sorties.md) |
 | 9b | Référentiels d'activités : formations, missions, référents de stage, thèses | [`09b-referentiels-activites.md`](09b-referentiels-activites.md) |
+| 9d | Tests de charge, audit de design, recopie de la ligne du dessus | [`09d-charge-design-recopie.md`](09d-charge-design-recopie.md) |
 | 10 | Historique, clôture, archivage et données personnelles | [`10-historique-cloture.md`](10-historique-cloture.md) |
 | 11 | Recette par non-régression sur 2025-2026 | [`11-recette.md`](11-recette.md) |
 | 12 | Guides et analyse avant mise en production | [`12-guides-et-analyse.md`](12-guides-et-analyse.md) |

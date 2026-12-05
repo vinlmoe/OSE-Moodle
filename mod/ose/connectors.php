@@ -88,7 +88,7 @@ $badges = ['notconfigured' => 'badge-secondary', 'never' => 'badge-info', 'ok' =
 $screens = [
     'hyperplanning' => ['hprules' => 'hp_rules.php', 'hpcontrols' => 'hp_controls.php'],
     'hal' => ['halreview' => 'hal_review.php'],
-    'directory' => ['importsle' => 'agents_import.php'],
+    'directory' => ['importsle' => 'agents_import.php?type=sle'],
     'stage' => ['options' => 'connector_options.php?connector=stage', 'referents' => 'activity_tables.php?table=referents'],
     'these' => ['options' => 'connector_options.php?connector=these', 'theses' => 'activity_tables.php?table=theses'],
     'missions' => ['missions' => 'missions.php'],

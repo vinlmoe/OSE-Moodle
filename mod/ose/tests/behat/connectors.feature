@@ -42,6 +42,10 @@ Feature: Connectors
     And I should not see "Synchronise now: Internship referents (StageCompagnon)"
     And I should not see "Synchronise now: Theses (ThesisManager)"
     And I should see "Synchronise now: Module missions"
+    When I follow "SLE file import"
+    Then I should see "Import the SLE"
+    And I should not see "A required parameter"
+    And I am on the "Service statements" "mod_ose > Connectors" page
     And I should see "Deposit the \"Extraction HP\" file"
     When I follow "Publications to check and settings"
     Then I should see "No publication to check."

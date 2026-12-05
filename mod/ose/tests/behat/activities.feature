@@ -55,7 +55,7 @@ Feature: Activity referentials kept in the module
     When I press "Feed into prefilling"
     Then I should see "Synchronisation done: nothing changed since the current batch, no batch was created."
 
-  Scenario: A mission held by two staff members is shared and gives RIPEC C2 points within ceilings
+  Scenario: A mission held by two staff members is shared and gives RIPEC C2 points capped by the group ceiling
     Given I am on the "Service statements" "mod_ose > Missions" page logged in as manager1
     When I set the field "id_missionlabel" to "International relations"
     And I set the field "id_missioneqtd" to "20"
@@ -76,12 +76,14 @@ Feature: Activity referentials kept in the module
     And I should see "RIPEC C2"
     And "Bernard Luc" row "Total points" column of "ose-ripec-c2" table should contain "30"
     And "Bernard Luc" row "Amount (€)" column of "ose-ripec-c2" table should contain "3000"
-    And "Petit Nina" row "Ceilings" column of "ose-ripec-c2" table should contain "Within ceilings"
+    And "Petit Nina" row "Ceiling" column of "ose-ripec-c2" table should contain "Within ceiling"
     When I set the field "id_assignagent" to "Bernard Luc"
     And I set the field "id_assignshare" to "60"
-    And I set the field "id_assignc2points" to "45"
+    And I set the field "id_assignc2points" to "200"
     And I press "Assign"
-    Then "Bernard Luc" row "Ceilings" column of "ose-ripec-c2" table should contain "group G1: 45 points for a ceiling of 40"
+    Then "Bernard Luc" row "Before ceiling (€)" column of "ose-ripec-c2" table should contain "20000"
+    And "Bernard Luc" row "Ceiling" column of "ose-ripec-c2" table should contain "capped at 18000.00 € (group G1) instead of 20000.00 €"
+    And "Bernard Luc" row "Amount (€)" column of "ose-ripec-c2" table should contain "18000"
 
   Scenario: A manager reads the shared tables and a staff member sees only their own rows
     Given I am on the "Service statements" "mod_ose > Shared tables" page logged in as manager1

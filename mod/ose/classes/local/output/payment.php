@@ -196,7 +196,51 @@ class payment {
         foreach ($traces as $id => $trace) {
             $results[vocabulary::RESULT_PAY . $id] = campaign_calculator::result($trace);
         }
+        foreach (self::charges($settings, $lines, $period['lines']) as $item => $value) {
+            $results[$item] = ['value' => $value->stored(), 'error' => null];
+        }
         return $results;
+    }
+
+    /**
+     * Charge retenue par type et par nature d'activité, enregistrée avec le bilan pour que les
+     * tableaux de bord la lisent sans recalculer chaque agent. Les mêmes lignes que
+     * agent_output::retained(), rangées par dashboard::charge() et individual::nature().
+     *
+     * @param settings $settings Paramétrage.
+     * @param array $lines Lignes préparées du jeu validé.
+     * @param array $rows Lignes calculées de la période.
+     * @return decimal[] Résultat (dash:charge:…, dash:nature:…) => eqTD.
+     */
+    public static function charges(settings $settings, array $lines, array $rows): array {
+        $roles = [];
+        foreach ($settings->content['circuits'] ?? [] as $circuit) {
+            $roles[(string) $circuit['id']] = (string) $circuit['role'];
+        }
+        $leave = $settings->text('circuit_conge');
+        $summer = $settings->text('circuit_tc_ete');
+        $refuse = $settings->text('circuit_refus');
+        $charges = [];
+        foreach (dashboard::CHARGES as $charge) {
+            $charges[vocabulary::RESULT_DASH_CHARGE . $charge] = decimal::zero();
+        }
+        foreach ($lines as $index => $line) {
+            if (empty($line['retained'])) {
+                continue;
+            }
+            $eqtd = self::line_eqtd($line, $rows[$index] ?? [], $roles);
+            $circuit = (string) ($line['circuit'] ?? '');
+            $column = $eqtd === null ? null : self::column($circuit, $roles[$circuit] ?? '', $leave, $summer, $refuse);
+            if ($column === null) {
+                continue;
+            }
+            $item = (object) ['column' => $column, 'circuit' => $circuit, 'rubric' => (string) $line['rubric']];
+            $charge = vocabulary::RESULT_DASH_CHARGE . dashboard::charge($settings, $item);
+            $charges[$charge] = $charges[$charge]->add($eqtd);
+            $nature = vocabulary::RESULT_DASH_NATURE . \core_text::substr(individual::nature($settings, $item), 0, 130);
+            $charges[$nature] = ($charges[$nature] ?? decimal::zero())->add($eqtd);
+        }
+        return $charges;
     }
 
     /**
