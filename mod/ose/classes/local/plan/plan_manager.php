@@ -20,6 +20,7 @@ use mod_ose\local\campaign_manager;
 use mod_ose\local\declaration\declaration_manager;
 use mod_ose\local\declaration\line_rules;
 use mod_ose\local\journal;
+use mod_ose\local\notification\mailer;
 use mod_ose\local\prefill\line_builder;
 use mod_ose\local\prefill\run_context;
 use mod_ose\local\prefill\settings;
@@ -446,21 +447,165 @@ class plan_manager {
     }
 
     /**
-     * La direction rend le prévisionnel à l'enseignant, qui peut de nouveau le modifier.
+     * La direction rend le prévisionnel à l'enseignant, qui peut de nouveau le modifier. Le motif
+     * est obligatoire : l'enseignant le lit en tête de son prévisionnel et le reçoit par courriel.
      *
      * @param \stdClass $campaign Campagne.
-     * @param \stdClass $plan Prévisionnel.
+     * @param \stdClass $plan Prévisionnel, tel qu'il était affiché.
      * @param string $reason Motif.
      */
     public static function give_back(\stdClass $campaign, \stdClass $plan, string $reason): void {
         global $DB;
 
+        $reason = trim($reason);
+        if ($reason === '') {
+            throw new \moodle_exception('error:reasonrequired', 'mod_ose');
+        }
         if (!self::decidable($campaign) || $plan->state === self::PLAN_DRAFT) {
             throw new \moodle_exception('error:planstate', 'mod_ose');
         }
-        $DB->update_record('ose_plan', (object) ['id' => $plan->id, 'state' => self::PLAN_DRAFT, 'timemodified' => time()]);
-        journal::add($campaign->oseid, $campaign->id, 'plan_given_back', 'plan', $plan->id, ['agentid' => (int) $plan->agentid,
-            'reason' => trim($reason)]);
+        $lock = self::lock((int) $plan->id);
+        try {
+            $transaction = $DB->start_delegated_transaction();
+            // Un prévisionnel rendu ou rappelé entre l'affichage et l'envoi n'est pas rendu deux fois.
+            if ($DB->get_field('ose_plan', 'state', ['id' => $plan->id]) !== $plan->state) {
+                $transaction->rollback(new \moodle_exception('error:planstate', 'mod_ose'));
+            }
+            $DB->execute(
+                'UPDATE {ose_plan} SET state = :draft, timemodified = :now WHERE id = :id AND state = :state',
+                ['draft' => self::PLAN_DRAFT, 'now' => time(), 'id' => $plan->id, 'state' => $plan->state]
+            );
+            $logid = journal::add($campaign->oseid, $campaign->id, 'plan_given_back', 'plan', $plan->id, [
+                'agentid' => (int) $plan->agentid, 'reason' => $reason]);
+            $userid = (int) $DB->get_field('ose_agent', 'userid', ['id' => $plan->agentid]);
+            if ($userid) {
+                mailer::queue($campaign, mailer::TYPE_PLANGIVENBACK, 0, $userid, $logid);
+            }
+            $transaction->allow_commit();
+        } finally {
+            $lock->release();
+        }
+        mailer::send_pending((int) $campaign->id);
+    }
+
+    /**
+     * Motif du dernier retour à l'enseignant, tant que le prévisionnel est en saisie après ce
+     * retour ; vide sinon.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass|null $plan Prévisionnel.
+     * @return string
+     */
+    public static function given_back_reason(\stdClass $campaign, ?\stdClass $plan): string {
+        global $DB;
+
+        if (!$plan || $plan->state !== self::PLAN_DRAFT || !(int) $plan->timesubmitted) {
+            return '';
+        }
+        // Le dernier geste qui a remis le prévisionnel en saisie : un rappel par l'enseignant
+        // n'a pas de motif, et ne doit pas faire réapparaître celui d'un retour plus ancien.
+        $entries = $DB->get_records_select(
+            'ose_log',
+            "campaignid = :campaignid AND objecttype = :objecttype AND objectid = :planid AND action IN (:given, :recalled)",
+            ['campaignid' => $campaign->id, 'objecttype' => 'plan', 'planid' => $plan->id, 'given' => 'plan_given_back',
+                'recalled' => 'plan_recalled'],
+            'id DESC',
+            'id, action, detail',
+            0,
+            1
+        );
+        $entry = reset($entries);
+        if (!$entry || $entry->action !== 'plan_given_back') {
+            return '';
+        }
+        return (string) (json_decode((string) $entry->detail, true)['reason'] ?? '');
+    }
+
+    /**
+     * L'enseignant peut-il rappeler son prévisionnel soumis ? Tant que la direction n'a rien
+     * décidé depuis la soumission, que la saisie reste ouverte et l'échéance non passée.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass|null $plan Prévisionnel.
+     * @return bool
+     */
+    public static function can_recall(\stdClass $campaign, ?\stdClass $plan): bool {
+        global $DB;
+
+        if (
+            !$plan || $plan->state !== self::PLAN_SUBMITTED || $campaign->state === campaign_manager::STATE_CLOTUREE
+                || $campaign->planstate !== campaign_manager::PLAN_SAISIE
+                || plan_options::locked_by_deadline(plan_options::get($campaign))
+        ) {
+            return false;
+        }
+        return !$DB->record_exists_select(
+            'ose_plan_line',
+            'planid = :planid AND decidedby > 0 AND timedecided >= :since',
+            ['planid' => $plan->id, 'since' => (int) $plan->timesubmitted]
+        );
+    }
+
+    /**
+     * L'enseignant rappelle son prévisionnel soumis pour le modifier. Les propositions laissées
+     * telles quelles, que la soumission avait passées à valider, redeviennent des propositions.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass $agent Agent.
+     * @return \stdClass Le prévisionnel.
+     */
+    public static function recall(\stdClass $campaign, \stdClass $agent): \stdClass {
+        global $DB;
+
+        $plan = self::plan((int) $campaign->id, (int) $agent->id, false);
+        if (!self::can_recall($campaign, $plan)) {
+            throw new \moodle_exception('error:plannotrecallable', 'mod_ose');
+        }
+        $lock = self::lock((int) $plan->id);
+        try {
+            $transaction = $DB->start_delegated_transaction();
+            // Une décision ou un retour de la direction arrivé entre l'affichage et l'envoi l'emporte.
+            $decided = $DB->record_exists_select(
+                'ose_plan_line',
+                'planid = :planid AND decidedby > 0 AND timedecided >= :since',
+                ['planid' => $plan->id, 'since' => (int) $plan->timesubmitted]
+            );
+            if ($decided || $DB->get_field('ose_plan', 'state', ['id' => $plan->id]) !== self::PLAN_SUBMITTED) {
+                $transaction->rollback(new \moodle_exception('error:plannotrecallable', 'mod_ose'));
+            }
+            $DB->execute(
+                'UPDATE {ose_plan} SET state = :draft, timemodified = :now WHERE id = :id AND state = :submitted',
+                ['draft' => self::PLAN_DRAFT, 'now' => time(), 'id' => $plan->id, 'submitted' => self::PLAN_SUBMITTED]
+            );
+            foreach ($DB->get_records('ose_plan_line', ['planid' => $plan->id, 'state' => self::LINE_PENDING]) as $line) {
+                $data = (array) json_decode((string) $line->data, true);
+                $untouched = $line->origin === self::ORIGIN_ADMIN && !$line->deleted
+                    && !self::differs($data, (array) json_decode((string) $line->origdata, true));
+                if ($untouched) {
+                    $DB->set_field('ose_plan_line', 'state', self::LINE_ADMIN, ['id' => $line->id]);
+                }
+            }
+            journal::add($campaign->oseid, $campaign->id, 'plan_recalled', 'plan', $plan->id, ['agentid' => (int) $agent->id]);
+            $transaction->allow_commit();
+        } finally {
+            $lock->release();
+        }
+        return $DB->get_record('ose_plan', ['id' => $plan->id], '*', MUST_EXIST);
+    }
+
+    /**
+     * Verrou d'un prévisionnel : rappel par l'enseignant et retour par la direction ne se
+     * croisent pas ; le second lit l'état laissé par le premier et refuse s'il a changé.
+     *
+     * @param int $planid Prévisionnel.
+     * @return \core\lock\lock
+     */
+    private static function lock(int $planid): \core\lock\lock {
+        $lock = \core\lock\lock_config::get_lock_factory('mod_ose_plan')->get_lock('ose_plan_' . $planid, 10);
+        if (!$lock) {
+            throw new \moodle_exception('error:locktimeout', 'mod_ose');
+        }
+        return $lock;
     }
 
     /**
@@ -503,15 +648,27 @@ class plan_manager {
         } else {
             $update->state = self::LINE_REJECTED;
         }
+        $transaction = $DB->start_delegated_transaction();
         $DB->update_record('ose_plan_line', $update);
+        if (!$accept) {
+            // L'enseignant apprend le refus et son motif par courriel : une ligne, un envoi.
+            $userid = (int) $DB->get_field('ose_agent', 'userid', ['id' => $line->agentid]);
+            if ($userid) {
+                mailer::queue($campaign, mailer::TYPE_PLANREFUSED, 0, $userid, (int) $line->id);
+            }
+        }
         journal::add($campaign->oseid, $campaign->id, 'plan_line_decided', 'plan_line', $line->id, [
             'agentid' => (int) $line->agentid, 'accept' => $accept, 'reason' => $reason, 'state' => $update->state,
             'before' => json_decode((string) $line->data, true), 'after' => isset($update->data)
                 ? json_decode((string) $update->data, true) : json_decode((string) $line->data, true)]);
         $plan = $DB->get_record('ose_plan', ['id' => $line->planid], '*', MUST_EXIST);
         $agent = $DB->get_record('ose_agent', ['id' => $line->agentid], '*', MUST_EXIST);
-        self::trigger(\mod_ose\event\plan_line_decided::class, $campaign, $plan, $agent);
         self::settle($campaign, (int) $plan->id);
+        $transaction->allow_commit();
+        self::trigger(\mod_ose\event\plan_line_decided::class, $campaign, $plan, $agent);
+        if (!$accept) {
+            mailer::send_pending((int) $campaign->id);
+        }
         return $DB->get_record('ose_plan_line', ['id' => $line->id], '*', MUST_EXIST);
     }
 

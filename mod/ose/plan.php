@@ -76,8 +76,58 @@ $rules = new line_rules($settings);
 $plan = plan_manager::plan((int) $campaign->id, (int) $agent->id, false);
 $editable = $own && plan_manager::editable($campaign, $plan);
 $decidable = $director && plan_manager::decidable($campaign) && $plan && $plan->state !== plan_manager::PLAN_DRAFT;
+$recallable = $own && plan_manager::can_recall($campaign, $plan);
 
-if ($action !== '' && confirm_sesskey()) {
+// Soumission : une page de confirmation récapitule ce que la direction aura à examiner.
+if ($action === 'submit' && $editable && !optional_param('confirm', 0, PARAM_BOOL)) {
+    $options = plan_options::get($campaign);
+    $lines = plan_manager::lines((int) $campaign->id, (int) $agent->id);
+    $counts = ['added' => 0, 'modified' => 0, 'deleted' => 0, 'kept' => 0];
+    $total = 0.0;
+    foreach ($lines as $line) {
+        if ($line->state === plan_manager::LINE_REJECTED) {
+            continue;
+        }
+        if ($line->origin === plan_manager::ORIGIN_AGENT) {
+            $counts['added']++;
+        } else if ($line->deleted) {
+            $counts['deleted']++;
+        } else if ($line->state === plan_manager::LINE_PENDING) {
+            $counts['modified']++;
+        } else {
+            $counts['kept']++;
+        }
+        $eqtd = $line->deleted ? null : plan_manager::eqtd($rules, (string) $line->rubric, (array) json_decode(
+            (string) $line->data,
+            true
+        ), $agent);
+        $total += $eqtd ?? 0.0;
+    }
+    $recap = [];
+    foreach ($counts as $key => $count) {
+        $recap[] = get_string('plansubmitrecap_' . $key, 'mod_ose', $count);
+    }
+    if ($options['showeqtd']) {
+        $recap[] = get_string('plantotal', 'mod_ose', format_float($total, 2));
+    }
+    echo ose_page_header($cm, $context, get_string('plansubmit', 'mod_ose'));
+    echo $OUTPUT->heading(get_string('plansubmitrecap', 'mod_ose'), 3);
+    echo html_writer::alist($recap);
+    echo $OUTPUT->confirm(
+        get_string('plansubmitconfirm', 'mod_ose'),
+        new single_button(
+            new moodle_url($pageurl, ['action' => 'submit', 'confirm' => 1, 'sesskey' => sesskey()]),
+            get_string('plansubmit', 'mod_ose'),
+            'post',
+            single_button::BUTTON_PRIMARY
+        ),
+        new single_button($pageurl, get_string('cancel'), 'get')
+    );
+    echo $OUTPUT->footer();
+    die();
+}
+
+if ($action !== '' && data_submitted() && confirm_sesskey()) {
     $lineid = optional_param('lineid', 0, PARAM_INT);
     $line = $lineid ? $DB->get_record('ose_plan_line', ['id' => $lineid, 'campaignid' => $campaign->id,
         'agentid' => $agent->id], '*', MUST_EXIST) : null;
@@ -107,6 +157,9 @@ if ($action !== '' && confirm_sesskey()) {
         } else if ($action === 'giveback' && $decidable) {
             plan_manager::give_back($campaign, $plan, optional_param('reason', '', PARAM_TEXT));
             $message = get_string('plangivenback', 'mod_ose');
+        } else if ($action === 'recall' && $own) {
+            plan_manager::recall($campaign, $agent);
+            $message = get_string('planrecalled', 'mod_ose');
         } else {
             throw new moodle_exception('error:plannotopen', 'mod_ose');
         }
@@ -141,6 +194,11 @@ if ($campaign->planstate === campaign_manager::PLAN_FERME) {
     [$next, $level] = [get_string('plannext_notopen', 'mod_ose'), 'info'];
 }
 echo $OUTPUT->notification($next, $level, false);
+$givenback = plan_manager::given_back_reason($campaign, $plan);
+if ($givenback !== '') {
+    // Le motif du retour, en tête : l'enseignant sait ce qu'on attend de lui avant de resoumettre.
+    echo $OUTPUT->notification(get_string('plangivenbackreason', 'mod_ose', s($givenback)), 'warning', false);
+}
 
 if ($options['instructions'] !== '') {
     echo $OUTPUT->box(
@@ -282,13 +340,32 @@ if ($editable) {
 
 $buttons = '';
 if ($editable) {
-    $buttons .= plan_post_button($pageurl, 'submit', 0, get_string('plansubmit', 'mod_ose'), 'btn-primary');
+    // La soumission passe par la page de confirmation, qui récapitule le prévisionnel.
+    $buttons .= html_writer::link(
+        new moodle_url($pageurl, ['action' => 'submit']),
+        get_string('plansubmit', 'mod_ose'),
+        ['class' => 'btn btn-sm btn-primary mr-1 mb-1']
+    );
+}
+if ($recallable) {
+    $buttons .= plan_post_button($pageurl, 'recall', 0, get_string('planrecall', 'mod_ose'));
 }
 if ($decidable && $pending > 1) {
     $buttons .= plan_post_button($pageurl, 'acceptall', 0, get_string('planacceptall', 'mod_ose', $pending), 'btn-success');
 }
 if ($decidable) {
-    $buttons .= plan_post_button($pageurl, 'giveback', 0, get_string('plangiveback', 'mod_ose'));
+    // Rendre à l'enseignant exige un motif : il le lira en tête de son prévisionnel et le recevra par courriel.
+    $buttons .= html_writer::start_tag('form', ['method' => 'post', 'action' => $pageurl->out(false),
+        'class' => 'form-inline d-inline-flex mb-1 mr-1']);
+    $buttons .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'sesskey', 'value' => sesskey()]);
+    $buttons .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'action', 'value' => 'giveback']);
+    $buttons .= html_writer::label(get_string('plangivebackreason', 'mod_ose'), 'id_givebackreason', false, ['class' => 'sr-only']);
+    $buttons .= html_writer::empty_tag('input', ['type' => 'text', 'name' => 'reason', 'required' => 'required',
+        'id' => 'id_givebackreason', 'class' => 'form-control form-control-sm mr-1',
+        'placeholder' => get_string('plangivebackreason', 'mod_ose')]);
+    $buttons .= html_writer::tag('button', get_string('plangiveback', 'mod_ose'), ['type' => 'submit',
+        'class' => 'btn btn-sm btn-secondary']);
+    $buttons .= html_writer::end_tag('form');
 }
 if (!$own) {
     $buttons .= ose_render_actions(
