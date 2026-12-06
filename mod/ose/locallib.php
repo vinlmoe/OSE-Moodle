@@ -222,7 +222,7 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
         'verification.php' => ['verify_queue.php', 'verify_agent.php', 'verify_decide.php', 'verify_bulk.php',
             'verify_ready.php', 'verify_validate.php',
             'verify_agent_state.php', 'verify_requests.php', 'verify_history.php', 'arbitrations.php', 'arbitration_edit.php',
-            'arbitration.php'],
+            'arbitration.php', 'arbitrate_rule.php'],
         'individual.php' => ['cneca.php', 'claim.php'],
         'bilan.php' => ['bilan_agent.php', 'individual_publish.php', 'cneca_fix.php'],
         'claims.php' => ['appeal_extend.php'],

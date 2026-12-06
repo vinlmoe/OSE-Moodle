@@ -1,0 +1,303 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_ose;
+
+use mod_ose\local\campaign_manager;
+use mod_ose\local\declaration\declaration_manager;
+use mod_ose\local\prefill\proposals;
+use mod_ose\local\verification\arbitration_evidence;
+use mod_ose\local\verification\rule_arbitration;
+use mod_ose\local\verification\verification_manager;
+use mod_ose\local\verification\vocabulary;
+
+/**
+ * Arbitrage par règle : tous les agents concernés par une règle P1 à P4 tranchés sur une page,
+ * chacun avec sa valeur et son motif, chacun en arbitrage propre, figé et scellé ; rien n'est
+ * appliqué pour un agent non coché, un agent validé ou un agent arbitré entre-temps.
+ *
+ * @package   mod_ose
+ * @category  test
+ * @copyright 2026 Sébastien Lefebvre
+ * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ * @covers    \mod_ose\local\verification\rule_arbitration
+ * @covers    \mod_ose\output\rule_arbitration
+ */
+final class rule_arbitration_test extends \advanced_testcase {
+    /** @var \stdClass Campagne. */
+    private $campaign;
+
+    /** @var \stdClass[] Agents, par nom. */
+    private $agents = [];
+
+    /** @var \mod_ose_generator Générateur. */
+    private $generator;
+
+    /**
+     * Campagne au préréglage 2025-2026 en vérification, trois agents à la déclaration soumise.
+     */
+    protected function setUp(): void {
+        global $DB;
+
+        parent::setUp();
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $ose = $this->getDataGenerator()->create_module('ose', ['course' => $course]);
+        $this->generator = $this->getDataGenerator()->get_plugin_generator('mod_ose');
+        $this->campaign = $this->generator->create_campaign($ose);
+        $this->generator->create_config($this->campaign, $this->generator->config_fixture('preset:2025-2026'));
+        $DB->set_field('ose_campaign', 'state', campaign_manager::STATE_VERIFICATION, ['id' => $this->campaign->id]);
+        $this->campaign = $DB->get_record('ose_campaign', ['id' => $this->campaign->id]);
+        foreach (['Hébrard', 'Vasseur', 'Lemaire'] as $lastname) {
+            $agent = $this->generator->create_agent($this->campaign, ['lastname' => $lastname, 'firstname' => 'Alex']);
+            $this->generator->create_declaration_line($this->campaign, $agent, ['cursus' => 'IUT', 'module' => 'Clinique',
+                'intitule' => 'Service de chirurgie', 'date' => '2026-07-10', 'heures' => '4', 'type_heure' => 'TC',
+                'contexte' => 'Heures de l\'établissement ou d\'une formation co-accréditée', 'heures_deplacement' => '',
+                'realise' => 'Oui', 'previsionnel' => 'Non', 'commentaire' => ''], 'enseignement');
+            $declaration = $this->generator->create_declaration($this->campaign, $agent);
+            $DB->set_field('ose_declaration', 'state', declaration_manager::STATE_SUBMITTED, ['id' => $declaration->id]);
+            verification_manager::refresh_agent((int) $this->campaign->id, (int) $agent->id);
+            $this->agents[$lastname] = $agent;
+        }
+    }
+
+    /**
+     * Repère du préremplissage, comme la génération l'enregistre.
+     *
+     * @param string $lastname Agent.
+     * @param string $kind Règle.
+     * @param array $data Repères.
+     * @param string $state État au préremplissage.
+     * @return int Proposition.
+     */
+    private function proposal(string $lastname, string $kind, array $data, string $state = proposals::STATE_PENDING): int {
+        return (int) $this->generator->create_prefill_proposal($this->campaign, $this->agents[$lastname], $kind, $data, $state)->id;
+    }
+
+    /**
+     * Repère P1 d'un agent.
+     *
+     * @param string $lastname Agent.
+     * @return int Proposition.
+     */
+    private function leave(string $lastname): int {
+        return $this->proposal($lastname, proposals::P1, ['start' => '2025-11-03', 'end' => '2025-11-30', 'days' => 28,
+            'planned' => 8.0, 'weekly' => 24.0]);
+    }
+
+    /**
+     * Lignes en vérification d'un agent.
+     *
+     * @param string $lastname Agent.
+     * @return \stdClass[]
+     */
+    private function lines(string $lastname): array {
+        global $DB;
+
+        return $DB->get_records('ose_verif_line', ['campaignid' => $this->campaign->id,
+            'agentid' => $this->agents[$lastname]->id, 'replacedby' => 0], 'id');
+    }
+
+    /**
+     * La liste d'une règle : les agents concernés, ceux qui ne s'arbitrent plus ici signalés.
+     */
+    public function test_rows(): void {
+        $first = $this->leave('Hébrard');
+        $second = $this->leave('Vasseur');
+        $third = $this->leave('Lemaire');
+        $this->generator->validate_agent($this->campaign, $this->agents['Lemaire']);
+        $exclusion = $this->proposal('Vasseur', proposals::P5, ['total' => 2.0, 'threshold' => 20]);
+
+        $rows = rule_arbitration::rows($this->campaign, proposals::P1);
+        $this->assertSame([$first, $third, $second], array_keys($rows));
+        $this->assertSame('', $rows[$first]->blocked);
+        $this->assertSame(vocabulary::ARBITRATION_LEAVE, $rows[$first]->type);
+        $this->assertStringContainsString('2025-11-03', $rows[$first]->summary);
+        $this->assertSame('validated', $rows[$third]->blocked);
+        $this->assertSame('exclusion', rule_arbitration::rows($this->campaign, proposals::P5)[$exclusion]->blocked);
+        $this->assertSame(3, rule_arbitration::counts((int) $this->campaign->id)[proposals::P1]);
+
+        // Un repère P2 à P4 accepté au préremplissage est déjà dans les lignes publiées.
+        $applied = $this->proposal('Hébrard', proposals::P4, ['sessions' => []], proposals::STATE_ACCEPTED);
+        $this->assertSame('applied', rule_arbitration::rows($this->campaign, proposals::P4)[$applied]->blocked);
+
+        // Le rendu propose la saisie pour les seuls agents arbitrables.
+        $output = new \mod_ose\output\rule_arbitration(
+            proposals::P1,
+            $rows,
+            [],
+            [],
+            '',
+            new \moodle_url('/mod/ose/arbitrate_rule.php'),
+            ['id' => 1],
+            true
+        );
+        $data = $output->export_for_template($GLOBALS['PAGE']->get_renderer('core'));
+        $editable = array_column($data['rows'], 'editable', 'proposalid');
+        $this->assertTrue($editable[$first]);
+        $this->assertFalse($editable[$third]);
+    }
+
+    /**
+     * Contrôle de la saisie : agents cochés seuls, motif propre ou commun, valeur valide.
+     */
+    public function test_prepare(): void {
+        $first = $this->leave('Hébrard');
+        $second = $this->leave('Vasseur');
+        $third = $this->leave('Lemaire');
+        $rows = rule_arbitration::rows($this->campaign, proposals::P1);
+        $input = ['selected' => [$first => 1, $second => 1], 'value' => [$first => '12,5', $second => '-1', $third => '9'],
+            'reason' => [$first => 'Certificat versé'], 'seen' => [$first => 0, $second => 0, $third => 0]];
+
+        // Sans motif commun, l'agent sans motif propre est refusé ; l'agent non coché est ignoré.
+        [$entries, $errors] = rule_arbitration::prepare($rows, proposals::P1, $input, '');
+        $this->assertSame([$first], array_keys($entries));
+        $this->assertSame('12.5', $entries[$first]->params['eqtd']);
+        $this->assertSame('Certificat versé', $entries[$first]->reason);
+        $this->assertSame(get_string('error:reasonrequired', 'mod_ose'), $errors[$second]);
+        $this->assertArrayNotHasKey($third, $errors);
+
+        // Avec un motif, une valeur négative reste refusée.
+        [, $errors] = rule_arbitration::prepare($rows, proposals::P1, $input, 'Arrêts de l\'automne');
+        $this->assertSame(get_string('error:verifbase', 'mod_ose'), $errors[$second]);
+
+        // Le motif commun complète les agents sans motif propre.
+        $input['value'][$second] = '6';
+        [$entries, $errors] = rule_arbitration::prepare($rows, proposals::P1, $input, 'Arrêts de l\'automne');
+        $this->assertSame([], $errors);
+        $this->assertSame('Arrêts de l\'automne', $entries[$second]->reason);
+        $this->assertSame('Certificat versé', $entries[$first]->reason);
+
+        // Un agent arbitré depuis l'affichage est refusé.
+        $input['seen'][$first] = 99;
+        [, $errors] = rule_arbitration::prepare($rows, proposals::P1, $input, 'Motif');
+        $this->assertSame(get_string('rulebatcherror:changed', 'mod_ose'), $errors[$first]);
+    }
+
+    /**
+     * Enregistrement : un arbitrage par agent, figé avec ses aides et le lot, scellé, chaîne intacte.
+     */
+    public function test_record_leave(): void {
+        global $DB;
+
+        $first = $this->leave('Hébrard');
+        $second = $this->leave('Vasseur');
+        $rows = rule_arbitration::rows($this->campaign, proposals::P1);
+        $input = ['selected' => [$first => 1, $second => 1], 'value' => [$first => '12', $second => '6'],
+            'seen' => [$first => 0, $second => 0]];
+        [$entries] = rule_arbitration::prepare($rows, proposals::P1, $input, 'Arrêts maladie, certificats versés');
+        [$recorded, $failures] = rule_arbitration::record(
+            $this->campaign,
+            proposals::P1,
+            $entries,
+            'Arrêts maladie, certificats versés',
+            (int) get_admin()->id
+        );
+        $this->assertSame([], $failures);
+        $this->assertCount(2, $recorded);
+        foreach ([$first => '12', $second => '6'] as $proposalid => $eqtd) {
+            $arbitration = $recorded[$proposalid];
+            $this->assertSame(vocabulary::ARBITRATION_LEAVE, $arbitration->type);
+            $this->assertEquals((float) $eqtd, (float) $arbitration->eqtd);
+            $aids = json_decode($DB->get_field('ose_arbitration', 'aids', ['id' => $arbitration->id]), true);
+            $this->assertSame(
+                ['kind' => 'p1', 'count' => 2, 'commonreason' => 'Arrêts maladie, certificats versés'],
+                $aids['batch']
+            );
+            $this->assertNotEmpty($aids['situation']);
+            $leave = $DB->get_field('ose_verif_agent', 'leaveeqtd', ['campaignid' => $this->campaign->id,
+                'agentid' => $arbitration->agentid]);
+            $this->assertEquals((float) $eqtd, (float) $leave);
+        }
+        $this->assertSame(
+            [arbitration_evidence::INTACT, arbitration_evidence::INTACT],
+            array_values(arbitration_evidence::check_campaign((int) $this->campaign->id))
+        );
+
+        // Le dossier mentionne le lot.
+        $arbitration = $DB->get_record('ose_arbitration', ['id' => $recorded[$first]->id]);
+        $aids = new \mod_ose\output\arbitration_aids((array) json_decode($arbitration->aids, true), true);
+        $this->assertStringContainsString('2', $aids->export_for_template($GLOBALS['PAGE']->get_renderer('core'))['batch']);
+
+        // Les lignes ne sont plus arbitrables tant que l'affichage n'est pas repris.
+        [, $errors] = rule_arbitration::prepare(rule_arbitration::rows($this->campaign, proposals::P1), proposals::P1, $input, 'X');
+        $this->assertSame(get_string('rulebatcherror:changed', 'mod_ose'), $errors[$first]);
+    }
+
+    /**
+     * P3 : les lignes de la période d'été converties au type cible, agent par agent ; un agent validé
+     * entre l'aperçu et l'enregistrement est refusé sans bloquer les autres.
+     */
+    public function test_record_conversion(): void {
+        $refs = [];
+        foreach (['Hébrard', 'Vasseur'] as $lastname) {
+            $line = current($this->lines($lastname));
+            $refs[$lastname] = $this->proposal($lastname, proposals::P3, ['refs' => [$line->ref], 'hours' => 4.0, 'from' => 'TC',
+                'to' => 'TC été']);
+        }
+        $rows = rule_arbitration::rows($this->campaign, proposals::P3);
+        $this->assertSame('TC été', $rows[$refs['Hébrard']]->target);
+        $this->assertCount(1, $rows[$refs['Hébrard']]->lines);
+        $input = ['selected' => [], 'lines' => [], 'seen' => []];
+        foreach ($refs as $proposalid) {
+            $input['selected'][$proposalid] = 1;
+            $input['lines'][$proposalid] = array_fill_keys(array_keys($rows[$proposalid]->lines), 1);
+            $input['seen'][$proposalid] = 0;
+        }
+        [$entries, $errors] = rule_arbitration::prepare($rows, proposals::P3, $input, 'Séances de juillet');
+        $this->assertSame([], $errors);
+
+        $this->generator->validate_agent($this->campaign, $this->agents['Vasseur']);
+        [$recorded, $failures] = rule_arbitration::record(
+            $this->campaign,
+            proposals::P3,
+            $entries,
+            'Séances de juillet',
+            (int) get_admin()->id
+        );
+        $this->assertSame([$refs['Hébrard']], array_keys($recorded));
+        $this->assertSame([$refs['Vasseur']], array_keys($failures));
+        $this->assertSame(vocabulary::ARBITRATION_CONVERT, $recorded[$refs['Hébrard']]->type);
+    }
+
+    /**
+     * P2 : les lignes candidates sont celles qui nomment le service ; sans ligne, l'agent s'arbitre sur
+     * sa page. Une campagne close refuse tout enregistrement.
+     */
+    public function test_surcharge_lines_and_closed_campaign(): void {
+        global $DB;
+
+        $found = $this->proposal('Hébrard', proposals::P2, ['service' => 'Chirurgie', 'hours' => 300.0, 'mean' => 200.0,
+            'excess' => 100.0, 'benchmark' => 75.0]);
+        $missing = $this->proposal('Vasseur', proposals::P2, ['service' => 'Imagerie', 'hours' => 300.0, 'mean' => 200.0,
+            'excess' => 100.0, 'benchmark' => 75.0]);
+        $rows = rule_arbitration::rows($this->campaign, proposals::P2);
+        $this->assertCount(1, $rows[$found]->lines);
+        $this->assertSame('nolines', $rows[$missing]->blocked);
+
+        $input = ['selected' => [$found => 1], 'value' => [$found => '60'], 'seen' => [$found => 0],
+            'lines' => [$found => array_fill_keys(array_keys($rows[$found]->lines), 1)]];
+        [$entries, $errors] = rule_arbitration::prepare($rows, proposals::P2, $input, 'Gardes de l\'été');
+        $this->assertSame([], $errors);
+        $this->assertSame('60', $entries[$found]->params['hours']);
+
+        $DB->set_field('ose_campaign', 'state', campaign_manager::STATE_CLOTUREE, ['id' => $this->campaign->id]);
+        $this->campaign = $DB->get_record('ose_campaign', ['id' => $this->campaign->id]);
+        $this->expectException(\moodle_exception::class);
+        rule_arbitration::record($this->campaign, proposals::P2, $entries, 'Gardes de l\'été', (int) get_admin()->id);
+    }
+}

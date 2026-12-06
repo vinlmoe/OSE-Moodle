@@ -135,8 +135,19 @@ class arbitration_aids implements renderable, templatable {
                 'date' => userdate((int) $precedent->timecreated, get_string('strftimedatefullshort', 'langconfig')),
             ];
         }
+        $batch = '';
+        if (!empty($this->aids['batch']['kind'])) {
+            // Arbitrage décidé dans un lot par règle : la règle, la taille du lot et le motif commun.
+            $batch = get_string('rulebatchfrozen', 'mod_ose', (object) [
+                'rule' => get_string('prefillkind_' . $this->aids['batch']['kind'], 'mod_ose'),
+                'count' => (int) ($this->aids['batch']['count'] ?? 0),
+                'reason' => (string) ($this->aids['batch']['commonreason'] ?? '') !== ''
+                    ? (string) $this->aids['batch']['commonreason'] : '–',
+            ]);
+        }
         return [
             'frozen' => $this->frozen,
+            'batch' => $batch,
             'situation' => $situation,
             'hasproposals' => (bool) $proposals,
             'proposals' => $proposals,

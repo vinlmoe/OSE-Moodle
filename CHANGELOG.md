@@ -11,6 +11,26 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 - Audit du code par acteur (`docs/audit/audit-acteurs/`) : constats sur les parcours de l'agent,
   du gestionnaire, de la direction et de l'administrateur, fiabilité technique, feuille de route.
 
+## mod_ose 0.19.0 — 2026-12-06
+
+Version 2026122003, alpha. Arbitrage par règle. Pas de changement de schéma.
+
+### Ajouté
+
+- Vérification : page « Arbitrage par règle » (`arbitrate_rule.php`), un onglet par règle P1 à
+  P5 avec le nombre d'agents concernés et un filtre par département. Le validateur coche les
+  agents qu'il tranche, saisit la valeur de chacun (eqTD de congé, heures reconnues, eqTD
+  d'ajustement) et un motif propre ou commun ; pour P2 et P3, il garde ou décoche les lignes
+  visées. Rien n'est prérempli en valeur. Une page de confirmation dit ce qui sera enregistré.
+- Chaque agent coché reçoit son propre arbitrage, figé avec ses aides et la mention du lot,
+  scellé séparément ; un agent validé ou arbitré entre-temps est refusé sans bloquer les autres.
+  Les exclusions (P5) restent décidées sur la page de l'agent.
+- Générateur Behat : `the following "mod_ose > prefill proposals" exist`.
+
+### Tests
+
+- `tests/rule_arbitration_test.php` et `tests/behat/rule_arbitration.feature`.
+
 ## mod_ose 0.18.0 — 2026-12-06
 
 Version 2026122002, alpha. Aides à l'arbitrage et conservation des preuves. Schéma (étape

@@ -37,7 +37,7 @@ class behat_mod_ose extends behat_base {
      * My deposits, Sources, Expected sources, Emails, Connectors, Timetable rules, Timetable checks,
      * Publications, Reassign, Pre-filling, My declaration, Declarations, My department, Forecast summary,
      * Full recalculation, Verification, Verification queue, Confirmation requests, My confirmation requests,
-     * Manual arbitrations, Decision history, My individual OSE, Individual OSE publication, Payment bilan,
+     * Manual arbitrations, Arbitration by rule, Decision history, My individual OSE, Individual OSE publication, Payment bilan,
      * Exports, Claims, Missions, Shared tables, Upstream forecast.
      *
      * @param string $type Type de page.
@@ -78,6 +78,7 @@ class behat_mod_ose extends behat_base {
             'confirmation requests' => 'verify_requests.php',
             'my confirmation requests' => 'confirm_answer.php',
             'manual arbitrations' => 'arbitrations.php',
+            'arbitration by rule' => 'arbitrate_rule.php',
             'decision history' => 'verify_history.php',
             'my individual ose' => 'individual.php',
             'individual ose publication' => 'individual_publish.php',

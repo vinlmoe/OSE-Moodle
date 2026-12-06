@@ -27,6 +27,7 @@
     * hashints, hints - Repères du paramétrage : {label, value}.
     * hasprecedents, precedents - Arbitrages précédents : {agent, status, type, ref, eqtd, reason, date}.
     * configversion - Version du paramétrage en vigueur.
+    * batch - Vide, ou la mention de l'arbitrage par règle dont l'arbitrage fait partie.
 
     Example context (json):
     {
@@ -40,12 +41,14 @@
         "hasprecedents": true,
         "precedents": [{"agent": "Vasseur Marc", "status": "EC", "type": "Leave", "ref": "", "eqtd": "24",
             "reason": "Sick leave, medical certificate", "date": "12/01/26"}],
-        "configversion": "3"
+        "configversion": "3",
+        "batch": ""
     }
 }}
 <div class="ose-arbitration-aids mb-3">
     {{#frozen}}
     <p>{{#str}} aidfrozen, mod_ose, {{configversion}} {{/str}}</p>
+    {{#batch}}<p>{{batch}}</p>{{/batch}}
     {{/frozen}}
     {{^frozen}}
     <p>{{#str}} aidintro, mod_ose {{/str}}</p>

@@ -93,6 +93,7 @@ echo html_writer::table($table);
 echo html_writer::div(ose_render_actions([
     get_string('verifqueue', 'mod_ose') => $queueurl,
     get_string('verifrequests', 'mod_ose') => new moodle_url('/mod/ose/verify_requests.php', $base),
+    get_string('rulebatch', 'mod_ose') => new moodle_url('/mod/ose/arbitrate_rule.php', $base),
     get_string('arbitrations', 'mod_ose') => new moodle_url('/mod/ose/arbitrations.php', $base),
     get_string('verifhistory', 'mod_ose') => new moodle_url('/mod/ose/verify_history.php', $base),
 ]), 'mb-3');

@@ -119,6 +119,12 @@ class behat_mod_ose_generator extends behat_generator_base {
                 'required' => ['ose', 'campaign', 'agent'],
                 'switchids' => ['ose' => 'oseid'],
             ],
+            'prefill proposals' => [
+                'singular' => 'prefill proposal',
+                'datagenerator' => 'prefill_proposal',
+                'required' => ['ose', 'campaign', 'agent', 'kind', 'data'],
+                'switchids' => ['ose' => 'oseid'],
+            ],
         ];
     }
 
@@ -421,5 +427,25 @@ class behat_mod_ose_generator extends behat_generator_base {
         $agent = $DB->get_record('ose_agent', ['campaignid' => $campaignid, 'lastname' => $data['agent']], '*', MUST_EXIST);
         $this->set_user_if_needed();
         $this->get_data_generator()->validate_agent($campaign, $agent);
+    }
+
+    /**
+     * Repère P1 à P5 relevé au préremplissage.
+     * Colonnes : ose, campaign, agent (nom), kind (p1 à p5), data (objet JSON), state (facultatif).
+     *
+     * @param array $data Ligne du tableau.
+     */
+    protected function process_prefill_proposal(array $data): void {
+        global $DB;
+
+        $campaignid = $this->campaign_id($data['oseid'], $data['campaign']);
+        $fields = json_decode($data['data'], true);
+        if (!is_array($fields)) {
+            throw new Exception('The "data" column must hold a JSON object.');
+        }
+        $campaign = $DB->get_record('ose_campaign', ['id' => $campaignid], '*', MUST_EXIST);
+        $agent = $DB->get_record('ose_agent', ['campaignid' => $campaignid, 'lastname' => $data['agent']], '*', MUST_EXIST);
+        $state = $data['state'] ?? 'pending';
+        $this->get_data_generator()->create_prefill_proposal($campaign, $agent, $data['kind'], $fields, $state);
     }
 }

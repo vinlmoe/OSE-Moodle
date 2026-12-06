@@ -466,4 +466,30 @@ class mod_ose_generator extends testing_module_generator {
             [\mod_ose\local\calc\campaign_calculator::KIND_VALIDATED]
         );
     }
+
+    /**
+     * Repère P1 à P5, tel que la génération du préremplissage l'enregistre.
+     *
+     * @param stdClass $campaign Campagne.
+     * @param stdClass $agent Agent.
+     * @param string $kind Règle (p1 à p5).
+     * @param array $data Repères.
+     * @param string $state État au préremplissage.
+     * @return stdClass
+     */
+    public function create_prefill_proposal(
+        stdClass $campaign,
+        stdClass $agent,
+        string $kind,
+        array $data,
+        string $state = 'pending'
+    ): stdClass {
+        global $DB;
+
+        $id = $DB->insert_record('ose_prefill_proposal', (object) ['campaignid' => $campaign->id, 'runid' => 0,
+            'agentid' => $agent->id, 'kind' => $kind, 'proposalkey' => $kind . ':' . $agent->id, 'data' => json_encode($data),
+            'linecount' => count($data['refs'] ?? []), 'state' => $state, 'value' => null, 'reason' => '',
+            'decidedby' => 0, 'timedecided' => 0, 'timecreated' => time(), 'timemodified' => time()]);
+        return $DB->get_record('ose_prefill_proposal', ['id' => $id]);
+    }
 }

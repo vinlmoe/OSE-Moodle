@@ -1,0 +1,139 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_ose/rule_arbitration
+
+    Arbitrage par règle : un agent concerné par ligne, avec son repère, ce qui a été décidé au
+    préremplissage, ses arbitrages en vigueur, puis la case à cocher, la valeur, les lignes et le motif
+    que le validateur saisit. Rien n'est prérempli en valeur. Le formulaire mène à une page de
+    confirmation qui dit ce qui sera enregistré.
+
+    Context variables required for this template:
+    * actionurl - Adresse du formulaire.
+    * hidden - Liste de {name, value} : champs cachés (paramètres de la page, sesskey, étape).
+    * batch - Saisie possible.
+    * hasvalue - La règle demande une valeur ; valueheader - son intitulé.
+    * haslines - La règle porte sur des lignes en vérification.
+    * istarget - La règle a un type cible (P3).
+    * commonreason - Motif commun saisi.
+    * rows - Liste de {proposalid, agent, agenturl, status, summary, prefill, prefillreason, hasarbitrations,
+      arbitrations: [{ref, eqtd, url}], editable, blocked, selected, value, reason, seen, haslines,
+      lines: [{name, label, checked}], target, error, selectlabel, valuelabel, reasonlabel}.
+
+    Example context (json):
+    {
+        "actionurl": "https://example.com/mod/ose/arbitrate_rule.php",
+        "hidden": [{"name": "id", "value": "3"}, {"name": "kind", "value": "p1"}],
+        "batch": true,
+        "hasvalue": true,
+        "valueheader": "Leave eqTD",
+        "haslines": false,
+        "istarget": false,
+        "commonreason": "",
+        "rows": [{"proposalid": 7, "agent": "Hebrard Claire", "agenturl": "https://example.com/mod/ose/verify_agent.php",
+            "status": "EC", "summary": "Leave from 2025-11-03 to 2025-11-30 (28 days)", "prefill": "Pending",
+            "prefillreason": "", "hasarbitrations": false, "arbitrations": [], "editable": true, "blocked": "",
+            "selected": false, "value": "", "reason": "", "seen": 0, "haslines": false, "lines": [], "target": "",
+            "error": "", "selectlabel": "Arbitrate Hebrard Claire", "valuelabel": "Value for Hebrard Claire",
+            "reasonlabel": "Reason for Hebrard Claire"}]
+    }
+}}
+<form method="post" action="{{actionurl}}">
+    {{#hidden}}<input type="hidden" name="{{name}}" value="{{value}}">{{/hidden}}
+    <div class="table-responsive mb-3">
+        <table class="generaltable table-sm ose-rule-batch">
+            <thead>
+                <tr>
+                    {{#batch}}<th scope="col">{{#str}} rulebatchselect, mod_ose {{/str}}</th>{{/batch}}
+                    <th scope="col">{{#str}} verifagent, mod_ose {{/str}}</th>
+                    <th scope="col">{{#str}} aidbenchmark, mod_ose {{/str}}</th>
+                    <th scope="col">{{#str}} aidproposalstate, mod_ose {{/str}}</th>
+                    <th scope="col">{{#str}} rulebatchinforce, mod_ose {{/str}}</th>
+                    {{#istarget}}<th scope="col">{{#str}} rulebatchtarget, mod_ose {{/str}}</th>{{/istarget}}
+                    {{#haslines}}<th scope="col">{{#str}} arbitrationlines, mod_ose {{/str}}</th>{{/haslines}}
+                    {{#batch}}
+                    {{#hasvalue}}<th scope="col">{{valueheader}}</th>{{/hasvalue}}
+                    <th scope="col">{{#str}} rulebatchownreason, mod_ose {{/str}}</th>
+                    {{/batch}}
+                </tr>
+            </thead>
+            <tbody>
+                {{#rows}}
+                <tr{{#error}} class="table-danger"{{/error}}>
+                    {{#batch}}
+                    <td>
+                        {{#editable}}
+                        <input type="hidden" name="seen[{{proposalid}}]" value="{{seen}}">
+                        <input type="checkbox" name="selected[{{proposalid}}]" value="1" id="ose-sel-{{proposalid}}"{{#selected}} checked{{/selected}}>
+                        <label for="ose-sel-{{proposalid}}" class="sr-only">{{selectlabel}}</label>
+                        {{/editable}}
+                        {{^editable}}–{{/editable}}
+                    </td>
+                    {{/batch}}
+                    <th scope="row">
+                        <a href="{{agenturl}}">{{agent}}</a> <span class="text-muted">({{status}})</span>
+                        {{#error}}<div class="text-danger small">{{error}}</div>{{/error}}
+                        {{#blocked}}<div><span class="badge badge-secondary">{{blocked}}</span></div>{{/blocked}}
+                    </th>
+                    <td>{{summary}}</td>
+                    <td>{{prefill}}{{#prefillreason}}<div class="small text-muted">{{prefillreason}}</div>{{/prefillreason}}</td>
+                    <td>
+                        {{#arbitrations}}<div><a href="{{url}}">{{ref}}</a>{{#eqtd}} — {{eqtd}}{{/eqtd}}</div>{{/arbitrations}}
+                        {{^hasarbitrations}}–{{/hasarbitrations}}
+                    </td>
+                    {{#istarget}}<td>{{target}}</td>{{/istarget}}
+                    {{#haslines}}
+                    <td>
+                        {{#lines}}
+                        <div class="form-check">
+                            {{#editable}}<input type="checkbox" class="form-check-input" name="{{name}}" value="1" id="ose-{{name}}"{{#checked}} checked{{/checked}}>{{/editable}}
+                            <label class="form-check-label" for="ose-{{name}}">{{label}}</label>
+                        </div>
+                        {{/lines}}
+                        {{^lines}}–{{/lines}}
+                    </td>
+                    {{/haslines}}
+                    {{#batch}}
+                    {{#hasvalue}}
+                    <td>
+                        {{#editable}}
+                        <label for="ose-value-{{proposalid}}" class="sr-only">{{valuelabel}}</label>
+                        <input type="text" inputmode="decimal" size="6" class="form-control form-control-sm" name="value[{{proposalid}}]" id="ose-value-{{proposalid}}" value="{{value}}">
+                        {{/editable}}
+                    </td>
+                    {{/hasvalue}}
+                    <td>
+                        {{#editable}}
+                        <label for="ose-reason-{{proposalid}}" class="sr-only">{{reasonlabel}}</label>
+                        <input type="text" size="30" class="form-control form-control-sm" name="reason[{{proposalid}}]" id="ose-reason-{{proposalid}}" value="{{reason}}">
+                        {{/editable}}
+                    </td>
+                    {{/batch}}
+                </tr>
+                {{/rows}}
+            </tbody>
+        </table>
+    </div>
+    {{#batch}}
+    <div class="form-group">
+        <label for="ose-commonreason">{{#str}} rulebatchcommonreason, mod_ose {{/str}}</label>
+        <textarea name="commonreason" id="ose-commonreason" rows="2" cols="70" class="form-control">{{commonreason}}</textarea>
+        <small class="form-text text-muted">{{#str}} rulebatchcommonreason_help, mod_ose {{/str}}</small>
+    </div>
+    <button type="submit" class="btn btn-primary">{{#str}} rulebatchpreview, mod_ose {{/str}}</button>
+    {{/batch}}
+</form>

@@ -1396,6 +1396,27 @@ d'arbitrage. Celle-ci présente, sans rien appliquer ni préremplir en valeur :
 Ces aides sont figées avec l'arbitrage au moment où il est enregistré, avec le numéro de version
 du paramétrage : le dossier montre ce que le validateur avait sous les yeux quand il a décidé.
 
+### Arbitrage par règle
+
+Quand plusieurs agents relèvent de la même règle particulière, le validateur peut les trancher
+ensemble depuis « Arbitrage par règle » (`arbitrate_rule.php`, lien de la page d'arrivée du
+validateur). La page montre un onglet par règle P1 à P5, avec le nombre d'agents concernés, et
+un filtre par département. Chaque ligne donne l'agent, son repère, ce qui a été décidé au
+préremplissage et ses arbitrages en vigueur. Le validateur :
+
+1. coche les agents qu'il tranche ;
+2. saisit pour chacun la valeur (P1 : eqTD de congé ; P2 : heures reconnues ; P4 : eqTD de la
+   ligne d'ajustement) ; pour P2 et P3, il garde ou décoche les lignes visées (P3 : lignes du
+   repère, converties au type cible ; P2 : lignes dont l'intitulé ou le module nomme le service) ;
+3. donne un motif propre ou un motif commun, repris pour les agents sans motif propre ;
+4. vérifie la page de confirmation, puis enregistre.
+
+Rien n'est prérempli en valeur. Chaque agent reçoit son propre arbitrage, avec ses aides figées
+et la mention du lot (règle, nombre d'agents, motif commun), et son propre sceau. Un agent
+validé, un repère déjà appliqué au préremplissage ou un agent arbitré entre l'affichage et
+l'envoi est refusé sans empêcher les autres. Une exclusion (P5) se décide sur la page de
+l'agent.
+
 ### Conservation des preuves
 
 Chaque arbitrage a un dossier (`arbitration.php`, bouton « Dossier » du registre et de la page de
@@ -1866,8 +1887,10 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/behat/declaration.feature` | Un agent corrige une ligne préremplie (commentaire exigé), ajoute une ligne, voit sa soumission bloquée par une ligne incomplète, la complète, soumet avec l'attestation puis rappelle sa déclaration ; un responsable lit les déclarations de son département sans les rubriques confidentielles ; un agent ne voit que ses lignes ; avec JavaScript, une cellule s'enregistre sur place et l'eqTD et les compteurs suivent |
 | `tests/verification_test.php` | Chaque nature d'écart, clé de secours et appariement incertain ; classement des cours ; chaque règle de validation d'office (enseignement dans et au-delà du total initial, hors établissement, FC / CHELS et circuit inconnu, réunions, encadrement, coordination, visites, missions, innovation et son plafond) ; TC été, surcharge RH et congé jamais validés sans le validateur ; ligne incomplète jamais validée puis corrigée ; ligne non réalisée jamais comptée dans chaque rubrique, même validée ou par un groupe ; priorité ligne > groupe > office et annulation ; « Initiale » sur une ligne modifiée et sur une ligne ajoutée ; « Déplacée » vers chaque rubrique et vers un circuit ; deux décisions concurrentes ; validation d'office rejouée par la tâche ; demande de confirmation, réponse et relance ; arbitrages (ligne manuelle, plafonnement, reclassement, forçage, ajustement, registre, annulation, modèle) ; validation forcée et réouverture d'un agent ; campagne close |
 | `tests/arbitration_evidence_test.php` | Aides figées avec l'arbitrage (situation, repères P1 à P5, précédents) ; sceau chaîné qui détecte la réécriture d'un arbitrage et de son successeur ; pièces conservées, renommées, empreintes vérifiées, fichier modifié ou disparu signalé ; aucune pièce après clôture ; archive du dossier (récapitulatif, manifeste, pièces) ; sauvegarde et restauration qui gardent le sceau intact et les pièces |
+| `tests/rule_arbitration_test.php` | Liste d'une règle (agents concernés, agent validé, exclusion, repère déjà appliqué) ; contrôle de la saisie (agents cochés seuls, motif propre ou commun, valeur refusée, agent arbitré entre-temps) ; un arbitrage scellé par agent avec la mention du lot et chaîne intacte ; conversion P3 avec un agent validé entre-temps refusé sans bloquer l'autre ; lignes candidates P2 ; campagne close |
 | `tests/behat/verification.feature` | Un validateur part de sa page d'arrivée, ouvre l'agent depuis la file, ramène une ligne à l'initiale (motif exigé), envoie une demande de confirmation à l'agent qui répond, valide la ligne, enregistre une ligne manuelle et valide l'agent ; registre et historique consultables ; l'agent voit l'arbitrage dans sa déclaration |
 | `tests/behat/arbitration_evidence.feature` | Le validateur ouvre l'arbitrage d'un agent en congé, voit sa situation, enregistre un eqTD de congé motivé, revient sur la page de l'agent où l'arbitrage est « Intact » et ouvre son dossier ; le registre affiche l'intégrité ; la direction y accède depuis les tableaux de bord, lit le dossier sans pouvoir révoquer ni joindre de pièce |
+| `tests/behat/rule_arbitration.feature` | Le validateur ouvre l'arbitrage par règle, constate que rien n'est enregistré sans agent coché, tranche deux congés (motif propre et motif commun), confirme ; le registre montre les deux arbitrages intacts et le dossier mentionne le lot |
 | `tests/behat/calc.feature` | Un gestionnaire lance un recalcul complet en déclaration, lit le rapport qui attend sa confirmation, confirme, et le recalcul s'applique ; un autre rapport est écarté ; un agent n'atteint pas la page ; un agent ouvre le détail du calcul d'un indicateur de sa synthèse |
 | `tests/payment_test.php` | Paramétrage de paiement 2025-2026 sur fixtures : agent sous son service, au-delà du plafond HC, dérogatoires imputées sur un solde négatif et au-delà, TC été au-delà de 20, circuits pour information hors montant, congés, refus hors bilan ; cohérence lignes retenues = sous_plafond + CongSpe + TC été + dérogatoires + nonverif à 0,01 près ; colonnes déduites du paramétrage ; rôles contrôlés ; comparatif avec la campagne précédente |
 | `tests/annual_extract_test.php` | Extrait annuel HTML autonome (aucune ressource extérieure, contenu déclaré échappé), chiffres identiques à ceux de l'OSE individuel ; logo de l'extrait puis des PDF, SVG admis, fichier non image ignoré ; tableau CNECA en image conforme filigranée au logo, aperçu sans édition avant la mise à disposition, une seule édition par version des chiffres ; archive des enseignants-chercheurs et export « extraits » ; graphiques SVG |
