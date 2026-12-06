@@ -681,7 +681,7 @@ final class backup_restore_test extends \advanced_testcase {
         $this->assertEquals($request->verifid, $DB->get_field('ose_verif_decision', 'verifid', ['id' => $request->decisionid]));
         $replace = $DB->get_record('ose_arbitration', ['campaignid' => $campaign->id,
             'type' => vocabulary::ARBITRATION_REPLACE], '*', MUST_EXIST);
-        foreach (json_decode($replace->lines, true) as $verifid) {
+        foreach (json_decode($replace->verifids, true) as $verifid) {
             $this->assertArrayHasKey($verifid, $rows);
         }
         // La copie se recalcule à l'identique.
