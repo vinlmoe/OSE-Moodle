@@ -17,6 +17,7 @@
 namespace mod_ose\local\output;
 
 use mod_ose\local\calc\decimal;
+use mod_ose\local\campaign_manager;
 use mod_ose\pdf\base_pdf;
 
 /**
@@ -65,7 +66,13 @@ class annual_extract {
     public static function render(\stdClass $campaign, \stdClass $agent, ?\stdClass $view = null, int $userid = 0): string {
         global $OUTPUT;
 
-        $view = $view ?? individual_view::build($campaign, $agent);
+        // L'archive d'un département ne contient les congés et les motifs d'arbitrage que si
+        // celui qui la demande y a droit.
+        if (!$view) {
+            $context = campaign_manager::context((int) $campaign->oseid);
+            $sensitive = !$userid || \mod_ose\local\agent_manager::can_view_sensitive($context, $agent, $userid);
+            $view = individual_view::build($campaign, $agent, $sensitive);
+        }
         return $OUTPUT->render_from_template('mod_ose/annual_extract', self::context($view, $userid));
     }
 
@@ -224,7 +231,11 @@ class annual_extract {
         if ($view->cneca) {
             // Une fois l'OSE mis à disposition, le tableau de l'extrait est une édition conforme,
             // avec son code de vérification : la même que le PDF si elle existe déjà.
-            $edition = self::edition($campaign, $view->agent, $view->cneca, $published ? $userid : 0);
+            // Seuls l'agent et le validateur créent une édition ; les autres lecteurs reçoivent
+            // l'édition existante, ou un tableau sans code.
+            $author = $published && cneca::can_issue(campaign_manager::context((int) $campaign->oseid), $view->agent, $userid)
+                ? $userid : 0;
+            $edition = self::edition($campaign, $view->agent, $view->cneca, $author);
             $context['cneca'] = self::cneca(
                 $campaign,
                 $view->agent,

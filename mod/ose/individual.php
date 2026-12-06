@@ -66,7 +66,15 @@ if (!$agent || !individual::can_view($context, $agent, (int) $USER->id)) {
     throw new required_capability_exception($context, 'mod/ose:verify', 'nopermissions', '');
 }
 $own = individual::is_own($agent, (int) $USER->id);
-$view = individual_view::build($campaign, $agent);
+// Un responsable de département lit l'OSE d'un collègue sans ses congés ni les motifs des
+// arbitrages, et sans les rubriques confidentielles si le paramétrage le prévoit.
+$view = individual_view::build(
+    $campaign,
+    $agent,
+    agent_manager::can_view_sensitive($context, $agent, (int) $USER->id),
+    !$own && !\mod_ose\local\declaration\declaration_view::reads_all($context, (int) $USER->id)
+        && (new \mod_ose\local\prefill\settings((int) $campaign->id))->text('confidentialite_responsables') === '1'
+);
 if (!$own) {
     \mod_ose\local\verification\verification_manager::trigger(
         \mod_ose\event\individual_viewed::class,

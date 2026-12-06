@@ -99,11 +99,16 @@ function ose_dashboard_cell(?decimal $value, ?decimal $total, bool $raw) {
 // Tableaux de l'onglet : clé => [titre, en-têtes, lignes imprimées, lignes brutes, graphique].
 $tables = [];
 $pct = $mode === 'pct';
+// Les congés spéciaux et arrêts ne sont lus que par le validateur et la RH.
+$sensitive = has_any_capability(['mod/ose:managehr', 'mod/ose:verify'], $context);
 $charges = array_map(static function (string $charge): string {
     return get_string('dashboardcharge_' . $charge, 'mod_ose');
 }, array_combine(dashboard::CHARGES, dashboard::CHARGES));
+if (!$sensitive) {
+    unset($charges['leave']);
+}
 if ($tab === 'department') {
-    $data = dashboard::department($campaign, $deptid);
+    $data = dashboard::department($campaign, $deptid, $sensitive);
     $head = [get_string('fullname'), get_string('agentstatus', 'mod_ose'), get_string('individualretained', 'mod_ose'),
         get_string('individualobligation', 'mod_ose'), get_string('individualtopay', 'mod_ose')];
     $printed = $raw = [];

@@ -61,6 +61,10 @@ if (!$claim && !$own && !$onbehalf) {
     throw new required_capability_exception($context, 'mod/ose:manageappeals', 'nopermissions', '');
 }
 
+// Le responsable de département et la direction lisent le fil sans y écrire : une réponse
+// engage l'établissement ou l'agent, pas un lecteur.
+$canwrite = $own || $manager || has_capability('mod/ose:verify', $context);
+
 $pageurl = new moodle_url('/mod/ose/claim.php', $base + ($claim ? ['claimid' => $claim->id]
     : ($onbehalf ? ['agentid' => $agent->id] : [])));
 $PAGE->set_url($pageurl);
@@ -77,6 +81,9 @@ if ($form->is_cancelled()) {
     redirect($backurl);
 }
 if ($data = $form->get_data()) {
+    if (!$canwrite) {
+        throw new required_capability_exception($context, 'mod/ose:verify', 'nopermissions', '');
+    }
     if (!$claim) {
         $claim = claim_manager::open($campaign, $agent, (string) $data->message, (int) $USER->id, $onbehalf);
         redirect(
@@ -148,7 +155,7 @@ if (!$claim) {
         );
     }
 }
-if (!$claim || $claim->state === claim_manager::STATE_OPEN) {
+if ($canwrite && (!$claim || $claim->state === claim_manager::STATE_OPEN)) {
     $form->display();
 }
 echo $OUTPUT->footer();

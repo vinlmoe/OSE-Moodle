@@ -85,7 +85,11 @@ if (!$own) {
 }
 $name = trim($agent->lastname . ' ' . $agent->firstname);
 
+$canissue = cneca::can_issue($context, $agent, (int) $USER->id);
 if ($issue && confirm_sesskey()) {
+    if (!$canissue) {
+        throw new required_capability_exception($context, 'mod/ose:verify', 'nopermissions', '');
+    }
     $edition = cneca::issue($campaign, $agent, (int) $USER->id);
     redirect(moodle_url::make_pluginfile_url(
         $context->id,
@@ -143,15 +147,16 @@ echo html_writer::div($OUTPUT->single_button(
 echo $OUTPUT->render_from_template('mod_ose/cneca_table', $template);
 
 // Éditer, aperçu, image.
-$buttons = [
-    $OUTPUT->single_button(
+$buttons = [];
+if ($canissue) {
+    $buttons[] = $OUTPUT->single_button(
         new moodle_url($pageurl, ['issue' => 1]),
         get_string('cnecaissue', 'mod_ose'),
         'post',
         ['type' => single_button::BUTTON_PRIMARY]
-    ),
-    $OUTPUT->single_button(new moodle_url($pageurl, ['format' => 'pdf']), get_string('cnecapreviewpdf', 'mod_ose'), 'get'),
-];
+    );
+}
+$buttons[] = $OUTPUT->single_button(new moodle_url($pageurl, ['format' => 'pdf']), get_string('cnecapreviewpdf', 'mod_ose'), 'get');
 if (class_exists('Imagick')) {
     $buttons[] = $OUTPUT->single_button(new moodle_url($pageurl, ['format' => 'png']), get_string('cnecaimage', 'mod_ose'), 'get');
 }

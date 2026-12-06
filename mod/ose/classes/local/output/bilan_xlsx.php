@@ -49,14 +49,19 @@ class bilan_xlsx {
     /** @var array Colonnes du bilan. */
     private $columns;
 
+    /** @var bool Le demandeur a droit aux congés et aux motifs d'arbitrage. */
+    private $sensitive;
+
     /**
      * Constructeur.
      *
      * @param \stdClass $campaign Campagne.
      * @param int $deptid Département, 0 pour l'établissement.
+     * @param bool $sensitive Le demandeur a droit aux congés et aux motifs d'arbitrage.
      */
-    public function __construct(\stdClass $campaign, int $deptid = 0) {
+    public function __construct(\stdClass $campaign, int $deptid = 0, bool $sensitive = true) {
         $this->campaign = $campaign;
+        $this->sensitive = $sensitive;
         $this->settings = new settings((int) $campaign->id);
         $this->calculator = new campaign_calculator($this->settings);
         $this->columns = bilan::columns($this->settings);
@@ -280,7 +285,10 @@ class bilan_xlsx {
         $names = [];
         foreach ($rs as $arbitration) {
             $agent = $agents[(int) $arbitration->agentid] ?? null;
-            if (!$agent) {
+            // Un arbitrage de congé, et le motif d'un arbitrage, peuvent dire une absence ou une
+            // situation personnelle : ils ne sortent que pour le validateur et la RH.
+            $leave = $arbitration->type === \mod_ose\local\verification\vocabulary::ARBITRATION_LEAVE;
+            if (!$agent || (!$this->sensitive && $leave)) {
                 continue;
             }
             if (!isset($names[$arbitration->userid])) {
@@ -289,7 +297,8 @@ class bilan_xlsx {
             }
             $xlsx->row(array_merge($this->identity($agent), [$arbitration->ref,
                 get_string('arbitrationtype_' . $arbitration->type, 'mod_ose'), $arbitration->rubric,
-                self::number($arbitration->eqtd), $arbitration->circuit, (string) $arbitration->reason,
+                self::number($arbitration->eqtd), $arbitration->circuit,
+                $this->sensitive ? (string) $arbitration->reason : '',
                 $names[$arbitration->userid], userdate($arbitration->timecreated, get_string('strftimedatetimeshort'))]));
         }
         $rs->close();

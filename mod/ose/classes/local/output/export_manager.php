@@ -115,7 +115,12 @@ class export_manager {
             $path = $dir . '/export.' . $extension;
             switch ($export->kind) {
                 case self::KIND_BILAN:
-                    $writer = new bilan_xlsx($campaign, (int) $export->deptid);
+                    $sensitive = has_any_capability(
+                        ['mod/ose:managehr', 'mod/ose:verify'],
+                        campaign_manager::context((int) $campaign->oseid),
+                        (int) $export->userid
+                    );
+                    $writer = new bilan_xlsx($campaign, (int) $export->deptid, $sensitive);
                     $writer->write($path);
                     $count = $writer->count();
                     break;

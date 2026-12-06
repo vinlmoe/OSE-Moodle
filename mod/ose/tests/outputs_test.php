@@ -312,9 +312,11 @@ final class outputs_test extends \advanced_testcase {
         $this->assertSame($this->campaign->label, $check->campaign);
         $this->assertTrue($check->conform);
 
-        // Deux éditions n'ont jamais le même code.
-        $second = cneca::issue($this->campaign, $agent, 2);
-        $this->assertNotSame($edition->token, $second->token);
+        // Mêmes chiffres, même édition : éditer de nouveau ne met pas un second code en circulation.
+        $again = cneca::issue($this->campaign, $agent, 2);
+        $this->assertEquals($edition->id, $again->id);
+        $this->assertSame($edition->token, $again->token);
+        $this->assertSame(1, $DB->count_records('ose_cneca_edition', ['agentid' => $agent->id]));
 
         // Une ligne validée de plus : les chiffres ne sont plus ceux de l'édition.
         $DB->set_field('ose_verif_agent', 'state', 'pending', ['agentid' => $agent->id]);
@@ -322,6 +324,10 @@ final class outputs_test extends \advanced_testcase {
             'renouveler' => 'Non', 'commentaire' => ''], 'ssp');
         $this->generator->validate_agent($this->campaign, $agent);
         $this->assertFalse(cneca::check($edition->token)->conform);
+        // Les nouveaux chiffres font une nouvelle édition, avec un autre code.
+        $second = cneca::issue($this->campaign, $agent, 2);
+        $this->assertNotSame($edition->token, $second->token);
+        $this->assertTrue(cneca::check($second->token)->conform);
 
         // Le PDF dit ce que dit la page.
         $table = cneca::for_agent($agent);
@@ -377,6 +383,62 @@ final class outputs_test extends \advanced_testcase {
         $theirs = $DB->get_record('ose_agent', ['id' => $theirs->id]);
         $this->generator->create_dept_head($dept, (int) $user->id);
         $this->assertTrue(individual::can_view($this->context, $theirs, (int) $user->id));
+    }
+
+    /**
+     * Le responsable de département lit l'OSE d'un collègue après lui, sans ses congés ni les
+     * motifs des arbitrages, et n'en édite pas le tableau conforme ; son tableau de bord ne
+     * montre pas la charge « congés ».
+     */
+    public function test_department_head_reads_less(): void {
+        global $DB;
+
+        $head = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($head->id, $this->course->id, 'student');
+        $dept = $this->generator->create_dept($this->campaign);
+        [$agent] = $this->cneca_agent(['deptid' => $dept->id]);
+        $this->generator->create_dept_head($dept, (int) $head->id);
+        $DB->insert_record('ose_arbitration', (object) ['campaignid' => $this->campaign->id, 'agentid' => $agent->id,
+            'type' => \mod_ose\local\verification\vocabulary::ARBITRATION_LEAVE, 'ref' => 'ARB-1', 'rubric' => 'missions',
+            'eqtd' => 6, 'circuit' => 'conge_special', 'reason' => 'Arrêt maladie', 'model' => 0, 'userid' => 2,
+            'timecreated' => time(), 'revoked' => 0, 'revokedby' => 0, 'timerevoked' => 0]);
+        $DB->insert_record('ose_arbitration', (object) ['campaignid' => $this->campaign->id, 'agentid' => $agent->id,
+            'type' => \mod_ose\local\verification\vocabulary::ARBITRATION_MANUAL, 'ref' => 'ARB-2', 'rubric' => 'missions',
+            'eqtd' => 2, 'circuit' => 'ssp', 'reason' => 'Situation familiale', 'model' => 0, 'userid' => 2,
+            'timecreated' => time(), 'revoked' => 0, 'revokedby' => 0, 'timerevoked' => 0]);
+
+        $this->assertFalse(individual::can_view($this->context, $agent, (int) $head->id), 'Pas avant l\'agent.');
+        individual::publish($this->campaign, [$agent], 2);
+        $this->assertTrue(individual::can_view($this->context, $agent, (int) $head->id));
+        $this->assertFalse(cneca::can_issue($this->context, $agent, (int) $head->id));
+        $this->assertTrue(cneca::can_issue($this->context, $agent, 2));
+        $this->assertFalse(\mod_ose\local\agent_manager::can_view_sensitive($this->context, $agent, (int) $head->id));
+
+        $full = individual_view::build($this->campaign, $agent);
+        $partial = individual_view::build($this->campaign, $agent, false);
+        $text = static function (\stdClass $view): string {
+            return json_encode([$view->activities, $view->arbitrations, $view->breakdowns], JSON_UNESCAPED_UNICODE);
+        };
+        $this->assertStringContainsString('Congé', $text($full));
+        $this->assertStringContainsString('Arrêt maladie', $text($full));
+        $this->assertStringNotContainsString('Congé', $text($partial));
+        $this->assertStringNotContainsString('Arrêt maladie', $text($partial));
+        $this->assertStringNotContainsString('Situation familiale', $text($partial));
+        $this->assertCount(2, $full->arbitrations);
+        $this->assertCount(1, $partial->arbitrations, 'L\'arbitrage ordinaire reste, sans son motif.');
+
+        $sensitive = dashboard::department($this->campaign, (int) $dept->id)['agents'][0];
+        $row = dashboard::department($this->campaign, (int) $dept->id, false)['agents'][0];
+        $this->assertArrayNotHasKey('leave', $row->charges);
+        $this->assertFalse($sensitive->charges['leave']->is_zero());
+        $charges = decimal::zero();
+        foreach ($row->charges as $value) {
+            $charges = $charges->add($value);
+        }
+        $this->assertSame(
+            $sensitive->retained->sub($sensitive->charges['leave'])->to_string(4),
+            $charges->to_string(4)
+        );
     }
 
     /**

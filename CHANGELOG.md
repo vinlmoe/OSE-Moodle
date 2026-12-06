@@ -33,6 +33,17 @@ Constats de l'audit technique (`docs/audit/audit-technique/`), tests de régress
   réponse) devenait une formule dans le classeur. Les exports xlsx écrivent chaque texte comme
   une cellule de texte, et les exports par l'API dataformat (CSV compris) préfixent ces textes
   d'une apostrophe (`mod_ose\local\output\spreadsheet_text`, `tests/spreadsheet_text_test.php`).
+- Données personnelles : le responsable de département lisait l'OSE individuel d'un collègue
+  avant sa mise à disposition, avec ses congés spéciaux, ses arrêts et les motifs des
+  arbitrages, et pouvait en éditer le tableau CNECA conforme. Il ne lit plus l'OSE qu'après
+  l'agent, sans congés ni motifs, sans les rubriques confidentielles quand le paramétrage le
+  prévoit (`confidentialite_responsables`), et ne crée plus d'édition conforme (seuls l'agent
+  et le validateur en créent). Son tableau de bord ne montre plus la charge « congés », la
+  feuille « Arbitrages manuels » du bilan omet congés et motifs pour qui n'a ni la
+  vérification ni la RH, et il lit le fil d'un appel sans pouvoir y répondre. La capacité
+  `mod/ose:viewdashboard` porte le risque « données personnelles ».
+- CNECA : éditer de nouveau un tableau dont les chiffres n'ont pas changé rend l'édition
+  existante au lieu de mettre un second code de vérification en circulation.
 
 ### Documentation
 
