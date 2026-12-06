@@ -2851,6 +2851,14 @@ $string['dashboardprogress_declared'] = 'Lignes déclarées (eqTD)';
 $string['dashboardprevious'] = 'Heures retenues {$a}';
 $string['dashboardpctheader'] = '{$a} (%)';
 $string['dashboardallstatuses'] = 'Tous les statuts';
+$string['task:purgeexports'] = 'Nettoyage des exports (exports bloqués, fichiers anciens)';
+$string['exportretry'] = 'Relancer';
+$string['exporttimedout'] = 'L\'export ne s\'est pas terminé en {$a} minutes : sa tâche a été interrompue. Relancez-le.';
+$string['error:exportnotfailed'] = 'Seul un export échoué peut être relancé ; celui-ci a changé d\'état entre-temps.';
+$string['exportretentiondays'] = 'Conservation des exports (jours)';
+$string['exportretentiondays_desc'] = 'Les exports prêts ou échoués plus anciens sont supprimés, avec leur fichier, par une tâche planifiée. Les éditions CNECA et leurs codes de vérification sont conservées. 0 conserve tous les exports.';
+$string['exporttimeout'] = 'Délai d\'un export (minutes)';
+$string['exporttimeout_desc'] = 'Un export encore en attente ou en cours après ce délai est déclaré échoué par une tâche planifiée ; il peut alors être relancé. 0 désactive le contrôle.';
 
 // Référentiels d'activités : types de formation, missions, référents de stage, thèses.
 $string['configsection_trainings'] = 'Types de formation';

@@ -372,6 +372,18 @@ function xmldb_ose_upgrade($oldversion) {
         if ($dbman->field_exists($table, $field)) {
             $dbman->rename_field($table, $field, 'verifids');
         }
+
+        // Un export resté « en cours » après la panne de sa tâche est déclaré échoué au-delà
+        // d'un délai compté depuis son début ; les exports anciens sont purgés par état et date.
+        $table = new xmldb_table('ose_export');
+        $field = new xmldb_field('timestarted', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'timecreated');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $index = new xmldb_index('state-timecreated', XMLDB_INDEX_NOTUNIQUE, ['state', 'timecreated']);
+        if (!$dbman->index_exists($table, $index)) {
+            $dbman->add_index($table, $index);
+        }
         upgrade_mod_savepoint(true, 2026122000, 'ose');
     }
 

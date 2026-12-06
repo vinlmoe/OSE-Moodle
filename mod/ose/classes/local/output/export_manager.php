@@ -78,12 +78,26 @@ class export_manager {
             throw new \moodle_exception('error:exportkind', 'mod_ose');
         }
         $export = (object) ['campaignid' => $campaign->id, 'kind' => $kind, 'deptid' => $deptid, 'state' => self::STATE_PENDING,
-            'filename' => '', 'filesize' => 0, 'agents' => 0, 'userid' => $userid, 'timecreated' => time(), 'timefinished' => 0,
-            'error' => null];
+            'filename' => '', 'filesize' => 0, 'agents' => 0, 'userid' => $userid, 'timecreated' => time(), 'timestarted' => 0,
+            'timefinished' => 0, 'error' => null];
         $export->id = $DB->insert_record('ose_export', $export);
+        return self::dispatch($campaign, $export, $userid);
+    }
+
+    /**
+     * Fait l'export aussitôt, ou le confie à une tâche de fond au-delà du seuil.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass $export Export en attente.
+     * @param int $userid Demandeur.
+     * @return \stdClass Export.
+     */
+    private static function dispatch(\stdClass $campaign, \stdClass $export, int $userid): \stdClass {
+        global $DB;
+
         $settings = new settings((int) $campaign->id);
         $threshold = (int) ($settings->number('seuil_export_differe') ?? 0);
-        $agents = count(bilan::agents((int) $campaign->id, ['deptid' => $deptid]));
+        $agents = count(bilan::agents((int) $campaign->id, ['deptid' => (int) $export->deptid]));
         if ($threshold > 0 && $agents > $threshold) {
             $task = new \mod_ose\task\generate_export();
             $task->set_custom_data(['exportid' => (int) $export->id]);
@@ -95,20 +109,147 @@ class export_manager {
     }
 
     /**
+     * Relance un export échoué : il repart en attente avec le même numéro, la même sorte et le
+     * même périmètre, puis suit le même chemin qu'une demande.
+     *
+     * @param int $exportid Export.
+     * @param int $userid Personne qui relance.
+     * @return \stdClass Export.
+     */
+    public static function retry(int $exportid, int $userid): \stdClass {
+        global $DB;
+
+        $export = $DB->get_record('ose_export', ['id' => $exportid], '*', MUST_EXIST);
+        // Deux personnes peuvent relancer le même export depuis deux pages ouvertes : seule
+        // la première, qui le trouve encore échoué, le remet en attente.
+        $DB->execute(
+            "UPDATE {ose_export} SET state = :pending, error = NULL, timestarted = 0, timefinished = 0
+              WHERE id = :id AND state = :failed",
+            ['pending' => self::STATE_PENDING, 'id' => $exportid, 'failed' => self::STATE_FAILED]
+        );
+        $current = $DB->get_record('ose_export', ['id' => $exportid], '*', MUST_EXIST);
+        if ($export->state !== self::STATE_FAILED || $current->state !== self::STATE_PENDING) {
+            throw new \moodle_exception('error:exportnotfailed', 'mod_ose');
+        }
+        $campaign = $DB->get_record('ose_campaign', ['id' => $current->campaignid], '*', MUST_EXIST);
+        return self::dispatch($campaign, $current, $userid);
+    }
+
+    /**
+     * Déclare échoués les exports restés en attente ou en cours au-delà du délai réglé
+     * (mod_ose/exporttimeout, en minutes) : la tâche qui les préparait s'est arrêtée sans rien
+     * écrire, et l'export resterait sinon « en cours » pour toujours. Le délai d'un export en
+     * cours compte depuis son début, celui d'un export en attente depuis sa demande.
+     *
+     * @param int $now Instant de référence.
+     * @return int Nombre d'exports déclarés échoués.
+     */
+    public static function fail_stale(int $now): int {
+        global $DB;
+
+        $minutes = (int) get_config('mod_ose', 'exporttimeout');
+        if ($minutes <= 0) {
+            return 0;
+        }
+        $limit = $now - $minutes * MINSECS;
+        $select = "(state = :running AND timestarted > 0 AND timestarted < :limit1)
+                   OR (state = :pending AND timecreated < :limit2)";
+        $params = ['running' => self::STATE_RUNNING, 'pending' => self::STATE_PENDING, 'limit1' => $limit, 'limit2' => $limit];
+        $ids = $DB->get_fieldset_select('ose_export', 'id', $select, $params);
+        if (!$ids) {
+            return 0;
+        }
+        [$insql, $inparams] = $DB->get_in_or_equal($ids, SQL_PARAMS_NAMED, 'ex');
+        // La condition d'état est reprise : un export terminé entre-temps n'est pas déclaré échoué.
+        $DB->execute(
+            "UPDATE {ose_export} SET state = :failed, error = :error, timefinished = :now
+              WHERE id $insql AND ($select)",
+            $inparams + $params + ['failed' => self::STATE_FAILED, 'now' => $now,
+                'error' => get_string('exporttimedout', 'mod_ose', $minutes)]
+        );
+        return count($ids);
+    }
+
+    /**
+     * Purge les exports terminés ou échoués plus anciens que la durée de conservation réglée
+     * (mod_ose/exportretentiondays) : enregistrement et fichier. Les éditions CNECA, qui portent
+     * les codes de vérification, sont dans une autre zone et ne sont jamais purgées ici.
+     * Interrompue, la purge reprend où elle s'était arrêtée : chaque export est supprimé avec
+     * son fichier dans une même transaction.
+     *
+     * @param int $now Instant de référence.
+     * @return int Nombre d'exports purgés.
+     */
+    public static function purge(int $now): int {
+        global $DB;
+
+        $days = (int) get_config('mod_ose', 'exportretentiondays');
+        if ($days <= 0) {
+            return 0;
+        }
+        [$statesql, $params] = $DB->get_in_or_equal([self::STATE_DONE, self::STATE_FAILED], SQL_PARAMS_NAMED, 'st');
+        $params['limit'] = $now - $days * DAYSECS;
+        $exports = $DB->get_records_sql(
+            "SELECT e.id, c.oseid
+               FROM {ose_export} e
+               JOIN {ose_campaign} c ON c.id = e.campaignid
+              WHERE e.state $statesql AND e.timecreated < :limit",
+            $params
+        );
+        $storage = get_file_storage();
+        foreach ($exports as $export) {
+            $transaction = $DB->start_delegated_transaction();
+            $context = campaign_manager::context((int) $export->oseid);
+            $storage->delete_area_files($context->id, 'mod_ose', self::AREA, (int) $export->id);
+            $DB->delete_records('ose_export', ['id' => $export->id]);
+            $transaction->allow_commit();
+        }
+        return count($exports);
+    }
+
+    /**
      * Fait un export.
      *
      * @param int $exportid Export.
      * @return \stdClass Export, prêt ou échoué.
      */
     public static function run(int $exportid): \stdClass {
-        global $DB, $CFG;
+        global $DB;
 
         $export = $DB->get_record('ose_export', ['id' => $exportid], '*', MUST_EXIST);
         if ($export->state === self::STATE_DONE) {
             return $export;
         }
+        // Une tâche relancée par le cron et une demande faite dans la page peuvent viser le même
+        // export : le verrou garantit qu'un seul processus l'écrit.
+        $lock = \core\lock\lock_config::get_lock_factory('mod_ose_export')->get_lock('export' . $exportid, 0);
+        if (!$lock) {
+            return $export;
+        }
+        try {
+            return self::write((int) $export->id);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Écrit un export, sous verrou.
+     *
+     * @param int $exportid Export.
+     * @return \stdClass Export, prêt ou échoué.
+     */
+    private static function write(int $exportid): \stdClass {
+        global $DB, $CFG;
+
+        // Relu sous verrou : un autre processus a pu le terminer entre-temps.
+        $export = $DB->get_record('ose_export', ['id' => $exportid], '*', MUST_EXIST);
+        if ($export->state === self::STATE_DONE) {
+            return $export;
+        }
         $campaign = $DB->get_record('ose_campaign', ['id' => $export->campaignid], '*', MUST_EXIST);
-        $DB->update_record('ose_export', (object) ['id' => $export->id, 'state' => self::STATE_RUNNING]);
+        $DB->update_record('ose_export', (object) ['id' => $export->id, 'state' => self::STATE_RUNNING, 'error' => null,
+            'timestarted' => time()]);
         $dir = make_request_directory();
         try {
             $extension = in_array($export->kind, [self::KIND_ARCHIVE, self::KIND_EXTRACTS], true) ? 'zip' : 'xlsx';

@@ -70,6 +70,23 @@ if ($ADMIN->fulltree) {
         PARAM_INT
     ));
 
+    // Exports : un export bloqué par l'arrêt de sa tâche est déclaré échoué après ce délai, et
+    // les fichiers d'export, que l'on peut toujours refaire, ne sont pas gardés sans fin.
+    $settings->add(new admin_setting_configtext(
+        'mod_ose/exporttimeout',
+        get_string('exporttimeout', 'mod_ose'),
+        get_string('exporttimeout_desc', 'mod_ose'),
+        120,
+        PARAM_INT
+    ));
+    $settings->add(new admin_setting_configtext(
+        'mod_ose/exportretentiondays',
+        get_string('exportretentiondays', 'mod_ose'),
+        get_string('exportretentiondays_desc', 'mod_ose'),
+        365,
+        PARAM_INT
+    ));
+
     // Connecteurs : ce qui sort de Moodle va vers ces deux services, et nulle part ailleurs.
     $settings->add(new admin_setting_heading(
         'mod_ose/connectorsheading',

@@ -34,6 +34,7 @@ $campaignid = optional_param('campaignid', 0, PARAM_INT);
 $create = optional_param('create', 0, PARAM_BOOL);
 $kind = optional_param('kind', export_manager::KIND_BILAN, PARAM_ALPHA);
 $deptid = optional_param('deptid', 0, PARAM_INT);
+$retry = optional_param('retry', 0, PARAM_INT);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -54,6 +55,22 @@ $PAGE->set_heading(format_string($course->fullname));
 if ($create && confirm_sesskey()) {
     $export = export_manager::request($campaign, in_array($kind, export_manager::KINDS, true) ? $kind
         : export_manager::KIND_BILAN, $deptid, (int) $USER->id);
+    $message = get_string('exportstate_' . $export->state . '_notice', 'mod_ose');
+    $type = $export->state === export_manager::STATE_FAILED ? \core\output\notification::NOTIFY_ERROR
+        : \core\output\notification::NOTIFY_SUCCESS;
+    redirect($pageurl, $message, null, $type);
+}
+
+// Relance d'un export échoué de cette campagne : même sorte, même périmètre, même numéro.
+if ($retry && data_submitted() && confirm_sesskey()) {
+    if (!$DB->record_exists('ose_export', ['id' => $retry, 'campaignid' => $campaign->id])) {
+        throw new moodle_exception('invalidrecord', 'error', $pageurl, 'ose_export');
+    }
+    try {
+        $export = export_manager::retry($retry, (int) $USER->id);
+    } catch (moodle_exception $e) {
+        redirect($pageurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+    }
     $message = get_string('exportstate_' . $export->state . '_notice', 'mod_ose');
     $type = $export->state === export_manager::STATE_FAILED ? \core\output\notification::NOTIFY_ERROR
         : \core\output\notification::NOTIFY_SUCCESS;
@@ -98,7 +115,7 @@ $table = new html_table();
 $table->attributes['class'] = 'generaltable ose-exports';
 $table->head = [get_string('date'), get_string('exportkind', 'mod_ose'), get_string('department', 'mod_ose'),
     get_string('bilanauthor', 'mod_ose'), get_string('exportagents', 'mod_ose'), get_string('status'),
-    get_string('exportfile', 'mod_ose')];
+    get_string('exportfile', 'mod_ose'), get_string('actions')];
 $classes = [export_manager::STATE_PENDING => 'badge-info', export_manager::STATE_RUNNING => 'badge-info',
     export_manager::STATE_DONE => 'badge-success', export_manager::STATE_FAILED => 'badge-danger'];
 foreach ($exports as $export) {
@@ -121,6 +138,12 @@ foreach ($exports as $export) {
         $url ? html_writer::link($url, s($export->filename)) . ' ' . html_writer::span(
             display_size((int) $export->filesize),
             'text-muted small'
+        ) : '–',
+        $export->state === export_manager::STATE_FAILED ? $OUTPUT->single_button(
+            new moodle_url($pageurl, ['retry' => $export->id]),
+            get_string('exportretry', 'mod_ose'),
+            'post',
+            ['type' => single_button::BUTTON_SECONDARY]
         ) : '–',
     ];
 }

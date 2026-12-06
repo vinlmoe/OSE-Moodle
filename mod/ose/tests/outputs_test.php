@@ -49,6 +49,7 @@ use mod_ose\local\verification\verification_manager;
  * @covers    \mod_ose\local\output\individual_view
  * @covers    \mod_ose\local\output\claim_manager
  * @covers    \mod_ose\local\output\export_manager
+ * @covers    \mod_ose\task\purge_exports
  * @covers    \mod_ose\local\output\dashboard
  * @covers    \mod_ose\pdf\ose_pdf
  * @covers    \mod_ose\pdf\cneca_pdf
@@ -640,6 +641,64 @@ final class outputs_test extends \advanced_testcase {
         $this->assertNotSame($export->filename, $again->filename ?: $export->filename . '-');
         $files = get_file_storage()->get_area_files($this->context->id, 'mod_ose', export_manager::AREA, false, 'itemid', false);
         $this->assertCount(2, $files);
+    }
+
+    /**
+     * Exports bloqués, relance et purge : un export resté en cours après l'arrêt de sa tâche est
+     * déclaré échoué passé le délai réglé ; un export échoué se relance sous le même numéro ;
+     * la purge supprime les exports anciens et leur fichier, et rejouée ne fait plus rien.
+     */
+    public function test_export_timeout_retry_and_purge(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->cneca_agent();
+        $now = time();
+        set_config('exporttimeout', 60, 'mod_ose');
+        $base = ['campaignid' => $this->campaign->id, 'kind' => export_manager::KIND_CNECA, 'deptid' => 0, 'filename' => '',
+            'filesize' => 0, 'agents' => 0, 'userid' => 2, 'timefinished' => 0];
+        $stuck = $DB->insert_record('ose_export', (object) ($base + ['state' => export_manager::STATE_RUNNING,
+            'timecreated' => $now - 3 * HOURSECS, 'timestarted' => $now - 2 * HOURSECS]));
+        $recent = $DB->insert_record('ose_export', (object) ($base + ['state' => export_manager::STATE_RUNNING,
+            'timecreated' => $now - 3 * HOURSECS, 'timestarted' => $now - 10 * MINSECS]));
+        $this->assertSame(1, export_manager::fail_stale($now));
+        $this->assertSame(export_manager::STATE_FAILED, $DB->get_field('ose_export', 'state', ['id' => $stuck]));
+        $this->assertNotEmpty($DB->get_field('ose_export', 'error', ['id' => $stuck]));
+        $this->assertSame(export_manager::STATE_RUNNING, $DB->get_field('ose_export', 'state', ['id' => $recent]));
+        $this->assertSame(0, export_manager::fail_stale($now), 'Rejouée, la tâche ne refait rien.');
+
+        // Relance : même numéro, export prêt ; un export qui n'est plus échoué ne se relance pas.
+        $export = export_manager::retry((int) $stuck, 2);
+        $this->assertSame((int) $stuck, (int) $export->id);
+        $this->assertSame(export_manager::STATE_DONE, $export->state, (string) $export->error);
+        $this->assertNull($export->error);
+        $this->assertGreaterThan(0, (int) $export->timestarted);
+        try {
+            export_manager::retry((int) $stuck, 2);
+            $this->fail('Un export prêt ne se relance pas.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:exportnotfailed', $e->errorcode);
+        }
+
+        // Purge : seuls les exports terminés plus anciens que la durée de conservation partent.
+        set_config('exportretentiondays', 0, 'mod_ose');
+        $this->assertSame(0, export_manager::purge($now + 400 * DAYSECS), '0 conserve tout.');
+        set_config('exportretentiondays', 30, 'mod_ose');
+        $this->assertSame(0, export_manager::purge($now));
+        $storage = get_file_storage();
+        $this->assertCount(1, $storage->get_area_files($this->context->id, 'mod_ose', export_manager::AREA, $stuck, 'id', false));
+        $this->assertSame(1, export_manager::purge($now + 31 * DAYSECS), 'L\'export en cours reste.');
+        $this->assertFalse($DB->record_exists('ose_export', ['id' => $stuck]));
+        $this->assertTrue($DB->record_exists('ose_export', ['id' => $recent]));
+        $this->assertCount(0, $storage->get_area_files($this->context->id, 'mod_ose', export_manager::AREA, $stuck, 'id', false));
+        $this->assertSame(0, export_manager::purge($now + 31 * DAYSECS), 'Rejouée, la purge ne refait rien.');
+
+        // La tâche planifiée enchaîne les deux.
+        $task = new \mod_ose\task\purge_exports();
+        ob_start();
+        $task->execute();
+        ob_end_clean();
+        $this->assertSame(export_manager::STATE_RUNNING, $DB->get_field('ose_export', 'state', ['id' => $recent]));
     }
 
     /**
