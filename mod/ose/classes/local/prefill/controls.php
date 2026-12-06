@@ -145,10 +145,10 @@ class controls {
                     return [$count, []];
                 }
                 $rows = $DB->get_records_sql("SELECT " . $DB->sql_concat('l.sourcetype', "'|'", 'l.rawname') . " AS k,
-                        l.rawname, l.sourcetype, COUNT(1) AS lines $from GROUP BY l.rawname, l.sourcetype
+                        l.rawname, l.sourcetype, COUNT(1) AS linecount $from GROUP BY l.rawname, l.sourcetype
                         ORDER BY l.rawname, l.sourcetype", $params, $limitfrom, $limitnum);
                 return [$count, array_map(static function (\stdClass $row): array {
-                    return ['name' => $row->rawname, 'source' => $row->sourcetype, 'lines' => (int) $row->lines];
+                    return ['name' => $row->rawname, 'source' => $row->sourcetype, 'lines' => (int) $row->linecount];
                 }, array_values($rows))];
 
             case 'nodept':
@@ -333,7 +333,7 @@ class controls {
             return [[], $total];
         }
         [$insql, $params] = $DB->get_in_or_equal(array_keys($agents), SQL_PARAMS_NAMED);
-        $sums = $DB->get_recordset_sql("SELECT agentid, rubric, COUNT(1) AS lines, SUM(eqtd) AS eqtd
+        $sums = $DB->get_recordset_sql("SELECT agentid, rubric, COUNT(1) AS linecount, SUM(eqtd) AS eqtd
                                           FROM {ose_prefill_line}
                                          WHERE campaignid = :campaignid AND agentid $insql
                                       GROUP BY agentid, rubric", $params + ['campaignid' => $campaignid]);
@@ -343,7 +343,7 @@ class controls {
                 'rubrics' => [], 'total' => 0.0, 'previous' => null, 'diff' => null, 'percent' => null];
         }
         foreach ($sums as $sum) {
-            $rows[$sum->agentid]->rubrics[$sum->rubric] = [(int) $sum->lines, round((float) $sum->eqtd, 2)];
+            $rows[$sum->agentid]->rubrics[$sum->rubric] = [(int) $sum->linecount, round((float) $sum->eqtd, 2)];
             $rows[$sum->agentid]->total += (float) $sum->eqtd;
         }
         $sums->close();

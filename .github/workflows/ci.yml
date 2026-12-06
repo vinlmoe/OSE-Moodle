@@ -132,9 +132,11 @@ jobs:
         run: moodle-plugin-ci phpdoc --max-warnings=0 ./plugin/mod/ose
 
       # Le JavaScript compilé (amd/build) doit être celui que produit grunt à partir d'amd/src.
+      # Grunt cherche le Gruntfile de Moodle en remontant les dossiers : on lui donne la copie
+      # installée, comme au vérificateur des gabarits.
       - name: grunt
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: moodle-plugin-ci grunt --max-lint-warnings 0 ./plugin/mod/ose
+        run: moodle-plugin-ci grunt --max-lint-warnings 0 ./moodle/mod/ose
 
       # Le vérificateur refuse les fichiers hors de son dossier : on lui donne la copie installée.
       - name: mustache

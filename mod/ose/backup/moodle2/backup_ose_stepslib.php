@@ -134,7 +134,7 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $verifagent = new backup_nested_element('verifagent', ['id'], ['agentid', 'state', 'alert', 'initialeqtd', 'declaredeqtd',
             'leaveeqtd', 'excluded', 'userid', 'timevalidated', 'reopenreason', 'reopenedby', 'timereopened', 'timemodified']);
         $arbitrations = new backup_nested_element('arbitrations');
-        $arbitration = new backup_nested_element('arbitration', ['id'], ['agentid', 'type', 'ref', 'lines', 'rubric', 'data',
+        $arbitration = new backup_nested_element('arbitration', ['id'], ['agentid', 'type', 'ref', 'verifids', 'rubric', 'data',
             'eqtd', 'circuit', 'reason', 'model', 'previous', 'userid', 'timecreated', 'revoked', 'revokedby', 'timerevoked',
             'revokereason']);
         $veriflines = new backup_nested_element('veriflines');

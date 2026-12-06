@@ -364,5 +364,16 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026121900, 'ose');
     }
 
+    if ($oldversion < 2026122000) {
+        // « lines » est un mot réservé de MariaDB : le champ des lignes concernées par un
+        // arbitrage s'appelle désormais « verifids ».
+        $table = new xmldb_table('ose_arbitration');
+        $field = new xmldb_field('lines', XMLDB_TYPE_TEXT, null, null, null, null, null, 'ref');
+        if ($dbman->field_exists($table, $field)) {
+            $dbman->rename_field($table, $field, 'verifids');
+        }
+        upgrade_mod_savepoint(true, 2026122000, 'ose');
+    }
+
     return true;
 }

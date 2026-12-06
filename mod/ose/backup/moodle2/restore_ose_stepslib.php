@@ -745,6 +745,11 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
         $data->userid = $this->mapped_user($data->userid);
         $data->revokedby = $this->mapped_user($data->revokedby);
+        // Une sauvegarde antérieure à la 0.16.2 nomme « lines » les lignes concernées.
+        if (!isset($data->verifids) && isset($data->lines)) {
+            $data->verifids = $data->lines;
+        }
+        unset($data->lines);
         if ($data->agentid) {
             $this->set_mapping('ose_arbitration', $oldid, $DB->insert_record('ose_arbitration', $data));
         }
@@ -1096,15 +1101,15 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
                 'replacedby' => $row->replacedby ? (int) $this->get_mappingid('ose_verif_line', $row->replacedby, 0) : 0,
                 'decisionid' => $row->decisionid ? (int) $this->get_mappingid('ose_verif_decision', $row->decisionid, 0) : 0]);
         }
-        $sql = "SELECT r.id, r.lines
+        $sql = "SELECT r.id, r.verifids
                   FROM {ose_arbitration} r
                   JOIN {ose_campaign} c ON c.id = r.campaignid
                  WHERE c.oseid = :oseid";
         foreach ($DB->get_records_sql($sql, ['oseid' => $this->task->get_activityid()]) as $row) {
             $lines = array_values(array_filter(array_map(function ($id) {
                 return (int) $this->get_mappingid('ose_verif_line', $id, 0);
-            }, (array) json_decode((string) $row->lines, true))));
-            $DB->set_field('ose_arbitration', 'lines', json_encode($lines), ['id' => $row->id]);
+            }, (array) json_decode((string) $row->verifids, true))));
+            $DB->set_field('ose_arbitration', 'verifids', json_encode($lines), ['id' => $row->id]);
         }
 
         // Les résultats calculés ne sont pas sauvegardés : un recalcul les reconstitue.

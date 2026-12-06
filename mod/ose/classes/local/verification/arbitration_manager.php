@@ -81,7 +81,7 @@ class arbitration_manager {
             'agentid' => $agentid,
             'type' => $type,
             'ref' => '',
-            'lines' => json_encode(array_map('intval', array_keys($lines))),
+            'verifids' => json_encode(array_map('intval', array_keys($lines))),
             'rubric' => '',
             'data' => null,
             'eqtd' => null,
@@ -430,7 +430,7 @@ class arbitration_manager {
         foreach ($rows as $row) {
             $values = (array) json_decode((string) $row->data, true);
             if (!$values || isset($values['type']) || isset($values['action'])) {
-                $ids = (array) json_decode((string) $row->lines, true);
+                $ids = (array) json_decode((string) $row->verifids, true);
                 $first = $ids ? $DB->get_record('ose_verif_line', ['id' => reset($ids)], 'id, data') : null;
                 $values = $first && $first->data ? (array) (json_decode((string) $first->data, true)['values'] ?? []) : [];
             }

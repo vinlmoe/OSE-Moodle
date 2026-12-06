@@ -993,7 +993,7 @@
         <FIELD NAME="agentid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="type" TYPE="char" LENGTH="20" NOTNULL="true" SEQUENCE="false" COMMENT="manual, leave, surcharge, convert, replace, reclass, adjust, force."/>
         <FIELD NAME="ref" TYPE="char" LENGTH="30" NOTNULL="true" SEQUENCE="false"/>
-        <FIELD NAME="lines" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Lignes en verification concernees (JSON)."/>
+        <FIELD NAME="verifids" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Lignes en verification concernees (JSON)."/>
         <FIELD NAME="rubric" TYPE="char" LENGTH="60" NOTNULL="true" SEQUENCE="false"/>
         <FIELD NAME="data" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Valeurs (JSON)."/>
         <FIELD NAME="eqtd" TYPE="number" LENGTH="12" NOTNULL="false" SEQUENCE="false" DECIMALS="4"/>

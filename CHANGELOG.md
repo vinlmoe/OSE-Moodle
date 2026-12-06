@@ -11,6 +11,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 - Audit du code par acteur (`docs/audit/audit-acteurs/`) : constats sur les parcours de l'agent,
   du gestionnaire, de la direction et de l'administrateur, fiabilité technique, feuille de route.
 
+## mod_ose 0.17.0 — 2026-12-20
+
+Version 2026122000, alpha. Schéma : le champ `lines` de `ose_arbitration` devient `verifids`.
+
+### Corrigé
+
+- MariaDB : `lines` est un mot réservé ; le champ des lignes concernées par un arbitrage et les
+  alias des contrôles du préremplissage sont renommés. Une sauvegarde antérieure se restaure
+  toujours.
+- Contrôle continu : l'étape `grunt` s'exécute sur la copie installée du module, seule placée
+  sous le `Gruntfile` de Moodle.
+
 ## mod_ose 0.16.1 — 2026-12-19
 
 Version 2026121900, alpha.
