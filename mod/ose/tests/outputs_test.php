@@ -563,6 +563,36 @@ final class outputs_test extends \advanced_testcase {
     }
 
     /**
+     * Un appel ne se décide qu'une fois, même quand la page envoie un appel lu avant qu'un autre
+     * validateur ne le tranche : l'état est relu en base, pas sur l'objet reçu.
+     */
+    public function test_claim_decided_once(): void {
+        global $DB;
+
+        $user = $this->getDataGenerator()->create_user();
+        [$agent] = $this->cneca_agent(['userid' => $user->id]);
+        individual::publish($this->campaign, individual::publishable((int) $this->campaign->id), 2);
+        $claim = claim_manager::open($this->campaign, $agent, 'Il manque une mission.', (int) $user->id);
+        $stale = clone $claim;
+
+        claim_manager::decide($this->campaign, $DB->get_record('ose_claim', ['id' => $claim->id]), false, 'Rien ne manque', 2);
+        try {
+            claim_manager::decide($this->campaign, $stale, true, 'Mission ajoutée', 3);
+            $this->fail('Le second validateur doit être refusé.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:claimclosed', $e->errorcode);
+        }
+        $this->assertSame(claim_manager::STATE_REJECTED, $DB->get_field('ose_claim', 'state', ['id' => $claim->id]));
+        $this->assertSame('validated', $DB->get_field('ose_verif_agent', 'state', ['agentid' => $agent->id]));
+        try {
+            claim_manager::open($this->campaign, $agent, 'Encore', (int) $user->id);
+            $this->fail('Un seul appel par mise à disposition.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:claimclosed', $e->errorcode);
+        }
+    }
+
+    /**
      * Exports groupés CNECA : l'extrait ne compte que les enseignants-chercheurs, une ligne par
      * cellule non nulle ; l'archive réunit leurs tableaux édités.
      */

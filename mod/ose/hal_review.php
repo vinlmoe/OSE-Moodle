@@ -75,14 +75,16 @@ $options = sync_manager::options((int) $campaign->id, 'hal');
 $form = new hal_options_form($pageurl, ['agents' => $agents]);
 $form->set_data(['startdate' => (int) ($options['startdate'] ?? 0), 'alwaysagents' => (array) ($options['alwaysagents'] ?? [])]);
 if (!$closed && ($data = $form->get_data())) {
-    $options['startdate'] = (int) ($data->startdate ?? 0);
-    $options['alwaysagents'] = array_values(array_intersect(
-        array_map('intval', (array) ($data->alwaysagents ?? [])),
-        array_keys($agents)
-    ));
-    sync_manager::set_options((int) $campaign->id, 'hal', $options);
+    $changes = [
+        'startdate' => (int) ($data->startdate ?? 0),
+        'alwaysagents' => array_values(array_intersect(
+            array_map('intval', (array) ($data->alwaysagents ?? [])),
+            array_keys($agents)
+        )),
+    ];
+    sync_manager::set_options((int) $campaign->id, 'hal', $changes);
     journal::add($ose->id, $campaign->id, 'hal_options_saved', 'campaign', $campaign->id, [
-        'alwaysagents' => count($options['alwaysagents'])]);
+        'alwaysagents' => count($changes['alwaysagents'])]);
     redirect($pageurl, get_string('changessaved'), null, notification::NOTIFY_SUCCESS);
 }
 

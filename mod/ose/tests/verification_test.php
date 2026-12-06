@@ -986,4 +986,27 @@ final class verification_test extends \advanced_testcase {
         $this->expectException(\moodle_exception::class);
         $this->decide($line, vocabulary::ACTION_VALIDATE, 'ssp', [], '');
     }
+
+    /**
+     * Une ligne qui disparaît de la déclaration n'emporte pas ses décisions : elles sont
+     * révoquées avec un motif, et sa demande de confirmation est close, pas effacée.
+     */
+    public function test_vanished_line_revokes_decisions(): void {
+        global $DB;
+
+        $line = $this->declared($this->teaching(['intitule' => 'Disparue']));
+        $this->submit();
+        $row = $this->row($line);
+        $this->decide($line, vocabulary::ACTION_VALIDATE, 'ssp');
+        $decision = $DB->get_record('ose_verif_decision', ['verifid' => $row->id], '*', MUST_EXIST);
+
+        $DB->delete_records('ose_line', ['id' => $line->id]);
+        verification_manager::refresh_agent((int) $this->campaign->id, (int) $this->agent->id);
+
+        $this->assertFalse($DB->record_exists('ose_verif_line', ['id' => $row->id]));
+        $kept = $DB->get_record('ose_verif_decision', ['id' => $decision->id], '*', MUST_EXIST);
+        $this->assertSame(1, (int) $kept->revoked);
+        $this->assertSame(get_string('veriflinegone', 'mod_ose'), $kept->revokereason);
+        $this->assertGreaterThan(0, (int) $kept->timerevoked);
+    }
 }

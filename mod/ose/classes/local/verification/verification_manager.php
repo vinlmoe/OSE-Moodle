@@ -246,6 +246,22 @@ class verification_manager {
      * @return bool Vrai si l'agent a été traité.
      */
     public static function refresh_agent(int $campaignid, int $agentid, ?\stdClass $tools = null): bool {
+        // Sous le verrou de la déclaration : la tâche de validation d'office et le validateur
+        // peuvent écrire en même temps sur les mêmes lignes.
+        return declaration_manager::locked($agentid, function () use ($campaignid, $agentid, $tools): bool {
+            return self::refresh_locked($campaignid, $agentid, $tools);
+        });
+    }
+
+    /**
+     * Corps de refresh_agent(), sous verrou et en transaction.
+     *
+     * @param int $campaignid Campagne.
+     * @param int $agentid Agent.
+     * @param \stdClass|null $tools Outils, s'ils sont déjà construits.
+     * @return bool Vrai si l'agent a été traité.
+     */
+    private static function refresh_locked(int $campaignid, int $agentid, ?\stdClass $tools): bool {
         global $DB;
 
         $declaration = declaration_manager::get($campaignid, $agentid);
@@ -347,9 +363,14 @@ class verification_manager {
         }
         foreach ($existing as $key => $row) {
             if (!isset($seen[$key])) {
-                // Une ligne qui a disparu de la déclaration emporte ses décisions et ses demandes.
-                $DB->delete_records('ose_verif_decision', ['verifid' => $row->id]);
-                $DB->delete_records('ose_confirm_request', ['verifid' => $row->id]);
+                // Une ligne qui a disparu de la déclaration n'est plus à vérifier. Ses décisions ne
+                // sont pas effacées mais révoquées, et ses demandes closes : qui a décidé quoi
+                // reste lisible dans l'historique.
+                foreach ($DB->get_records('ose_verif_decision', ['verifid' => $row->id, 'revoked' => 0], 'id', 'id') as $d) {
+                    $DB->update_record('ose_verif_decision', (object) ['id' => $d->id, 'revoked' => 1, 'revokedby' => 0,
+                        'timerevoked' => $now, 'revokereason' => get_string('veriflinegone', 'mod_ose')]);
+                }
+                request_manager::close_for((int) $row->id);
                 $DB->delete_records('ose_verif_line', ['id' => $row->id]);
             }
         }
@@ -867,8 +888,8 @@ class verification_manager {
             }
             journal::add($campaign->oseid, $campaign->id, 'verif_agent_reopened', 'agent', $agentid, ['reason' => $reason]);
             $transaction->allow_commit();
+            self::refresh_agent((int) $campaign->id, $agentid);
         });
-        self::refresh_agent((int) $campaign->id, $agentid);
         self::trigger('\mod_ose\event\verif_agent_reopened', $campaign, $agentid, (int) self::agent_record(
             (int) $campaign->id,
             $agentid

@@ -16,6 +16,7 @@
 
 namespace mod_ose\local\connector;
 
+use mod_ose\local\atomic;
 use mod_ose\local\campaign_manager;
 use mod_ose\local\journal;
 use mod_ose\local\source\batch_manager;
@@ -131,16 +132,66 @@ class sync_manager {
     }
 
     /**
-     * Enregistre les réglages d'un connecteur propres à la campagne.
+     * Enregistre des réglages d'un connecteur propres à la campagne.
+     *
+     * Seules les clés données sont remplacées : un formulaire ouvert avant une décision HAL ne
+     * l'efface pas en enregistrant les autres réglages.
      *
      * @param int $campaignid Campagne.
      * @param string $name Nom du connecteur.
-     * @param array $options Réglages.
+     * @param array $changes Réglages à remplacer, par clé.
      */
-    public static function set_options(int $campaignid, string $name, array $options): void {
-        $state = self::state($campaignid, $name);
-        $state->options = json_encode($options, JSON_UNESCAPED_UNICODE);
-        self::save_state($state);
+    public static function set_options(int $campaignid, string $name, array $changes): void {
+        self::update_options($campaignid, $name, static function (array $options) use ($changes): array {
+            return array_replace($options, $changes);
+        });
+    }
+
+    /**
+     * Modifie les réglages d'un connecteur : relus, transformés et réécrits sous le verrou du
+     * connecteur, que la synchronisation tient aussi. Deux décisions simultanées ne s'effacent
+     * pas l'une l'autre.
+     *
+     * @param int $campaignid Campagne.
+     * @param string $name Nom du connecteur.
+     * @param callable $change Reçoit les réglages en vigueur, rend les nouveaux.
+     * @return array Réglages enregistrés.
+     */
+    public static function update_options(int $campaignid, string $name, callable $change): array {
+        return atomic::locked('mod_ose_connector', $name . '_' . $campaignid, function () use (
+            $campaignid,
+            $name,
+            $change
+        ): array {
+            global $DB;
+
+            $state = self::state($campaignid, $name);
+            $options = $change((array) json_decode((string) $state->options, true));
+            $encoded = json_encode($options, JSON_UNESCAPED_UNICODE);
+            if ($state->id) {
+                $DB->update_record('ose_connector_state', (object) ['id' => $state->id, 'options' => $encoded,
+                    'timemodified' => time()]);
+            } else {
+                $state->options = $encoded;
+                self::save_state($state);
+            }
+            return $options;
+        });
+    }
+
+    /**
+     * Verrou d'un connecteur pour une campagne, le même que celui de update_options().
+     *
+     * @param int $campaignid Campagne.
+     * @param string $name Nom du connecteur.
+     * @return \core\lock\lock
+     */
+    private static function lock(int $campaignid, string $name): \core\lock\lock {
+        $lock = \core\lock\lock_config::get_lock_factory('mod_ose_connector')->get_lock($name . '_' . $campaignid, 10);
+        if (!$lock) {
+            throw new \moodle_exception('error:locktimeout', 'mod_ose');
+        }
+        return $lock;
     }
 
     /**
@@ -202,12 +253,12 @@ class sync_manager {
         if (!$connector->is_configured() || $connector->source_type() === null) {
             throw new connector_exception('notconfigured');
         }
-        $lock = \core\lock\lock_config::get_lock_factory('mod_ose_connector')->get_lock($name . '_' . $campaign->id, 10);
-        if (!$lock) {
-            throw new \moodle_exception('error:locktimeout', 'mod_ose');
-        }
+        $lock = self::lock((int) $campaign->id, $name);
         try {
             $state = self::state((int) $campaign->id, $name);
+            // Les réglages ne sont pas réécrits par la synchronisation : ils ne changent que par
+            // update_options().
+            unset($state->options);
             $result = (object) ['result' => self::RESULT_CREATED, 'usedcache' => false, 'batchid' => null, 'message' => '',
                 'snapshot' => null];
             $now = time();

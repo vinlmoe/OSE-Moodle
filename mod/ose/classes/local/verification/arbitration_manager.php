@@ -186,8 +186,9 @@ class arbitration_manager {
             $arbitration->eqtd = $prepared['eqtd'] instanceof decimal ? $prepared['eqtd']->stored() : null;
         }
 
-        $transaction = $DB->start_delegated_transaction();
-        $arbitration->id = $DB->insert_record('ose_arbitration', $arbitration);
+        // Tout s'écrit sous le verrou de l'agent, dans une transaction validée avant qu'il ne soit
+        // rendu. Les lignes visées ont été lues avant le verrou : elles sont relues dessous, et
+        // l'arbitrage est refusé si l'une a été décidée ou remplacée entre l'affichage et l'envoi.
         declaration_manager::locked($agentid, function () use (
             $campaign,
             $agentid,
@@ -197,7 +198,14 @@ class arbitration_manager {
             $userid,
             $tools,
             $DB
-): void {
+        ): void {
+            foreach ($lines as $line) {
+                $current = $DB->get_record('ose_verif_line', ['id' => $line->id], 'id, version, replacedby', MUST_EXIST);
+                if ((int) $current->version !== (int) $line->version || (int) $current->replacedby !== 0) {
+                    throw new \moodle_exception('error:verifconcurrent', 'mod_ose');
+                }
+            }
+            $arbitration->id = $DB->insert_record('ose_arbitration', $arbitration);
             $now = time();
             if (in_array($type, vocabulary::ARBITRATIONS_WITH_LINE, true)) {
                 $arbitration->ref = vocabulary::MANUAL_PREFIX . $arbitration->id;
@@ -245,46 +253,45 @@ class arbitration_manager {
                 $DB->update_record('ose_verif_agent', (object) ['id' => $record->id, 'leaveeqtd' => $arbitration->eqtd,
                     'timemodified' => $now]);
             }
-        });
-        if ($lines && !in_array($type, vocabulary::ARBITRATIONS_WITH_LINE, true)) {
-            $versions = [];
-            foreach ($lines as $line) {
-                $versions[(int) $line->id] = (int) $line->version;
-            }
-            $data = (array) json_decode((string) $arbitration->data, true);
-            if ($type === vocabulary::ARBITRATION_CONVERT) {
-                foreach ($versions as $verifid => $version) {
-                    decision_manager::decide(
+            if ($lines && !in_array($type, vocabulary::ARBITRATIONS_WITH_LINE, true)) {
+                $versions = [];
+                foreach ($lines as $line) {
+                    $versions[(int) $line->id] = (int) $line->version;
+                }
+                $data = (array) json_decode((string) $arbitration->data, true);
+                if ($type === vocabulary::ARBITRATION_CONVERT) {
+                    foreach ($versions as $verifid => $version) {
+                        decision_manager::decide(
+                            $campaign,
+                            [$verifid => $version],
+                            vocabulary::ACTION_CORRECT,
+                            $arbitration->circuit,
+                            ['type' => $data['type']],
+                            $arbitration->reason,
+                            $userid,
+                            (int) $arbitration->id
+                        );
+                    }
+                } else {
+                    $action = $type === vocabulary::ARBITRATION_FORCE ? $data['action'] : vocabulary::ACTION_VALIDATE;
+                    $circuit = $action === vocabulary::ACTION_REFUSE ? '' : $arbitration->circuit;
+                    $result = decision_manager::decide(
                         $campaign,
-                        [$verifid => $version],
-                        vocabulary::ACTION_CORRECT,
-                        $arbitration->circuit,
-                        ['type' => $data['type']],
+                        $versions,
+                        $action,
+                        $circuit,
+                        [],
                         $arbitration->reason,
                         $userid,
                         (int) $arbitration->id
                     );
-                }
-            } else {
-                $action = $type === vocabulary::ARBITRATION_FORCE ? $data['action'] : vocabulary::ACTION_VALIDATE;
-                $circuit = $action === vocabulary::ACTION_REFUSE ? '' : $arbitration->circuit;
-                $result = decision_manager::decide(
-                    $campaign,
-                    $versions,
-                    $action,
-                    $circuit,
-                    [],
-                    $arbitration->reason,
-                    $userid,
-                    (int) $arbitration->id
-                );
-                if ($result['refused']) {
-                    throw new \moodle_exception('error:verifconcurrent', 'mod_ose');
+                    if ($result['refused']) {
+                        throw new \moodle_exception('error:verifconcurrent', 'mod_ose');
+                    }
                 }
             }
-        }
-        verification_manager::apply_agent((int) $campaign->id, $agentid, $tools, $userid);
-        $transaction->allow_commit();
+            verification_manager::apply_agent((int) $campaign->id, $agentid, $tools, $userid);
+        });
 
         journal::add($campaign->oseid, $campaign->id, 'verif_arbitration', 'agent', $agentid, [
             'arbitrationid' => (int) $arbitration->id, 'type' => $type,

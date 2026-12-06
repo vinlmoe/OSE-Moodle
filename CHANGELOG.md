@@ -6,6 +6,30 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+### Corrigé
+
+Constats de l'audit technique (`docs/audit/audit-technique/`), tests de régression dans
+`tests/atomic_test.php` et dans les fichiers de test de chaque sujet :
+
+- Concurrence : le verrou d'un agent était rendu avant la validation de la transaction dans la
+  décision de vérification et l'arbitrage ; deux validateurs pouvaient décider de la même ligne.
+  `declaration_manager::locked()` ouvre désormais la transaction sous le verrou et la valide
+  avant de le rendre (aide commune `mod_ose\local\atomic`), reprend sans attendre un verrou
+  déjà tenu par la requête, et `locked_many()` prend dans l'ordre les verrous de plusieurs
+  agents. L'arbitrage relit sous le verrou les lignes qu'il remplace.
+- Validation d'office (`refresh_agent`), recalcul des résultats d'un agent, décision et
+  ouverture d'un appel, réponses et arbitrages des réattributions, résolution d'un nom : sous
+  verrou et en transaction, avec l'état relu sous le verrou. Un appel décidé, ou une
+  proposition déjà appliquée, n'est plus traité une seconde fois.
+- Une ligne qui disparaît de la déclaration ne supprime plus ses décisions : elles sont
+  révoquées avec un motif, et ses demandes de confirmation closes.
+- Connecteurs : la synchronisation ne réécrit plus les réglages, et les décisions HAL, les
+  réglages HAL et ceux des connecteurs d'activités ne remplacent que leurs propres clés, sous
+  le verrou du connecteur. Une décision HAL prise pendant une synchronisation n'est plus
+  effacée.
+- Suppression d'une mission ou d'une source attendue en transaction ; la suppression d'une
+  mission est journalisée.
+
 ### Documentation
 
 - Audit du code par acteur (`docs/audit/audit-acteurs/`) : constats sur les parcours de l'agent,

@@ -35,6 +35,9 @@ use mod_ose\local\notification\mailer;
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class declaration_manager {
+    /** @var bool[] Agents dont cette requête tient le verrou, par identifiant. */
+    private static $held = [];
+
     /** Aucune publication encore : rien à déclarer. */
     const STATE_UNPUBLISHED = 'unpublished';
     /** Publiée, à vérifier et compléter par l'agent. */
@@ -400,21 +403,59 @@ class declaration_manager {
     }
 
     /**
-     * Exécute une action sous le verrou de la déclaration d'un agent.
+     * Exécute une action sous le verrou de la déclaration d'un agent, dans une transaction.
+     *
+     * La transaction est validée avant que le verrou ne soit rendu : sinon, celui qui prend le
+     * verrou juste après lirait encore l'état d'avant (lecture validée sur PostgreSQL comme sur
+     * MariaDB), son contrôle de version passerait, et deux décisions s'appliqueraient à la même
+     * ligne. Pour la même raison, l'appelant n'ouvre pas de transaction avant d'appeler : elle
+     * serait validée après que le verrou a été rendu.
      *
      * @param int $agentid Agent.
      * @param callable $action Action.
      * @return mixed Ce que rend l'action.
      */
     public static function locked(int $agentid, callable $action) {
-        $lock = \core\lock\lock_config::get_lock_factory('mod_ose_declaration')->get_lock('ose_declaration_' . $agentid, 10);
-        if (!$lock) {
-            throw new \moodle_exception('error:declarationlocked', 'mod_ose');
-        }
-        try {
+        return self::locked_many([$agentid], $action);
+    }
+
+    /**
+     * Exécute une action sous les verrous de plusieurs déclarations, dans une transaction.
+     *
+     * Les verrous sont pris dans l'ordre croissant des agents, ce qui évite que deux actions
+     * sur les mêmes agents s'attendent l'une l'autre.
+     *
+     * @param int[] $agentids Agents.
+     * @param callable $action Action.
+     * @return mixed Ce que rend l'action.
+     */
+    public static function locked_many(array $agentids, callable $action) {
+        $agentids = array_values(array_unique(array_map('intval', $agentids)));
+        sort($agentids);
+        // Les verrous déjà tenus par cette requête ne sont pas repris : une action sous verrou
+        // peut en appeler une autre sur le même agent (un arbitrage qui décide de ses lignes),
+        // et la transaction extérieure couvre alors le tout.
+        $missing = array_values(array_diff($agentids, array_keys(self::$held)));
+        if (!$missing) {
             return $action();
+        }
+        $factory = \core\lock\lock_config::get_lock_factory('mod_ose_declaration');
+        $locks = [];
+        try {
+            foreach ($missing as $agentid) {
+                $lock = $factory->get_lock('ose_declaration_' . $agentid, 10);
+                if (!$lock) {
+                    throw new \moodle_exception('error:declarationlocked', 'mod_ose');
+                }
+                $locks[$agentid] = $lock;
+                self::$held[$agentid] = true;
+            }
+            return \mod_ose\local\atomic::run($action);
         } finally {
-            $lock->release();
+            foreach (array_reverse($locks, true) as $agentid => $lock) {
+                $lock->release();
+                unset(self::$held[$agentid]);
+            }
         }
     }
 

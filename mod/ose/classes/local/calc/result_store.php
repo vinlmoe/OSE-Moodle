@@ -248,20 +248,35 @@ class result_store {
             return 0;
         }
         $calculator = $calculator ?? new campaign_calculator(new settings($campaignid));
-        $changes = self::diff(self::compute($calculator, $agent, $kinds), self::stored($campaignid, $agentid, $kinds), $kinds);
-        $now = time();
-        foreach ($changes as $change) {
-            self::write(
-                $campaignid,
-                $agentid,
-                $change['kind'],
-                $change['mode'],
-                $change['item'],
-                $change['new'],
-                $calculator->settings->version,
-                $now
+        // Sous le verrou de la déclaration : write() lit puis insère, et deux recalculs simultanés
+        // du même agent (l'agent qui enregistre, la tâche de validation d'office) se heurteraient
+        // à l'index unique des résultats.
+        return \mod_ose\local\declaration\declaration_manager::locked($agentid, function () use (
+            $campaignid,
+            $agentid,
+            $agent,
+            $kinds,
+            $calculator
+        ): int {
+            $changes = self::diff(
+                self::compute($calculator, $agent, $kinds),
+                self::stored($campaignid, $agentid, $kinds),
+                $kinds
             );
-        }
-        return count($changes);
+            $now = time();
+            foreach ($changes as $change) {
+                self::write(
+                    $campaignid,
+                    $agentid,
+                    $change['kind'],
+                    $change['mode'],
+                    $change['item'],
+                    $change['new'],
+                    $calculator->settings->version,
+                    $now
+                );
+            }
+            return count($changes);
+        });
     }
 }

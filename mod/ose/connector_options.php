@@ -62,11 +62,11 @@ if ($form->is_cancelled()) {
 }
 if ($data = $form->get_data()) {
     \mod_ose\local\campaign_manager::require_not_closed($campaign);
-    $options['activities'] = array_values(array_map('intval', (array) ($data->activities ?? [])));
+    $changes = ['activities' => array_values(array_map('intval', (array) ($data->activities ?? [])))];
     if (isset($data->minstatus)) {
-        $options['minstatus'] = (int) $data->minstatus;
+        $changes['minstatus'] = (int) $data->minstatus;
     }
-    sync_manager::set_options((int) $campaign->id, $name, $options);
+    sync_manager::set_options((int) $campaign->id, $name, $changes);
     redirect($returnurl, get_string('connectoroptionssaved', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
 }
 

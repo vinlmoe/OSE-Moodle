@@ -324,17 +324,28 @@ class hal_connector implements connector {
         $line = $DB->get_record('ose_source_line', ['id' => $lineid, 'campaignid' => $campaign->id, 'sourcetype' => c2::CODE,
             'status' => analyser::STATUS_TOCHECK], '*', MUST_EXIST);
         $data = (array) json_decode((string) $line->data, true);
-        $options = sync_manager::options((int) $campaign->id, 'hal');
-        $options['decisions'][(int) $line->agentid][$data['halid']] = $decision;
-
-        $transaction = $DB->start_delegated_transaction();
-        sync_manager::set_options((int) $campaign->id, 'hal', $options);
-        $confirmed = $decision === self::DECISION_CONFIRMED;
-        $data['tocheck'] = '0';
-        $DB->update_record('ose_source_line', (object) ['id' => $line->id, 'data' => json_encode($data, JSON_UNESCAPED_UNICODE),
-            'status' => $confirmed ? analyser::STATUS_OK : analyser::STATUS_IGNORED]);
-        journal::add($campaign->oseid, $campaign->id, 'hal_publication_' . $decision, 'source_line', $line->id, [
-            'halid' => $data['halid'], 'agentid' => (int) $line->agentid]);
-        $transaction->allow_commit();
+        // La décision, la ligne du lot et le journal s'écrivent sous le verrou du connecteur, dans
+        // la transaction de update_options() : une synchronisation ou une autre décision ne peut
+        // pas s'intercaler.
+        sync_manager::update_options((int) $campaign->id, 'hal', static function (array $options) use (
+            $campaign,
+            $line,
+            $data,
+            $decision,
+            $DB
+        ): array {
+            if ($DB->get_field('ose_source_line', 'status', ['id' => $line->id]) !== analyser::STATUS_TOCHECK) {
+                throw new \moodle_exception('error:statechanged', 'mod_ose');
+            }
+            $options['decisions'][(int) $line->agentid][$data['halid']] = $decision;
+            $confirmed = $decision === self::DECISION_CONFIRMED;
+            $data['tocheck'] = '0';
+            $DB->update_record('ose_source_line', (object) ['id' => $line->id,
+                'data' => json_encode($data, JSON_UNESCAPED_UNICODE),
+                'status' => $confirmed ? analyser::STATUS_OK : analyser::STATUS_IGNORED]);
+            journal::add($campaign->oseid, $campaign->id, 'hal_publication_' . $decision, 'source_line', $line->id, [
+                'halid' => $data['halid'], 'agentid' => (int) $line->agentid]);
+            return $options;
+        });
     }
 }
