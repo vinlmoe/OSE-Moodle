@@ -684,6 +684,20 @@ final class verification_test extends \advanced_testcase {
         foreach ([$auto, $other] as $line) {
             $versions[$this->row($line)->id] = $this->row($line)->version;
         }
+        // Une ligne du groupe que la page n'a pas montrée fait refuser la décision groupée (audit G10).
+        $partial = decision_manager::decide_group(
+            $this->campaign,
+            (int) $this->agent->id,
+            'enseignement',
+            array_slice($versions, 0, 1, true),
+            vocabulary::ACTION_REFUSE,
+            '',
+            'Service non fait',
+            (int) get_admin()->id
+        );
+        $this->assertSame([(int) $this->row($other)->id], array_keys($partial['refused']));
+        $this->assertSame(vocabulary::STATUS_VALIDATED, $this->row($auto)->status, 'Rien n\'est décidé.');
+
         $group = decision_manager::decide_group(
             $this->campaign,
             (int) $this->agent->id,

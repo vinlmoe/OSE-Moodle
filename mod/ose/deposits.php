@@ -49,6 +49,8 @@ if (!$sourcedefs) {
 
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
 $PAGE->set_url('/mod/ose/deposits.php', $params);
+// Chaque action revient sur cette liste.
+$back = ['returnurl' => (new moodle_url('/mod/ose/deposits.php', $params))->out_as_local_url(false)];
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('navdeposits', 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
@@ -62,7 +64,7 @@ if (!$open) {
 
 if (\mod_ose\local\source\line_reassigner::can_use($context, $campaign, (int) $USER->id)) {
     echo html_writer::div(ose_render_actions([
-        get_string('reassigntitle', 'mod_ose') => new moodle_url('/mod/ose/reassign.php', $params),
+        get_string('reassigntitle', 'mod_ose') => new moodle_url('/mod/ose/reassign.php', $params + $back),
     ], 'btn btn-secondary mr-1 mb-1'), 'mb-3');
 }
 
@@ -80,9 +82,9 @@ foreach ($sourcedefs as $sourcedef) {
     $self = sourcedef_manager::is_self($sourcedef);
     $batch = $self ? batch_manager::current_own((int) $sourcedef->id, (int) $USER->id) : ($current[$sourcedef->id] ?? null);
     $status = sourcedef_manager::status($sourcedef, $batch);
-    $depositurl = new moodle_url($self ? '/mod/ose/deposit_grid.php' : '/mod/ose/deposit.php', $params + [
+    $depositurl = new moodle_url($self ? '/mod/ose/deposit_grid.php' : '/mod/ose/deposit.php', $params + $back + [
         'sourcedefid' => $sourcedef->id]);
-    $reporturl = $batch ? new moodle_url('/mod/ose/batch.php', $params + ['batchid' => $batch->id]) : null;
+    $reporturl = $batch ? new moodle_url('/mod/ose/batch.php', $params + $back + ['batchid' => $batch->id]) : null;
     // Une seule action principale par ligne, selon l'état.
     $actions = [];
     $more = [];
@@ -93,7 +95,7 @@ foreach ($sourcedefs as $sourcedef) {
     } else if ($batch) {
         $actions[get_string('depositreport', 'mod_ose')] = $reporturl;
         if ($open && !in_array($sourcedef->sourcetype, \mod_ose\local\source\source_type::connector_codes(), true)) {
-            $more[get_string('depositeditgrid', 'mod_ose')] = new moodle_url('/mod/ose/deposit_grid.php', $params + [
+            $more[get_string('depositeditgrid', 'mod_ose')] = new moodle_url('/mod/ose/deposit_grid.php', $params + $back + [
                 'sourcedefid' => $sourcedef->id]);
         }
     }

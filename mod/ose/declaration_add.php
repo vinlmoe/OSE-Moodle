@@ -74,7 +74,8 @@ $PAGE->set_heading(format_string($course->fullname));
 $title = get_string($forecastonly ? 'lineaddforecasttitle' : 'lineaddtitle', 'mod_ose', format_string($rubric['label']));
 $PAGE->set_title(format_string($ose->name) . ' - ' . $title);
 
-$stub = (object) ['rubric' => $rubricid, 'origin' => line_rules::ORIGIN_AGENT, 'data' => '', 'origdata' => ''];
+$stub = (object) ['campaignid' => $campaign->id, 'rubric' => $rubricid, 'origin' => line_rules::ORIGIN_AGENT, 'data' => '',
+    'origdata' => ''];
 $forced = $forecastonly ? $rules->forecast_only_values($rubricid) : [];
 $editable = array_values(array_diff($rules->editable_fields(
     $rubricid,

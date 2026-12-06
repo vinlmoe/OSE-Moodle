@@ -38,9 +38,10 @@ class individual_view {
      * @param \stdClass $campaign Campagne.
      * @param \stdClass $agent Agent.
      * @param string[] $hidden Rubriques masquées au lecteur.
+     * @param bool $sensitive Le lecteur lit-il les arbitrages de congé et de surcharge ?
      * @return \stdClass
      */
-    public static function build(\stdClass $campaign, \stdClass $agent, array $hidden = []): \stdClass {
+    public static function build(\stdClass $campaign, \stdClass $agent, array $hidden = [], bool $sensitive = true): \stdClass {
         global $DB;
 
         $settings = new settings((int) $campaign->id);
@@ -117,6 +118,10 @@ class individual_view {
                 'timecreated'
             ) as $arbitration
         ) {
+            $sensitivetypes = \mod_ose\local\verification\vocabulary::ARBITRATIONS_SENSITIVE;
+            if (!$sensitive && in_array((string) $arbitration->type, $sensitivetypes, true)) {
+                continue;
+            }
             $view->arbitrations[] = [$arbitration->ref, get_string('arbitrationtype_' . $arbitration->type, 'mod_ose'),
                 $f($arbitration->eqtd !== null ? decimal::of((string) $arbitration->eqtd) : null),
                 (string) $arbitration->reason, userdate($arbitration->timecreated, get_string('strftimedate', 'langconfig'))];

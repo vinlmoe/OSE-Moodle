@@ -269,14 +269,17 @@ class decision_manager {
             $DB
         ): void {
             self::require_pending_agent($campaign, $agentid);
+            // Les lignes remplacées par un arbitrage ne sont plus décidées ; une ligne apparue depuis
+            // l'affichage (absente des versions transmises) fait refuser la décision groupée.
             $rows = $DB->get_records('ose_verif_line', ['campaignid' => $campaign->id, 'agentid' => $agentid,
-                'rubric' => $rubric, 'arbitrationid' => 0]);
+                'rubric' => $rubric, 'arbitrationid' => 0, 'replacedby' => 0]);
             $active = verification_manager::active_decisions((int) $campaign->id, $agentid)['line'];
             self::require_justified($campaign, array_filter($rows, static function ($row) use ($active): bool {
                 return !isset($active[$row->id]);
             }), $action);
             foreach ($rows as $row) {
-                if (isset($versions[$row->id]) && (int) $versions[$row->id] !== (int) $row->version) {
+                $unseen = $versions && !isset($versions[$row->id]);
+                if ($unseen || (isset($versions[$row->id]) && (int) $versions[$row->id] !== (int) $row->version)) {
                     $result['refused'][(int) $row->id] = self::competitor($row);
                 }
             }
@@ -334,6 +337,34 @@ class decision_manager {
     }
 
     /**
+     * Lignes en vérification dont la mission n'est pas justifiée, qu'elles viennent de la déclaration
+     * ou, pour une déclaration traitée sur la base de l'initiale, de l'initiale.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass[] $rows Lignes en vérification (lineid, initialid).
+     * @return string[] Identifiant de ligne en vérification => référence.
+     */
+    public static function unjustified(\stdClass $campaign, array $rows): array {
+        $declared = \mod_ose\local\activity\proof::missions_missing((int) $campaign->id, array_map(static function ($row): int {
+            return (int) $row->lineid;
+        }, $rows));
+        $initial = \mod_ose\local\activity\proof::initial_missions_missing((int) $campaign->id, array_map(
+            static function ($row): int {
+                return (int) $row->lineid ? 0 : (int) $row->initialid;
+            },
+            $rows
+        ));
+        $missing = [];
+        foreach ($rows as $key => $row) {
+            $ref = (int) $row->lineid ? ($declared[(int) $row->lineid] ?? null) : ($initial[(int) $row->initialid] ?? null);
+            if ($ref !== null) {
+                $missing[$key] = $ref;
+            }
+        }
+        return $missing;
+    }
+
+    /**
      * Refuse une décision qui validerait une mission dont le justificatif manque : le validateur le
      * verse lui-même sur la ligne, ou la refuse, ou demande une confirmation à l'agent.
      *
@@ -345,9 +376,7 @@ class decision_manager {
         if (in_array($action, [vocabulary::ACTION_REFUSE, vocabulary::ACTION_CONFIRM], true)) {
             return;
         }
-        $missing = \mod_ose\local\activity\proof::missions_missing((int) $campaign->id, array_map(static function ($row): int {
-            return (int) $row->lineid;
-        }, array_values($rows)));
+        $missing = self::unjustified($campaign, $rows);
         if ($missing) {
             throw new \moodle_exception('error:missionproofmissing', 'mod_ose', '', implode(', ', $missing));
         }

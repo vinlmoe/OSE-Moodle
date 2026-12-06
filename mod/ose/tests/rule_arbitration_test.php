@@ -304,8 +304,12 @@ final class rule_arbitration_test extends \advanced_testcase {
         $this->assertSame('nolines', $rows['a' . $this->agents['Vasseur']->id]->blocked);
         $this->assertNotEmpty($clinic);
 
-        $input = ['selected' => [$key => 1], 'value' => [$key => '4'], 'seen' => [$key => 0],
+        // Des heures de surcharge sont strictement positives : zéro est refusé (audit G10).
+        $input = ['selected' => [$key => 1], 'value' => [$key => '0'], 'seen' => [$key => 0],
             'lines' => [$key => array_fill_keys(array_keys($rows[$key]->lines), 1)]];
+        [, $errors] = rule_arbitration::prepare($rows, proposals::P2, $input, 'Renfort du second semestre');
+        $this->assertArrayHasKey($key, $errors);
+        $input['value'][$key] = '4';
         [$entries, $errors] = rule_arbitration::prepare($rows, proposals::P2, $input, 'Renfort du second semestre');
         $this->assertSame([], $errors);
         [$recorded] = rule_arbitration::record($this->campaign, proposals::P2, $entries, 'Renfort', (int) get_admin()->id);
@@ -331,13 +335,21 @@ final class rule_arbitration_test extends \advanced_testcase {
 
         $session = ['key' => 'k1', 'date' => '2026-01-12', 'subject' => 'Examen blanc', 'hours' => '2', 'hourtype' => 'TD',
             'signal' => 'Examen', 'cursus' => 'IUT', 'context' => '', 'slot' => '08:00'];
-        $key = $this->proposal('Lemaire', proposals::P4, ['sessions' => [$session, ['subject' => 'Soutenance', 'hours' => '3',
-            'hourtype' => 'CM', 'date' => '2026-01-19'] + $session]]);
+        $key = $this->proposal('Lemaire', proposals::P4, ['sessions' => [$session, ['key' => 'k2', 'subject' => 'Soutenance',
+            'hours' => '3', 'hourtype' => 'CM', 'date' => '2026-01-19'] + $session]]);
         $rows = rule_arbitration::rows($this->campaign, proposals::P4);
-        $this->assertSame([1 => 'S1', 2 => 'S2'], $rows[$key]->linerefs);
+        // Une séance est désignée par sa clé, pas par sa place dans le repère.
+        $s1 = 's' . substr(sha1('k1'), 0, 12);
+        $s2 = 's' . substr(sha1('k2'), 0, 12);
+        $this->assertSame([$s1 => 'S1', $s2 => 'S2'], $rows[$key]->linerefs);
         $this->assertSame(vocabulary::ARBITRATION_MANUAL, $rows[$key]->type);
 
-        $input = ['selected' => [$key => 1], 'seen' => [$key => 0], 'lines' => [$key => [1 => 1, 2 => 1]]];
+        // Une séance inconnue (repère régénéré entre l'affichage et l'envoi) est refusée.
+        $stale = ['selected' => [$key => 1], 'seen' => [$key => 0], 'lines' => [$key => ['s000000000000' => 1]]];
+        [, $errors] = rule_arbitration::prepare($rows, proposals::P4, $stale, 'Examens blancs des PCEA');
+        $this->assertNotEmpty($errors);
+
+        $input = ['selected' => [$key => 1], 'seen' => [$key => 0], 'lines' => [$key => [$s1 => 1, $s2 => 1]]];
         [$entries, $errors] = rule_arbitration::prepare($rows, proposals::P4, $input, 'Examens blancs des PCEA');
         $this->assertSame([], $errors);
         [$recorded, $failures] = rule_arbitration::record(
@@ -427,11 +439,11 @@ final class rule_arbitration_test extends \advanced_testcase {
         $this->assertSame((string) $first, $table['rows'][0]['cells'][0]);
 
         // Le classeur rempli, colonnes déplacées et intitulés français, comme collé depuis le tableur.
-        $text = "Motif\tValeur\tArbitrer\tNuméro du repère\n"
-            . "Certificat versé\t12,5\toui\t$first\n"
-            . "\t\t\t\n"
-            . "\t3\tnon\t$second\n"
-            . "Inconnu\t1\toui\t999999\n";
+        $text = "Motif\tValeur\tArbitrer\tNuméro du repère\tDernier arbitrage connu\n"
+            . "Certificat versé\t12,5\toui\t$first\t0\n"
+            . "\t\t\t\t\n"
+            . "\t3\tnon\t$second\t0\n"
+            . "Inconnu\t1\toui\t999999\t0\n";
         $result = rule_arbitration::import(table_reader::read_text($text), $rows);
         $this->assertSame(1, $result['count']);
         $this->assertSame([$first => 1], $result['input']['selected']);
@@ -444,11 +456,24 @@ final class rule_arbitration_test extends \advanced_testcase {
         $this->assertSame('12.5', $entries[$first]->calls[0]['eqtd']);
 
         // Sans numéro de repère, l'agent est reconnu à son nom ; sans nom ni numéro, rien n'est lu.
-        $result = rule_arbitration::import(table_reader::read_text("Agent\tValeur\tArbitrer\nhebrard alex\t3\toui\n"), $rows);
+        $result = rule_arbitration::import(table_reader::read_text(
+            "Agent\tValeur\tArbitrer\tLast arbitration known\nhebrard alex\t3\toui\t0\n"
+        ), $rows);
         $this->assertSame([$first => 1], $result['input']['selected']);
         $result = rule_arbitration::import(table_reader::read_text("Statut\tValeur\nEC\t3\n"), $rows);
         $this->assertSame([], $result['input']['selected']);
         $this->assertCount(1, $result['problems']);
+
+        // Le dernier arbitrage connu est celui du classeur, pas celui de l'import : un arbitrage enregistré
+        // depuis l'export fait refuser la ligne ; un classeur sans cette colonne n'est pas lu.
+        $result = rule_arbitration::import(table_reader::read_text(
+            "Agent\tValeur\tArbitrer\tDernier arbitrage connu\nhebrard alex\t3\toui\t12345\n"
+        ), $rows);
+        [, $errors] = rule_arbitration::prepare($rows, proposals::P1, $result['input'], 'Motif');
+        $this->assertArrayHasKey($first, $errors);
+        $result = rule_arbitration::import(table_reader::read_text("Agent\tValeur\tArbitrer\nhebrard alex\t3\toui\n"), $rows);
+        $this->assertSame([], $result['input']['selected']);
+        $this->assertStringContainsString(get_string('rulebatchcol_seen', 'mod_ose'), $result['problems'][0]);
 
         // P3 : une référence qui n'est pas une ligne du repère est signalée.
         $line = current($this->lines('Lemaire'));
@@ -456,7 +481,7 @@ final class rule_arbitration_test extends \advanced_testcase {
             'to' => 'TC été']);
         $rows = rule_arbitration::rows($this->campaign, proposals::P3);
         $result = rule_arbitration::import(
-            table_reader::read_text("Proposal;Lines;Arbitrate\n$conversion;{$line->ref}, XX_1;yes\n"),
+            table_reader::read_text("Proposal;Lines;Arbitrate;Last arbitration known\n$conversion;{$line->ref}, XX_1;yes;0\n"),
             $rows
         );
         $this->assertSame([(int) $line->id => 1], $result['input']['lines'][$conversion]);

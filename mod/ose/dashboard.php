@@ -354,8 +354,12 @@ if ($dataformat !== '' && isset($tables[$download])) {
 }
 
 echo ose_page_header($cm, $context, get_string('dashboardsof', 'mod_ose', format_string($campaign->label)));
+echo ose_render_stale_results($cm, $context, $campaign);
+$unvalidated = $tab !== 'progress' ? bilan::unvalidated((int) $campaign->id) : 0;
 if (!$validated && $tab !== 'progress') {
     echo $OUTPUT->notification(get_string('dashboardnotvalidated', 'mod_ose'), 'info');
+} else if ($unvalidated) {
+    echo $OUTPUT->notification(get_string('dashboardunvalidated', 'mod_ose', $unvalidated), 'warning');
 }
 
 // Onglets, périmètre, statut et bascule eqTD / % : tout passe par l'URL.
@@ -364,12 +368,14 @@ foreach ($tabs as $name) {
     $tabrow[] = new tabobject($name, new moodle_url($pageurl, ['tab' => $name]), get_string('dashboardtab_' . $name, 'mod_ose'));
 }
 echo $OUTPUT->tabtree($tabrow, $tab);
+// Le prévisionnel de l'année suivante se pilote aussi d'ici ; les arbitrages manuels et leurs
+// dossiers de preuve se lisent depuis le pilotage.
+$related = $all ? [get_string('forecastsummary', 'mod_ose') => new moodle_url('/mod/ose/forecast.php', $base)] : [];
 if ($all && has_capability('mod/ose:viewall', $context)) {
-    // Les arbitrages manuels et leurs dossiers de preuve se lisent depuis le pilotage.
-    echo html_writer::div(ose_render_actions([get_string('arbitrations', 'mod_ose') => new moodle_url(
-        '/mod/ose/arbitrations.php',
-        $base
-    )], 'btn btn-secondary mr-1 mb-1'), 'mb-3');
+    $related[get_string('arbitrations', 'mod_ose')] = new moodle_url('/mod/ose/arbitrations.php', $base);
+}
+if ($related) {
+    echo html_writer::div(ose_render_actions($related, 'btn btn-secondary mr-1 mb-1'), 'mb-3');
 }
 $controls = [];
 if ($tab === 'department' || $tab === 'research') {
@@ -423,12 +429,17 @@ foreach ($tables as $key => [$title, $head, $printed, , $chart]) {
     $table->attributes['class'] = 'generaltable ose-dashboard';
     $table->attributes['data-table'] = $key;
     $table->head = array_map('s', $head);
-    foreach ($printed as $row) {
+    // Les listes d'enseignants sont paginées, chaque tableau dans son propre paramètre ; le
+    // graphique et le téléchargement portent sur toutes les lignes.
+    $pagevar = 'page' . $key;
+    $page = optional_param($pagevar, 0, PARAM_INT);
+    foreach (array_slice($printed, $page * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE) as $row) {
         $table->data[] = array_map(static function ($cell): string {
             return s((string) $cell);
         }, $row);
     }
     echo html_writer::div(html_writer::table($table), 'table-responsive');
+    echo $OUTPUT->paging_bar(count($printed), $page, OSE_LIST_PERPAGE, $pageurl, $pagevar);
     echo $OUTPUT->download_dataformat_selector(
         get_string('dashboarddownload', 'mod_ose'),
         $pageurl->out_omit_querystring(),

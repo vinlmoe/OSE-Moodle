@@ -247,7 +247,7 @@ class declaration_manager {
             }
             $transaction->allow_commit();
             self::trigger(declaration_submitted::class, $campaign, $agent, $declaration);
-            mailer::send_pending((int) $campaign->id);
+            mailer::send_queued((int) $campaign->id);
             if ($campaign->state === \mod_ose\local\campaign_manager::STATE_VERIFICATION) {
                 // Déclaration rouverte puis soumise pendant la vérification : elle y revient.
                 \mod_ose\local\verification\verification_manager::queue((int) $campaign->id, (int) $agent->id);

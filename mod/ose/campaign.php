@@ -209,3 +209,50 @@ echo html_writer::table($table);
 echo html_writer::link($newurl, get_string('newcampaign', 'mod_ose'), ['class' => 'btn btn-primary']);
 
 echo $OUTPUT->footer();
+
+/**
+ * Boutons des transitions permises d'une machine : l'avancée en bouton principal, le retour en
+ * arrière en bouton secondaire. Une transition entravée est un bouton désactivé suivi de son
+ * motif : on sait avant tout envoi pourquoi elle n'est pas possible.
+ *
+ * @param array $allowed État d'arrivée => vrai si c'est un retour en arrière.
+ * @param string $machine « state » ou « forecast ».
+ * @param string $from État en cours.
+ * @param moodle_url $transitionurl Page de confirmation.
+ * @param array $blockers État d'arrivée => motifs qui l'empêchent (campaign_manager::blockers()).
+ * @return string HTML
+ */
+function ose_campaign_transition_buttons(
+    array $allowed,
+    string $machine,
+    string $from,
+    moodle_url $transitionurl,
+    array $blockers = []
+): string {
+    $html = '';
+    foreach ($allowed as $to => $backward) {
+        $label = get_string(
+            $backward ? 'transitionback' : 'transitionforward',
+            'mod_ose',
+            $machine === 'state' ? ose_state_label($to) : ose_forecast_label($to)
+        );
+        $class = 'btn mr-1 mb-1 ' . ($backward ? 'btn-secondary' : 'btn-primary');
+        if (!empty($blockers[$to])) {
+            $reasons = array_map(static function (array $blocker): string {
+                return s($blocker['message']);
+            }, $blockers[$to]);
+            $html .= html_writer::span($label, $class . ' disabled', ['aria-disabled' => 'true'])
+                . html_writer::span(
+                    get_string('transitionblocked', 'mod_ose', implode(' ', $reasons)),
+                    'small text-muted mr-3'
+                );
+            continue;
+        }
+        $html .= html_writer::link(
+            new moodle_url($transitionurl, ['machine' => $machine, 'from' => $from, 'to' => $to]),
+            $label,
+            ['class' => $class]
+        );
+    }
+    return $html;
+}

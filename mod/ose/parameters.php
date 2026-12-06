@@ -70,9 +70,31 @@ $readonly = $closed || $version;
 $heading = get_string('parametersof', 'mod_ose', format_string($campaign->label));
 
 // Chargement d'un jeu livré, dans une campagne qui n'a encore aucun paramétrage.
-if ($preset !== '' && !$readonly && confirm_sesskey()) {
-    config_manager::apply_preset($campaign, $preset);
-    redirect($pageurl, get_string('configpresetloaded', 'mod_ose', $preset), null, \core\output\notification::NOTIFY_SUCCESS);
+// La page de confirmation dit ce qui va être créé : la première version et, s'il n'y en a pas,
+// les départements du jeu.
+if ($preset !== '' && !$readonly && isset(config_manager::presets()[$preset])) {
+    if ($confirm && confirm_sesskey()) {
+        try {
+            config_manager::apply_preset($campaign, $preset);
+        } catch (moodle_exception $e) {
+            redirect($pageurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+        }
+        redirect(
+            $pageurl,
+            get_string('configpresetloaded', 'mod_ose', $preset),
+            null,
+            \core\output\notification::NOTIFY_SUCCESS
+        );
+    }
+    $summary = config_manager::preset_summary($campaign, $preset);
+    echo ose_page_header($cm, $context, $heading);
+    echo $OUTPUT->confirm(
+        get_string('configpresetconfirm', 'mod_ose', (object) $summary),
+        new moodle_url($pageurl, ['preset' => $preset, 'confirm' => 1]),
+        $pageurl
+    );
+    echo $OUTPUT->footer();
+    die();
 }
 
 // Abandon du brouillon.
@@ -145,7 +167,7 @@ if ($version) {
         echo $OUTPUT->single_button(
             new moodle_url($pageurl, ['preset' => $name]),
             get_string('configpresetload', 'mod_ose', $name),
-            'post',
+            'get',
             ['type' => single_button::BUTTON_PRIMARY]
         );
     }

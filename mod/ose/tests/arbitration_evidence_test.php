@@ -189,10 +189,11 @@ final class arbitration_evidence_test extends \advanced_testcase {
         $this->assertSame('2025-11-03', $situation['leavestart']);
 
         // Jurisprudence : les arbitrages des autres agents, jamais ceux de l'agent ni les annulés.
-        $this->leave($this->other, '24', 'Congé de maladie de quatre semaines');
-        $mine = $this->leave($this->agent, '12');
+        // Un seul eqTD de congé en vigueur par agent : l'erreur est annulée avant la bonne saisie.
         $revoked = $this->leave($this->other, '6', 'Erreur de saisie');
         arbitration_manager::revoke($this->campaign, (int) $revoked->id, 'Doublon', (int) get_admin()->id);
+        $this->leave($this->other, '24', 'Congé de maladie de quatre semaines');
+        $mine = $this->leave($this->agent, '12');
         $precedents = arbitration_aid::precedents((int) $this->campaign->id, (int) $this->agent->id);
         $this->assertSame(['Congé de maladie de quatre semaines'], array_values(array_column($precedents, 'reason')));
         $this->assertNotContains((int) $mine->id, array_map('intval', array_keys($precedents)));
@@ -250,15 +251,63 @@ final class arbitration_evidence_test extends \advanced_testcase {
         $tampered = $DB->get_record('ose_arbitration', ['id' => $first->id]);
         $this->assertSame(arbitration_evidence::ALTERED, arbitration_evidence::check($tampered));
 
-        // Son sceau recalculé pour masquer la réécriture : c'est le suivant qui rompt la chaîne.
+        // Son sceau recalculé pour masquer la réécriture : le sceau de son annulation, qui reprend
+        // l'ancien sceau, ne correspond plus, et le suivant rompt la chaîne.
         $DB->set_field('ose_arbitration', 'seal', arbitration_evidence::compute_seal('', $tampered), ['id' => $first->id]);
         $states = arbitration_evidence::check_campaign((int) $this->campaign->id);
-        $this->assertSame(arbitration_evidence::INTACT, $states[(int) $first->id]);
+        $this->assertSame(arbitration_evidence::ALTERED, $states[(int) $first->id]);
         $this->assertSame(arbitration_evidence::ALTERED, $states[(int) $second->id]);
 
         // Un arbitrage enregistré avant le scellement reste lisible, signalé comme tel.
         $DB->set_field('ose_arbitration', 'seal', '', ['id' => $first->id]);
         $this->assertSame(arbitration_evidence::UNSEALED, arbitration_evidence::check(
+            $DB->get_record('ose_arbitration', ['id' => $first->id])
+        ));
+    }
+
+    /**
+     * Garde-fous des arbitrages (audit G3, G5, G7) : un seul eqTD de congé en vigueur par agent ;
+     * une annulation ne se rejoue pas ; l'annulation est scellée, et un motif d'annulation réécrit
+     * en base se voit.
+     */
+    public function test_leave_revocation_and_revocation_seal(): void {
+        global $DB;
+
+        $first = $this->leave($this->agent, '12');
+        $this->assertSame(2, (int) $first->sealversion);
+        $this->assertSame('', (string) $first->revokeseal);
+        try {
+            $this->leave($this->agent, '18');
+            $this->fail('Un second eqTD de congé en vigueur est refusé.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:leaveactive', $e->errorcode);
+        }
+        $this->assertSame(1, $DB->count_records('ose_arbitration', ['agentid' => $this->agent->id]));
+
+        arbitration_manager::revoke($this->campaign, (int) $first->id, 'Certificat illisible', (int) get_admin()->id);
+        try {
+            arbitration_manager::revoke($this->campaign, (int) $first->id, 'Encore', (int) get_admin()->id);
+            $this->fail('Une annulation ne se rejoue pas.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:statechanged', $e->errorcode);
+        }
+        $revoked = $DB->get_record('ose_arbitration', ['id' => $first->id]);
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{64}$/', $revoked->revokeseal);
+        $this->assertSame(arbitration_evidence::INTACT, arbitration_evidence::check($revoked));
+
+        // Annulé, le congé peut être saisi de nouveau.
+        $second = $this->leave($this->agent, '18', 'Certificat rectifié');
+        $this->assertSame(0, (int) $second->revoked);
+
+        // Le motif d'annulation réécrit : l'arbitrage est altéré, sans toucher à son contenu.
+        $DB->set_field('ose_arbitration', 'revokereason', 'Autre motif', ['id' => $first->id]);
+        $this->assertSame(arbitration_evidence::ALTERED, arbitration_evidence::check(
+            $DB->get_record('ose_arbitration', ['id' => $first->id])
+        ));
+        // Une annulation sans son sceau sur un arbitrage récent l'est aussi.
+        $DB->set_field('ose_arbitration', 'revokereason', 'Certificat illisible', ['id' => $first->id]);
+        $DB->set_field('ose_arbitration', 'revokeseal', '', ['id' => $first->id]);
+        $this->assertSame(arbitration_evidence::ALTERED, arbitration_evidence::check(
             $DB->get_record('ose_arbitration', ['id' => $first->id])
         ));
     }
@@ -405,7 +454,12 @@ final class arbitration_evidence_test extends \advanced_testcase {
         $campaign = $DB->get_record('ose_campaign', ['oseid' => $cm->instance], '*', MUST_EXIST);
         $states = arbitration_evidence::check_campaign((int) $campaign->id);
         $this->assertSame([arbitration_evidence::INTACT, arbitration_evidence::INTACT], array_values($states));
-        $restored = $DB->get_record('ose_arbitration', ['campaignid' => $campaign->id, 'seal' => $first->seal], '*', MUST_EXIST);
+        // La restauration rescelle la chaîne (les identifiants ont changé) : l'arbitrage se retrouve
+        // par son rang, sous un nouveau sceau.
+        $restoredall = $DB->get_records('ose_arbitration', ['campaignid' => $campaign->id], 'id');
+        $restored = reset($restoredall);
+        $this->assertSame($first->reason, $restored->reason);
+        $this->assertNotSame($first->seal, $restored->seal);
         $pieces = arbitration_evidence::pieces((int) $restored->id);
         $this->assertCount(1, $pieces);
         $this->assertSame(

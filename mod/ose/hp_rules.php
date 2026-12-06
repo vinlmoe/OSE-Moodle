@@ -74,7 +74,7 @@ if (isset($confirmations[$action]) && !$confirm) {
     die();
 }
 
-if ($action !== '' && confirm_sesskey()) {
+if ($action !== '' && data_submitted() && confirm_sesskey()) {
     try {
         if ($action === 'up' || $action === 'down') {
             hp_rules::move($campaign, $ruleid, $action === 'up' ? -1 : 1);

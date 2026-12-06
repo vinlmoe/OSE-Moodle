@@ -85,10 +85,26 @@ if ($data = $form->get_data()) {
         (int) ($data->startdate ?? 0),
         (int) ($data->enddate ?? 0)
     );
-    record_manager::save($campaign, $agent, $rubricid, $values, $start, $end, (int) $USER->id, $access->direction, $record);
+    try {
+        record_manager::save(
+            $campaign,
+            $agent,
+            $rubricid,
+            $values,
+            $start,
+            $end,
+            (int) $USER->id,
+            $access->direction,
+            $record,
+            $record ? (int) $data->stamp : null
+        );
+    } catch (moodle_exception $e) {
+        redirect($pageurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+    }
     redirect($backurl, get_string('recordsaved', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
 }
-$form->set_data($params + ['agentid' => $agentid, 'rubric' => $rubricid, 'recordid' => $recordid]
+$form->set_data($params + ['agentid' => $agentid, 'rubric' => $rubricid, 'recordid' => $recordid,
+    'stamp' => $record ? (int) $record->timemodified : 0]
     + ($record ? record_form::defaults($record) : ['startdate' => time(), 'enddate' => 0]));
 
 echo ose_page_header($cm, $context, $heading);

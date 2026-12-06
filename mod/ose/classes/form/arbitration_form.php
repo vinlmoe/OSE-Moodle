@@ -49,6 +49,10 @@ class arbitration_form extends \moodleform {
         foreach (array_diff(vocabulary::ARBITRATIONS, vocabulary::ARBITRATIONS_RETIRED) as $type) {
             $types[$type] = get_string('arbitrationtype_' . $type, 'mod_ose');
         }
+        // Jeton d'envoi : un formulaire renvoyé deux fois (double clic, retour du navigateur)
+        // n'enregistre pas deux arbitrages.
+        $mform->addElement('hidden', 'token');
+        $mform->setType('token', PARAM_ALPHANUM);
         $mform->addElement('select', 'type', get_string('arbitrationtype', 'mod_ose'), $types);
         $mform->addHelpButton('type', 'arbitrationtype', 'mod_ose');
 

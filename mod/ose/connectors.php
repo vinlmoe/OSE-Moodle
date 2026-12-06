@@ -50,7 +50,7 @@ $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('adminconnectors
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
 
-if ($test !== '' && confirm_sesskey()) {
+if ($test !== '' && data_submitted() && confirm_sesskey()) {
     try {
         $message = sync_manager::get($test)->test_connection();
         redirect($pageurl, $message, null, notification::NOTIFY_SUCCESS);
@@ -59,7 +59,7 @@ if ($test !== '' && confirm_sesskey()) {
     }
 }
 
-if ($sync !== '' && confirm_sesskey()) {
+if ($sync !== '' && data_submitted() && confirm_sesskey()) {
     try {
         $result = sync_manager::run($sync, $campaign, (int) $USER->id);
     } catch (moodle_exception $error) {

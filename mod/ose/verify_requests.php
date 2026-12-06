@@ -69,7 +69,7 @@ $PAGE->set_heading(format_string($course->fullname));
 if ($remind && confirm_sesskey()) {
     try {
         request_manager::remind($campaign, $remind);
-        \mod_ose\local\notification\mailer::send_pending((int) $campaign->id);
+        \mod_ose\local\notification\mailer::send_queued((int) $campaign->id);
         redirect($pageurl, get_string('verifreminded', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
     } catch (moodle_exception $e) {
         redirect($pageurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
@@ -82,7 +82,7 @@ if ($remindall) {
     $count = request_manager::remindable((int) $campaign->id);
     if ($confirm && confirm_sesskey()) {
         $result = request_manager::remind_all($campaign);
-        \mod_ose\local\notification\mailer::send_pending((int) $campaign->id);
+        \mod_ose\local\notification\mailer::send_queued((int) $campaign->id);
         redirect(
             $pageurl,
             get_string('verifremindalldone', 'mod_ose', (object) $result),

@@ -335,8 +335,30 @@ class plan_manager {
      * @param line_rules $rules Règles.
      * @param array $values Champ => valeur.
      * @return array [ligne ou null, erreurs]
+     * @param string|null $stamp Version affichée (stamp()) ; null pour ne pas la contrôler.
      */
-    public static function update(\stdClass $campaign, \stdClass $line, line_rules $rules, array $values): array {
+    public static function update(
+        \stdClass $campaign,
+        \stdClass $line,
+        line_rules $rules,
+        array $values,
+        ?string $stamp = null
+    ): array {
+        return self::guarded($line, $stamp, function (\stdClass $fresh) use ($campaign, $rules, $values): array {
+            return self::update_line($campaign, $fresh, $rules, $values);
+        });
+    }
+
+    /**
+     * Corps de update(), sous le verrou de l'agent.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass $line Ligne relue sous verrou.
+     * @param line_rules $rules Règles.
+     * @param array $values Champ => valeur.
+     * @return array [ligne ou null, erreurs]
+     */
+    private static function update_line(\stdClass $campaign, \stdClass $line, line_rules $rules, array $values): array {
         global $DB, $USER;
 
         $plan = $DB->get_record('ose_plan', ['id' => $line->planid], '*', MUST_EXIST);
@@ -369,8 +391,21 @@ class plan_manager {
      *
      * @param \stdClass $campaign Campagne.
      * @param \stdClass $line Ligne.
+     * @param string|null $stamp Version affichée (stamp()) ; null pour ne pas la contrôler.
      */
-    public static function delete(\stdClass $campaign, \stdClass $line): void {
+    public static function delete(\stdClass $campaign, \stdClass $line, ?string $stamp = null): void {
+        self::guarded($line, $stamp, function (\stdClass $fresh) use ($campaign): void {
+            self::delete_line($campaign, $fresh);
+        });
+    }
+
+    /**
+     * Corps de delete(), sous le verrou de l'agent.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass $line Ligne relue sous verrou.
+     */
+    private static function delete_line(\stdClass $campaign, \stdClass $line): void {
         global $DB, $USER;
 
         $plan = $DB->get_record('ose_plan', ['id' => $line->planid], '*', MUST_EXIST);
@@ -395,8 +430,21 @@ class plan_manager {
      *
      * @param \stdClass $campaign Campagne.
      * @param \stdClass $line Ligne.
+     * @param string|null $stamp Version affichée (stamp()) ; null pour ne pas la contrôler.
      */
-    public static function restore(\stdClass $campaign, \stdClass $line): void {
+    public static function restore(\stdClass $campaign, \stdClass $line, ?string $stamp = null): void {
+        self::guarded($line, $stamp, function (\stdClass $fresh) use ($campaign): void {
+            self::restore_line($campaign, $fresh);
+        });
+    }
+
+    /**
+     * Corps de restore(), sous le verrou de l'agent.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass $line Ligne relue sous verrou.
+     */
+    private static function restore_line(\stdClass $campaign, \stdClass $line): void {
         global $DB, $USER;
 
         $plan = $DB->get_record('ose_plan', ['id' => $line->planid], '*', MUST_EXIST);
@@ -485,7 +533,7 @@ class plan_manager {
         } finally {
             $lock->release();
         }
-        mailer::send_pending((int) $campaign->id);
+        mailer::send_queued((int) $campaign->id);
     }
 
     /**
@@ -617,8 +665,30 @@ class plan_manager {
      * @param bool $accept Valider ou refuser.
      * @param string $reason Motif, obligatoire pour un refus.
      * @return \stdClass La ligne à jour.
+     * @param string|null $stamp Version affichée (stamp()) ; null pour ne pas la contrôler.
      */
-    public static function decide(\stdClass $campaign, \stdClass $line, bool $accept, string $reason = ''): \stdClass {
+    public static function decide(
+        \stdClass $campaign,
+        \stdClass $line,
+        bool $accept,
+        string $reason = '',
+        ?string $stamp = null
+    ): \stdClass {
+        return self::guarded($line, $stamp, function (\stdClass $fresh) use ($campaign, $accept, $reason): \stdClass {
+            return self::decide_line($campaign, $fresh, $accept, $reason);
+        });
+    }
+
+    /**
+     * Corps de decide(), sous le verrou de l'agent.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass $line Ligne relue sous verrou.
+     * @param bool $accept Valider ou refuser.
+     * @param string $reason Motif.
+     * @return \stdClass La ligne à jour.
+     */
+    private static function decide_line(\stdClass $campaign, \stdClass $line, bool $accept, string $reason): \stdClass {
         global $DB, $USER;
 
         $reason = trim($reason);
@@ -649,6 +719,39 @@ class plan_manager {
             $update->state = self::LINE_REJECTED;
         }
         $transaction = $DB->start_delegated_transaction();
+        try {
+            self::write_decision($campaign, $line, $accept, $reason, $update);
+            $transaction->allow_commit();
+        } catch (\Throwable $e) {
+            $transaction->rollback($e);
+        }
+        $plan = $DB->get_record('ose_plan', ['id' => $line->planid], '*', MUST_EXIST);
+        $agent = $DB->get_record('ose_agent', ['id' => $line->agentid], '*', MUST_EXIST);
+        self::trigger(\mod_ose\event\plan_line_decided::class, $campaign, $plan, $agent);
+        if (!$accept) {
+            mailer::send_queued((int) $campaign->id);
+        }
+        return $DB->get_record('ose_plan_line', ['id' => $line->id], '*', MUST_EXIST);
+    }
+
+    /**
+     * Écritures d'une décision, dans la transaction de decide_line().
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass $line Ligne.
+     * @param bool $accept Valider ou refuser.
+     * @param string $reason Motif.
+     * @param \stdClass $update Mise à jour de la ligne.
+     */
+    private static function write_decision(
+        \stdClass $campaign,
+        \stdClass $line,
+        bool $accept,
+        string $reason,
+        \stdClass $update
+    ): void {
+        global $DB;
+
         $DB->update_record('ose_plan_line', $update);
         if (!$accept) {
             // L'enseignant apprend le refus et son motif par courriel : une ligne, un envoi.
@@ -661,15 +764,40 @@ class plan_manager {
             'agentid' => (int) $line->agentid, 'accept' => $accept, 'reason' => $reason, 'state' => $update->state,
             'before' => json_decode((string) $line->data, true), 'after' => isset($update->data)
                 ? json_decode((string) $update->data, true) : json_decode((string) $line->data, true)]);
-        $plan = $DB->get_record('ose_plan', ['id' => $line->planid], '*', MUST_EXIST);
-        $agent = $DB->get_record('ose_agent', ['id' => $line->agentid], '*', MUST_EXIST);
-        self::settle($campaign, (int) $plan->id);
-        $transaction->allow_commit();
-        self::trigger(\mod_ose\event\plan_line_decided::class, $campaign, $plan, $agent);
-        if (!$accept) {
-            mailer::send_pending((int) $campaign->id);
-        }
-        return $DB->get_record('ose_plan_line', ['id' => $line->id], '*', MUST_EXIST);
+        self::settle($campaign, (int) $line->planid);
+    }
+
+    /**
+     * Version d'une ligne du prévisionnel : ce qu'elle dit et où elle en est. Une page la reçoit à
+     * l'affichage et la renvoie ; si elle a changé entre-temps, l'envoi est refusé.
+     *
+     * @param \stdClass $line Ligne.
+     * @return string Empreinte.
+     */
+    public static function stamp(\stdClass $line): string {
+        return sha1(json_encode([(string) $line->data, (int) $line->deleted, (string) $line->state,
+            (int) $line->timemodified, (int) $line->usermodified]));
+    }
+
+    /**
+     * Exécute une écriture sur une ligne sous le verrou de l'agent, sur la ligne relue : deux
+     * personnes (l'agent et la direction) peuvent agir sur la même ligne.
+     *
+     * @param \stdClass $line Ligne telle que la page l'a lue.
+     * @param string|null $stamp Version affichée, ou null.
+     * @param callable $action Reçoit la ligne relue.
+     * @return mixed Ce que rend l'action.
+     */
+    private static function guarded(\stdClass $line, ?string $stamp, callable $action) {
+        global $DB;
+
+        return declaration_manager::locked((int) $line->agentid, function () use ($line, $stamp, $action, $DB) {
+            $fresh = $DB->get_record('ose_plan_line', ['id' => $line->id]);
+            if (!$fresh || ($stamp !== null && $stamp !== self::stamp($fresh))) {
+                throw new \moodle_exception('error:planlinestale', 'mod_ose');
+            }
+            return $action($fresh);
+        });
     }
 
     /**

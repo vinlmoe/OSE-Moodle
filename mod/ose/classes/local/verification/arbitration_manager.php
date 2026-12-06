@@ -99,6 +99,8 @@ class arbitration_manager {
             'revokereason' => '',
             'aids' => json_encode($aids, JSON_UNESCAPED_UNICODE),
             'seal' => '',
+            'sealversion' => 2,
+            'revokeseal' => '',
         ];
         $first = $lines ? reset($lines) : null;
         $firstdata = $first && $first->data ? (array) (json_decode((string) $first->data, true)['values'] ?? []) : [];
@@ -173,12 +175,17 @@ class arbitration_manager {
 
         // La chaîne des sceaux de la campagne est tenue sous verrou jusqu'à la validation de la
         // transaction : deux arbitrages simultanés ne se chaînent pas au même prédécesseur.
-        $seallock = arbitration_evidence::lock((int) $campaign->id);
-        try {
+        arbitration_evidence::locked((int) $campaign->id, function () use (
+            $campaign,
+            $agentid,
+            $type,
+            $arbitration,
+            $lines,
+            $userid,
+            $tools
+): void {
             self::write($campaign, $agentid, $type, $arbitration, $lines, $userid, $tools);
-        } finally {
-            $seallock->release();
-        }
+        });
 
         journal::add($campaign->oseid, $campaign->id, 'verif_arbitration', 'agent', $agentid, [
             'arbitrationid' => (int) $arbitration->id, 'type' => $type,
@@ -212,8 +219,6 @@ class arbitration_manager {
     ): void {
         global $DB;
 
-        $transaction = $DB->start_delegated_transaction();
-        $arbitration->id = $DB->insert_record('ose_arbitration', $arbitration);
         declaration_manager::locked($agentid, function () use (
             $campaign,
             $agentid,
@@ -223,95 +228,157 @@ class arbitration_manager {
             $userid,
             $tools,
             $DB
-): void {
-            $now = time();
-            if (in_array($type, vocabulary::ARBITRATIONS_WITH_LINE, true)) {
-                $arbitration->ref = vocabulary::MANUAL_PREFIX . $arbitration->id;
-                $verifid = $DB->insert_record('ose_verif_line', (object) [
-                    'campaignid' => $campaign->id,
-                    'agentid' => $agentid,
-                    'lineid' => 0,
-                    'initialid' => 0,
-                    'arbitrationid' => $arbitration->id,
-                    'ref' => $arbitration->ref,
-                    'rubric' => $arbitration->rubric,
-                    'nature' => classifier::NATURE_MANUAL,
-                    'category' => $tools->classifier->category($arbitration->rubric, (array) json_decode($arbitration->data, true)),
-                    'uncertain' => 0,
-                    'declaredeqtd' => $arbitration->eqtd,
-                    'initialeqtd' => null,
-                    'autostatus' => vocabulary::STATUS_VALIDATED,
-                    'autocircuit' => $arbitration->circuit,
-                    'autorule' => '',
-                    'status' => '',
-                    'circuit' => '',
-                    'source' => vocabulary::SOURCE_ARBITRATION,
-                    'decisionid' => 0,
-                    'data' => null,
-                    'eqtd' => null,
-                    'replacedby' => 0,
-                    'excluded' => 0,
-                    'version' => 1,
-                    'timemodified' => $now,
-                    'usermodified' => $userid,
-                ]);
-                foreach ($lines as $line) {
-                    $DB->update_record('ose_verif_line', (object) ['id' => $line->id, 'replacedby' => $verifid,
-                        'version' => (int) $line->version + 1, 'timemodified' => $now, 'usermodified' => $userid]);
-                    request_manager::close_for((int) $line->id);
-                }
-            } else {
-                $arbitration->ref = implode(', ', array_map(static function ($line) {
-                    return $line->ref;
-                }, $lines));
+        ): void {
+            if (
+                $type === vocabulary::ARBITRATION_LEAVE && $DB->record_exists_select(
+                    'ose_arbitration',
+                    'campaignid = :campaignid AND agentid = :agentid AND type = :type AND revoked = 0',
+                    ['campaignid' => $campaign->id, 'agentid' => $agentid, 'type' => $type]
+                )
+            ) {
+                // Un seul eqTD de congé en vigueur : le précédent est annulé avant (ce que fait l'arbitrage
+                // par règle), sinon son annulation rétablirait une valeur dépassée. Contrôlé sous le verrou de
+                // l'agent, avant toute écriture ; le verrou reste tenu jusqu'à la validation qui suit.
+                throw new \moodle_exception('error:leaveactive', 'mod_ose');
             }
-            $DB->set_field('ose_arbitration', 'ref', \core_text::substr($arbitration->ref, 0, 30), ['id' => $arbitration->id]);
-            if ($type === vocabulary::ARBITRATION_LEAVE) {
-                $record = verification_manager::agent_record((int) $campaign->id, $agentid);
-                $DB->update_record('ose_verif_agent', (object) ['id' => $record->id, 'leaveeqtd' => $arbitration->eqtd,
-                    'timemodified' => $now]);
-            }
+            self::write_locked($campaign, $agentid, $type, $arbitration, $lines, $userid, $tools);
         });
-        if ($lines && !in_array($type, vocabulary::ARBITRATIONS_WITH_LINE, true)) {
-            $versions = [];
-            foreach ($lines as $line) {
-                $versions[(int) $line->id] = (int) $line->version;
-            }
-            $data = (array) json_decode((string) $arbitration->data, true);
-            if ($type === vocabulary::ARBITRATION_CONVERT) {
-                foreach ($versions as $verifid => $version) {
-                    decision_manager::decide(
+    }
+
+    /**
+     * Écritures d'un arbitrage sous le verrou de l'agent, dans une transaction.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param int $agentid Agent.
+     * @param string $type Type d'arbitrage.
+     * @param \stdClass $arbitration Arbitrage à enregistrer ; reçoit son identifiant.
+     * @param \stdClass[] $lines Lignes en vérification désignées.
+     * @param int $userid Validateur.
+     * @param \stdClass $tools Outils de la vérification.
+     */
+    private static function write_locked(
+        \stdClass $campaign,
+        int $agentid,
+        string $type,
+        \stdClass $arbitration,
+        array $lines,
+        int $userid,
+        \stdClass $tools
+    ): void {
+        global $DB;
+
+        $transaction = $DB->start_delegated_transaction();
+        try {
+            declaration_manager::locked($agentid, function () use (
+                $campaign,
+                $agentid,
+                $type,
+                $arbitration,
+                $lines,
+                $userid,
+                $tools,
+                $DB
+            ): void {
+                $now = time();
+                $arbitration->id = $DB->insert_record('ose_arbitration', $arbitration);
+                if (in_array($type, vocabulary::ARBITRATIONS_WITH_LINE, true)) {
+                    $arbitration->ref = vocabulary::MANUAL_PREFIX . $arbitration->id;
+                    $verifid = $DB->insert_record('ose_verif_line', (object) [
+                        'campaignid' => $campaign->id,
+                        'agentid' => $agentid,
+                        'lineid' => 0,
+                        'initialid' => 0,
+                        'arbitrationid' => $arbitration->id,
+                        'ref' => $arbitration->ref,
+                        'rubric' => $arbitration->rubric,
+                        'nature' => classifier::NATURE_MANUAL,
+                        'category' => $tools->classifier->category(
+                            $arbitration->rubric,
+                            (array) json_decode($arbitration->data, true)
+                        ),
+                        'uncertain' => 0,
+                        'declaredeqtd' => $arbitration->eqtd,
+                        'initialeqtd' => null,
+                        'autostatus' => vocabulary::STATUS_VALIDATED,
+                        'autocircuit' => $arbitration->circuit,
+                        'autorule' => '',
+                        'status' => '',
+                        'circuit' => '',
+                        'source' => vocabulary::SOURCE_ARBITRATION,
+                        'decisionid' => 0,
+                        'data' => null,
+                        'eqtd' => null,
+                        'replacedby' => 0,
+                        'excluded' => 0,
+                        'version' => 1,
+                        'timemodified' => $now,
+                        'usermodified' => $userid,
+                    ]);
+                    foreach ($lines as $line) {
+                        $DB->update_record('ose_verif_line', (object) ['id' => $line->id, 'replacedby' => $verifid,
+                            'version' => (int) $line->version + 1, 'timemodified' => $now, 'usermodified' => $userid]);
+                        request_manager::close_for((int) $line->id);
+                    }
+                } else {
+                    $arbitration->ref = implode(', ', array_map(static function ($line) {
+                        return $line->ref;
+                    }, $lines));
+                }
+                $DB->set_field('ose_arbitration', 'ref', \core_text::substr($arbitration->ref, 0, 30), ['id' => $arbitration->id]);
+                if ($type === vocabulary::ARBITRATION_LEAVE) {
+                    $record = verification_manager::agent_record((int) $campaign->id, $agentid);
+                    $DB->update_record('ose_verif_agent', (object) ['id' => $record->id, 'leaveeqtd' => $arbitration->eqtd,
+                        'timemodified' => $now]);
+                }
+            });
+            if ($lines && !in_array($type, vocabulary::ARBITRATIONS_WITH_LINE, true)) {
+                $versions = [];
+                foreach ($lines as $line) {
+                    $versions[(int) $line->id] = (int) $line->version;
+                }
+                $data = (array) json_decode((string) $arbitration->data, true);
+                if ($type === vocabulary::ARBITRATION_CONVERT) {
+                    foreach ($versions as $verifid => $version) {
+                        $result = decision_manager::decide(
+                            $campaign,
+                            [$verifid => $version],
+                            vocabulary::ACTION_CORRECT,
+                            $arbitration->circuit,
+                            ['type' => $data['type']],
+                            $arbitration->reason,
+                            $userid,
+                            (int) $arbitration->id
+                        );
+                        if ($result['refused']) {
+                            // Ligne changée entre l'affichage et l'envoi : rien n'est scellé, tout est défait.
+                            throw new \moodle_exception('error:verifconcurrent', 'mod_ose');
+                        }
+                    }
+                } else {
+                    $action = $type === vocabulary::ARBITRATION_FORCE ? $data['action'] : vocabulary::ACTION_VALIDATE;
+                    $circuit = $action === vocabulary::ACTION_REFUSE ? '' : $arbitration->circuit;
+                    $result = decision_manager::decide(
                         $campaign,
-                        [$verifid => $version],
-                        vocabulary::ACTION_CORRECT,
-                        $arbitration->circuit,
-                        ['type' => $data['type']],
+                        $versions,
+                        $action,
+                        $circuit,
+                        [],
                         $arbitration->reason,
                         $userid,
                         (int) $arbitration->id
                     );
-                }
-            } else {
-                $action = $type === vocabulary::ARBITRATION_FORCE ? $data['action'] : vocabulary::ACTION_VALIDATE;
-                $circuit = $action === vocabulary::ACTION_REFUSE ? '' : $arbitration->circuit;
-                $result = decision_manager::decide(
-                    $campaign,
-                    $versions,
-                    $action,
-                    $circuit,
-                    [],
-                    $arbitration->reason,
-                    $userid,
-                    (int) $arbitration->id
-                );
-                if ($result['refused']) {
-                    throw new \moodle_exception('error:verifconcurrent', 'mod_ose');
+                    if ($result['refused']) {
+                        throw new \moodle_exception('error:verifconcurrent', 'mod_ose');
+                    }
                 }
             }
+            verification_manager::apply_agent((int) $campaign->id, $agentid, $tools, $userid);
+            arbitration_evidence::seal((int) $arbitration->id);
+            $transaction->allow_commit();
+        } catch (\Throwable $e) {
+            // Rien n'est écrit, et la transaction englobante (lot par règle) reste utilisable.
+            $transaction->rollback($e);
         }
-        verification_manager::apply_agent((int) $campaign->id, $agentid, $tools, $userid);
-        arbitration_evidence::seal((int) $arbitration->id);
-        $transaction->allow_commit();
     }
 
     /**
@@ -385,34 +452,44 @@ class arbitration_manager {
         $agentid = (int) $arbitration->agentid;
         decision_manager::require_pending_agent($campaign, $agentid);
         declaration_manager::locked($agentid, function () use ($campaign, $arbitration, $reason, $userid, $agentid, $DB): void {
+            // Relu sous le verrou de l'agent : deux annulations simultanées n'en font qu'une, la seconde
+            // est refusée au lieu de rejouer les retours en arrière.
+            if ($DB->get_field('ose_arbitration', 'revoked', ['id' => $arbitration->id])) {
+                throw new \moodle_exception('error:statechanged', 'mod_ose');
+            }
             $now = time();
             $transaction = $DB->start_delegated_transaction();
-            $DB->update_record('ose_arbitration', (object) ['id' => $arbitration->id, 'revoked' => 1, 'revokedby' => $userid,
-                'timerevoked' => $now, 'revokereason' => trim($reason)]);
-            $decisions = $DB->get_records('ose_verif_decision', ['arbitrationid' => $arbitration->id, 'revoked' => 0]);
-            foreach ($decisions as $decision) {
-                $DB->update_record('ose_verif_decision', (object) ['id' => $decision->id, 'revoked' => 1,
-                    'revokedby' => $userid, 'timerevoked' => $now, 'revokereason' => trim($reason)]);
-                $DB->execute('UPDATE {ose_verif_line} SET version = version + 1, usermodified = :userid, timemodified = :now
-                               WHERE id = :id', ['userid' => $userid, 'now' => $now, 'id' => $decision->verifid]);
-            }
-            foreach ($DB->get_records('ose_verif_line', ['arbitrationid' => $arbitration->id]) as $manual) {
-                foreach ($DB->get_records('ose_verif_line', ['replacedby' => $manual->id]) as $replaced) {
-                    $DB->update_record('ose_verif_line', (object) ['id' => $replaced->id, 'replacedby' => 0,
-                        'version' => (int) $replaced->version + 1, 'timemodified' => $now, 'usermodified' => $userid]);
+            try {
+                $DB->update_record('ose_arbitration', (object) ['id' => $arbitration->id, 'revoked' => 1, 'revokedby' => $userid,
+                    'timerevoked' => $now, 'revokereason' => trim($reason)]);
+                $decisions = $DB->get_records('ose_verif_decision', ['arbitrationid' => $arbitration->id, 'revoked' => 0]);
+                foreach ($decisions as $decision) {
+                    $DB->update_record('ose_verif_decision', (object) ['id' => $decision->id, 'revoked' => 1,
+                        'revokedby' => $userid, 'timerevoked' => $now, 'revokereason' => trim($reason)]);
+                    $DB->execute('UPDATE {ose_verif_line} SET version = version + 1, usermodified = :userid, timemodified = :now
+                                   WHERE id = :id', ['userid' => $userid, 'now' => $now, 'id' => $decision->verifid]);
                 }
-                $DB->delete_records('ose_verif_decision', ['verifid' => $manual->id]);
-                $DB->delete_records('ose_confirm_request', ['verifid' => $manual->id]);
-                $DB->delete_records('ose_verif_line', ['id' => $manual->id]);
+                foreach ($DB->get_records('ose_verif_line', ['arbitrationid' => $arbitration->id]) as $manual) {
+                    foreach ($DB->get_records('ose_verif_line', ['replacedby' => $manual->id]) as $replaced) {
+                        $DB->update_record('ose_verif_line', (object) ['id' => $replaced->id, 'replacedby' => 0,
+                            'version' => (int) $replaced->version + 1, 'timemodified' => $now, 'usermodified' => $userid]);
+                    }
+                    $DB->delete_records('ose_verif_decision', ['verifid' => $manual->id]);
+                    $DB->delete_records('ose_confirm_request', ['verifid' => $manual->id]);
+                    $DB->delete_records('ose_verif_line', ['id' => $manual->id]);
+                }
+                if ($arbitration->type === vocabulary::ARBITRATION_LEAVE) {
+                    $previous = (array) json_decode((string) $arbitration->previous, true);
+                    $record = verification_manager::agent_record((int) $campaign->id, $agentid);
+                    $DB->update_record('ose_verif_agent', (object) ['id' => $record->id,
+                        'leaveeqtd' => $previous['leaveeqtd'] ?? null, 'timemodified' => $now]);
+                }
+                verification_manager::apply_agent((int) $campaign->id, $agentid, null, $userid);
+                arbitration_evidence::seal_revocation((int) $arbitration->id);
+                $transaction->allow_commit();
+            } catch (\Throwable $e) {
+                $transaction->rollback($e);
             }
-            if ($arbitration->type === vocabulary::ARBITRATION_LEAVE) {
-                $previous = (array) json_decode((string) $arbitration->previous, true);
-                $record = verification_manager::agent_record((int) $campaign->id, $agentid);
-                $DB->update_record('ose_verif_agent', (object) ['id' => $record->id,
-                    'leaveeqtd' => $previous['leaveeqtd'] ?? null, 'timemodified' => $now]);
-            }
-            verification_manager::apply_agent((int) $campaign->id, $agentid, null, $userid);
-            $transaction->allow_commit();
         });
         journal::add($campaign->oseid, $campaign->id, 'verif_arbitration_revoked', 'agent', $agentid, [
             'arbitrationid' => $arbitrationid, 'reason' => trim($reason),
@@ -477,16 +554,55 @@ class arbitration_manager {
             }
         }
         $lines = $firsts ? $DB->get_records_list('ose_verif_line', 'id', array_unique(array_values($firsts)), '', 'id, data') : [];
+        $settings = new \mod_ose\local\prefill\settings($campaignid);
+        $modulefield = $settings->field_id('module');
+        $titlefields = [$settings->field_id('intitule'), $settings->field_id('titre'), 'mission'];
         foreach ($rows as $row) {
             $values = (array) json_decode((string) $row->data, true);
             if (!$values || isset($values['type']) || isset($values['action'])) {
                 $first = $lines[$firsts[(int) $row->id] ?? 0] ?? null;
                 $values = $first && $first->data ? (array) (json_decode((string) $first->data, true)['values'] ?? []) : [];
             }
-            $row->module = (string) ($values['module'] ?? ($values['formation'] ?? ($values['instance'] ?? '')));
-            $row->title = (string) ($values['intitule'] ?? ($values['titre'] ?? ($values['mission'] ?? '')));
+            $row->module = (string) ($values[$modulefield] ?? ($values[$settings->field_id('formation')]
+                ?? ($values['instance'] ?? '')));
+            $row->title = '';
+            foreach ($titlefields as $field) {
+                if (isset($values[$field])) {
+                    $row->title = (string) $values[$field];
+                    break;
+                }
+            }
         }
         return $rows;
+    }
+
+    /**
+     * Registre filtré lu par paquets, pour l'export : il n'est jamais chargé en entier en mémoire.
+     * L'ordre se termine toujours par l'identifiant, ce qui rend la lecture par pages stable.
+     *
+     * @param int $campaignid Campagne.
+     * @param array $filters Filtres (voir register()).
+     * @param string $sort Colonne de tri (SORTS).
+     * @param string $dir Sens.
+     * @param int $chunk Taille d'un paquet.
+     * @return \Generator Arbitrages, comme register().
+     */
+    public static function register_stream(
+        int $campaignid,
+        array $filters = [],
+        string $sort = 'date',
+        string $dir = 'ASC',
+        int $chunk = 500
+    ): \Generator {
+        for ($page = 0;; $page++) {
+            $rows = self::register($campaignid, 0, $filters, $sort, $dir, $page, $chunk);
+            foreach ($rows as $row) {
+                yield $row;
+            }
+            if (count($rows) < $chunk) {
+                return;
+            }
+        }
     }
 
     /**
@@ -571,12 +687,19 @@ class arbitration_manager {
         if (!$conditions) {
             return [];
         }
+        // Un type retiré (ligne d'ajustement) ne se propose plus comme modèle : il ne s'enregistrerait pas.
+        [$retiredsql, $retiredparams] = $DB->get_in_or_equal(
+            vocabulary::ARBITRATIONS_RETIRED,
+            SQL_PARAMS_NAMED,
+            'retired',
+            false
+        );
         $sql = "SELECT r.*
                   FROM {ose_arbitration} r
                   JOIN {ose_agent} a ON a.id = r.agentid
-                 WHERE r.campaignid = :previousid AND r.model = 1 AND r.revoked = 0
+                 WHERE r.campaignid = :previousid AND r.model = 1 AND r.revoked = 0 AND r.type $retiredsql
                    AND (" . implode(' OR ', $conditions) . ")
               ORDER BY r.timecreated, r.id";
-        return $DB->get_records_sql($sql, $params);
+        return $DB->get_records_sql($sql, $params + $retiredparams);
     }
 }

@@ -39,6 +39,7 @@ use mod_ose\local\source\sourcedef_manager;
  * @covers    \mod_ose\local\source\batch_manager
  * @covers    \mod_ose\local\source\sourcedef_manager
  * @covers    \mod_ose\local\prefill\generator
+ * @covers    \mod_ose\local\plan\plan_options
  */
 final class plan_test extends \advanced_testcase {
     /** @var \mod_ose_generator Générateur du module. */
@@ -569,5 +570,56 @@ final class plan_test extends \advanced_testcase {
         $campaign = campaign_manager::plan_transition($id, campaign_manager::PLAN_SAISIE, campaign_manager::PLAN_FERME, 'Erreur');
         $this->assertSame(campaign_manager::PLAN_FERME, $campaign->planstate);
         $this->assertGreaterThan(0, (int) $campaign->plantime);
+    }
+
+    /**
+     * Version des lignes du prévisionnel : l'agent et la direction peuvent agir sur la même ligne ;
+     * un envoi fait sur une version périmée est refusé, une décision sur une ligne changée aussi.
+     */
+    public function test_plan_line_stamp(): void {
+        global $DB;
+
+        campaign_manager::plan_transition((int) $this->campaign->id, campaign_manager::PLAN_FERME, campaign_manager::PLAN_SAISIE);
+        $campaign = $DB->get_record('ose_campaign', ['id' => $this->campaign->id]);
+        $agent = $this->agents['Lenoir'];
+        $rules = new line_rules(new settings((int) $campaign->id));
+        $values = ['cursus' => 'Master extérieur', 'module' => 'M1', 'intitule' => 'Pharmacologie', 'heures' => '10',
+            'type_heure' => 'CM', 'contexte' => "Heures de l'établissement ou d'une formation co-accréditée"];
+        $this->setUser($this->users['Lenoir']);
+        [$line] = plan_manager::add($campaign, $agent, $rules, 'enseignement', $values);
+        $shown = plan_manager::stamp($line);
+
+        // Premier envoi sur la version affichée : accepté ; le second, parti du même affichage, refusé.
+        [$saved] = plan_manager::update($campaign, $line, $rules, ['heures' => '12'] + $values, $shown);
+        $this->assertNotSame($shown, plan_manager::stamp($saved));
+        try {
+            plan_manager::update($campaign, $line, $rules, ['heures' => '14'] + $values, $shown);
+            $this->fail('Une version périmée ne doit pas recouvrir la ligne.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:planlinestale', $e->errorcode);
+        }
+        $this->assertStringContainsString('"12"', $DB->get_field('ose_plan_line', 'data', ['id' => $line->id]));
+        try {
+            plan_manager::delete($campaign, $line, $shown);
+            $this->fail('Une suppression sur une version périmée est refusée.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:planlinestale', $e->errorcode);
+        }
+        $this->assertTrue($DB->record_exists('ose_plan_line', ['id' => $line->id]));
+
+        // La direction décide sur ce qu'elle a vu : la ligne changée entre-temps n'est pas décidée.
+        plan_manager::submit($campaign, $agent);
+        $this->setAdminUser();
+        campaign_manager::plan_transition((int) $campaign->id, campaign_manager::PLAN_SAISIE, campaign_manager::PLAN_VALIDATION);
+        $campaign = $DB->get_record('ose_campaign', ['id' => $campaign->id]);
+        $pending = $DB->get_record('ose_plan_line', ['id' => $line->id]);
+        try {
+            plan_manager::decide($campaign, $pending, true, '', $shown);
+            $this->fail('Une décision sur une version périmée est refusée.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:planlinestale', $e->errorcode);
+        }
+        $decided = plan_manager::decide($campaign, $pending, true, '', plan_manager::stamp($pending));
+        $this->assertSame(plan_manager::LINE_VALIDATED, $decided->state);
     }
 }

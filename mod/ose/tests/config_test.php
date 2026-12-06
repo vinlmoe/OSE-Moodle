@@ -40,6 +40,8 @@ use mod_ose\local\config\item_codec;
  * @covers    \mod_ose\local\calc\simulator
  * @covers    \mod_ose\local\config\config_usage
  * @covers    \mod_ose\form\parameter_item_form
+ * @covers    \mod_ose\local\config\formula_bench
+ * @covers    \mod_ose\output\formula_help
  */
 final class config_test extends \advanced_testcase {
     /** @var \stdClass Instance du module. */
@@ -354,13 +356,70 @@ final class config_test extends \advanced_testcase {
      * Le jeu livré se charge dans une campagne et la campagne suivante le reprend.
      */
     public function test_preset_and_copy(): void {
+        global $DB, $USER;
+
         $presets = config_manager::presets();
-        $version = config_manager::apply_preset($this->campaign, array_key_first($presets));
+        $name = array_key_first($presets);
+        // La page de confirmation dit ce qui va être créé.
+        $summary = config_manager::preset_summary($this->campaign, $name);
+        $this->assertSame($name, $summary['name']);
+        $this->assertGreaterThan(0, $summary['rubrics']);
+        $this->assertGreaterThan(0, $summary['departments']);
+        $version = config_manager::apply_preset($this->campaign, $name);
         $this->assertEquals(1, $version->version);
+        $this->assertSame($summary['departments'], $DB->count_records('ose_dept', ['campaignid' => $this->campaign->id]));
+        $this->assertSame(0, config_manager::preset_summary($this->campaign, $name)['departments']);
 
         $next = $this->generator->create_campaign($this->ose, ['previousid' => $this->campaign->id], ['settings']);
         $this->assertSame(1, config_manager::current_version($next->id));
         $this->assertSame(config_manager::content($this->campaign->id), config_manager::content($next->id));
+
+        // Un paramétrage qui ne passe plus les contrôles n'est pas mis en vigueur à la copie : il
+        // devient le brouillon de la personne qui crée la campagne (audit R6).
+        $content = config_manager::content($next->id);
+        foreach ($content['variables'] as $index => $variable) {
+            if ($variable['id'] === 'circuit_defaut') {
+                $content['variables'][$index]['value'] = 'circuit_disparu';
+            }
+        }
+        $DB->set_field('ose_config', 'content', json_encode($content, JSON_UNESCAPED_UNICODE), ['campaignid' => $next->id]);
+        $third = $this->generator->create_campaign($this->ose, ['previousid' => $next->id], ['settings']);
+        $this->assertSame(0, config_manager::current_version($third->id));
+        [$draft, , $isdraft] = config_manager::working($third->id, $USER->id);
+        $this->assertTrue($isdraft);
+        $this->assertSame('circuit_disparu', array_column($draft['variables'], 'value', 'id')['circuit_defaut']);
+        $this->assertTrue($DB->record_exists('ose_log', ['campaignid' => $third->id, 'action' => 'config_copy_invalid']));
+    }
+
+    /**
+     * Une variable qui désigne un élément du paramétrage (rubrique, champ, circuit, indicateur,
+     * valeur de liste) est contrôlée : une faute de frappe y désactiverait une règle sans bruit.
+     */
+    public function test_variable_targets(): void {
+        $content = $this->generator->config_fixture('preset:2025-2026');
+        $this->assertSame('', $this->errors($content));
+        $broken = [
+            'rubrique_formations' => 'formation',
+            'champ_contexte' => 'context',
+            'circuit_conge' => 'conges',
+            'indicateur_total_realise' => 'total',
+            'contexte_surcharge' => 'Heures en surcharge',
+            'tc_ete_type' => 'TC ete',
+            'realise_a_confirmer' => 'À confirmer',
+        ];
+        foreach ($broken as $id => $value) {
+            $altered = $content;
+            foreach ($altered['variables'] as $index => $variable) {
+                if ($variable['id'] === $id) {
+                    $altered['variables'][$index]['value'] = $value;
+                }
+            }
+            $this->assertStringContainsString(
+                get_string('config:variabletarget', 'mod_ose', (object) ['variable' => $id, 'value' => $value]),
+                $this->errors($altered),
+                $id
+            );
+        }
     }
 
     /**

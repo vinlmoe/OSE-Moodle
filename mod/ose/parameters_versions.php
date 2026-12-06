@@ -53,6 +53,15 @@ $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('configversions'
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
 
+// Une version inconnue (lien ancien, adresse retouchée) donne un message, pas une erreur brute.
+$known = static function (int $version) use ($DB, $campaign): bool {
+    return $DB->record_exists('ose_config', ['campaignid' => $campaign->id, 'version' => $version]);
+};
+foreach (['export' => $export, 'from' => $from, 'to' => $to] as $version) {
+    if ($version && !$known($version)) {
+        redirect($pageurl, get_string('error:configversionunknown', 'mod_ose'), null, \core\output\notification::NOTIFY_ERROR);
+    }
+}
 if ($export) {
     $json = config_manager::export_json(config_manager::content($campaign->id, $export));
     send_file($json, clean_filename('ose-' . $campaign->label . '-v' . $export . '.json'), 0, 0, true, true, 'application/json');
@@ -64,7 +73,7 @@ $current = config_manager::current_version($campaign->id);
 // Restauration d'une version : elle est recopiée dans le brouillon, puis passe par la simulation
 // et le motif comme toute nouvelle version. Rien n'est appliqué à la campagne ici.
 if ($restore && !$closed && $restore !== $current) {
-    if (!$DB->record_exists('ose_config', ['campaignid' => $campaign->id, 'version' => $restore])) {
+    if (!$known($restore)) {
         redirect($pageurl, get_string('error:configversionunknown', 'mod_ose'), null, \core\output\notification::NOTIFY_ERROR);
     }
     if ($confirm && confirm_sesskey()) {

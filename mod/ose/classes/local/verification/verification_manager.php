@@ -106,6 +106,8 @@ class verification_manager {
             'circuits' => $circuits,
             'default' => $settings->text('circuit_defaut'),
             'refuse' => $settings->text('circuit_refus'),
+            // Lignes qui portent une preuve, lues une fois pour toute la campagne au premier besoin.
+            'withfiles' => null,
         ];
     }
 
@@ -308,14 +310,23 @@ class verification_manager {
         $proposals = $tools->validator->propose($items);
         // Une mission dont le justificatif (lettre ou description de l'activité) manque n'est
         // jamais validée d'office : il fonde les eqTD saisis directement dans cette rubrique.
+        // Une déclaration traitée sur la base de l'initiale n'a pas de ligne déclarée : c'est alors la
+        // mission initiale qui doit être justifiée.
+        $tools->withfiles = $tools->withfiles ?? \mod_ose\local\activity\proof::campaign_files($campaignid);
         $unjustified = \mod_ose\local\activity\proof::missions_missing($campaignid, array_map(static function (array $item): int {
             return $item['declared'] ? (int) $item['declared']['id'] : 0;
-        }, $items));
+        }, $items), $tools->withfiles);
+        $unjustifiedinitial = \mod_ose\local\activity\proof::initial_missions_missing(
+            $campaignid,
+            array_map(static function (array $item): int {
+                return !$item['declared'] && $item['initial'] ? (int) $item['initial']['id'] : 0;
+            }, $items),
+            $tools->withfiles
+        );
         foreach ($items as $index => $item) {
-            if (
-                $item['declared'] && isset($unjustified[(int) $item['declared']['id']])
-                    && $proposals[$index][0] === vocabulary::STATUS_VALIDATED
-            ) {
+            $missing = $item['declared'] ? isset($unjustified[(int) $item['declared']['id']])
+                : ($item['initial'] && isset($unjustifiedinitial[(int) $item['initial']['id']]));
+            if ($missing && $proposals[$index][0] === vocabulary::STATUS_VALIDATED) {
                 $proposals[$index] = [vocabulary::STATUS_TOCHECK, '', $proposals[$index][2]];
             }
         }

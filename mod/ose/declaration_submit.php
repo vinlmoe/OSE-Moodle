@@ -124,6 +124,11 @@ if (($data = $form->get_data()) && !$counts[line_rules::STATUS_TOCONFIRM] && !$c
 }
 
 echo ose_page_header($cm, $context, $title);
+$missions = \mod_ose\local\activity\proof::agent_missions_missing((int) $campaign->id, (int) $agent->id);
+if ($missions) {
+    // La soumission reste possible ; la validation de ces missions attendra leur justificatif.
+    echo $OUTPUT->notification(get_string('submitmissionproofs', 'mod_ose', s(implode(', ', $missions))), 'warning', false);
+}
 if ($counts[line_rules::STATUS_TOCONFIRM] || $counts[line_rules::STATUS_INCOMPLETE]) {
     $links = [];
     foreach ([line_rules::STATUS_TOCONFIRM, line_rules::STATUS_INCOMPLETE] as $status) {

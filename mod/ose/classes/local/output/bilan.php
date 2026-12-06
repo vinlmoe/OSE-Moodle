@@ -77,6 +77,25 @@ class bilan {
         'status' => 'a.status, a.lastname, a.firstname, a.id'];
 
     /**
+     * Agents de la campagne dont la vérification n'est pas validée : ils restent hors des tableaux de
+     * bord, des bilans et des extraits CNECA, ce que les pages annoncent.
+     *
+     * @param int $campaignid Campagne.
+     * @return int
+     */
+    public static function unvalidated(int $campaignid): int {
+        global $DB;
+
+        return (int) $DB->count_records_sql(
+            "SELECT COUNT(1)
+               FROM {ose_agent} a
+          LEFT JOIN {ose_verif_agent} v ON v.agentid = a.id AND v.campaignid = a.campaignid
+              WHERE a.campaignid = :campaignid AND a.included = 1 AND (v.id IS NULL OR v.state <> :validated)",
+            ['campaignid' => $campaignid, 'validated' => verif::AGENT_VALIDATED]
+        );
+    }
+
+    /**
      * Agents d'une campagne qui ont un bilan, triés par nom (ou selon $sort).
      *
      * @param int $campaignid Campagne.
@@ -88,8 +107,11 @@ class bilan {
     public static function agents(int $campaignid, array $filters = [], string $sort = 'name', string $dir = 'ASC'): array {
         global $DB;
 
-        $where = ['a.campaignid = :campaignid', 'a.included = 1'];
-        $params = ['campaignid' => $campaignid, 'item' => vocabulary::RESULT_BILAN . vocabulary::BILAN_RETAINED,
+        // Seuls les agents dont la vérification est validée : les chiffres d'un agent encore en
+        // vérification ne sont pas arrêtés, et ne doivent ni entrer dans les tableaux ni partir à la CNECA.
+        $where = ['a.campaignid = :campaignid', 'a.included = 1', 'v.state = :validated'];
+        $params = ['campaignid' => $campaignid, 'validated' => verif::AGENT_VALIDATED,
+            'item' => vocabulary::RESULT_BILAN . vocabulary::BILAN_RETAINED,
             'kind' => campaign_calculator::KIND_VALIDATED, 'mode' => campaign_calculator::MODE_REALISED];
         if (!empty($filters['deptid'])) {
             $where[] = 'a.deptid = :deptid';
@@ -119,7 +141,7 @@ class bilan {
                   JOIN {ose_result} r ON r.agentid = a.id AND r.campaignid = a.campaignid AND r.kind = :kind
                        AND r.mode = :mode AND r.item = :item
              LEFT JOIN {ose_dept} d ON d.id = a.deptid
-             LEFT JOIN {ose_verif_agent} v ON v.agentid = a.id AND v.campaignid = a.campaignid
+                  JOIN {ose_verif_agent} v ON v.agentid = a.id AND v.campaignid = a.campaignid
                  WHERE " . implode(' AND ', $where) . "
               ORDER BY $order";
         return $DB->get_records_sql($sql, $params);

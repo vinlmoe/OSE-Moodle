@@ -14,6 +14,114 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
   les propositions P1 et P2 acceptées en lot, le recalcul sur une campagne clôturée, le
   justificatif de mission, la confidentialité des congés, la cohérence des sorties et les
   arbitrages ; feuille de route 0.21.1 à 0.24.0 ; suivi de l'audit précédent.
+- Audit du code par acteur, version 2.1 du rapport : corrections apportées en version 0.22.0,
+  constat par constat, avec les tests de régression.
+- Points à confirmer (`docs/prompts/README.md`) : lecture de B8 pour `hc_derogatoires`.
+
+## mod_ose 0.22.0 — 2026-12-06
+
+Version 2026122006, alpha. Correction de tous les constats de l'audit par acteur, version 2.0.
+
+### Schéma
+
+- `ose_arbitration.sealversion` : version du contenu scellé (1 = format antérieur, 2 = auteur,
+  agent, lignes visées et état d'annulation compris).
+- `ose_arbitration.revokeseal` : sceau propre à l'annulation d'un arbitrage.
+- `ose_mission.proofmode` : valeur par défaut explicite (vide).
+- Mise à niveau : les pièces versées sur des lignes de déclaration déjà supprimées sont retirées.
+- Jeu livré « 2025-2026 » : nouvelle variable `indicateur_total_realise`.
+
+### Règles particulières (P1 à P5)
+
+- Accepter en lot des propositions P1 ou P2 demande une valeur par proposition ; sans valeur,
+  l'acceptation est refusée. Le repère (forfait hebdomadaire, heures en excès) n'est plus jamais
+  retenu tel quel.
+- Arbitrage par règle : annulation et enregistrements d'un agent dans une seule transaction ;
+  un second congé en vigueur est refusé ; la valeur de congé est reprise du dernier arbitrage en
+  vigueur ; un P3 refusé par un concurrent n'est plus scellé ; valeur P2 strictement positive ;
+  séances P4 repérées par leur clé et décochées par défaut ; séance périmée refusée ; modèles
+  « ajustement » retirés ; page de comptes sans reconstruction des grilles.
+- Classeur de l'arbitrage par règle : colonne « Dernier arbitrage connu » ; une ligne dont
+  l'arbitrage a changé depuis l'export est rapportée en erreur.
+- Arbitrages : annulation conditionnelle sous verrou, jeton à usage unique et pièces jointes dans
+  la transaction, sceau étendu à l'auteur, à l'agent, aux lignes visées et à l'annulation.
+
+### Lecture seule et confidentialité
+
+- Une campagne clôturée refuse le recalcul en attente (confirmation et application) ; la
+  clôture est entravée tant qu'un recalcul est ouvert.
+- Les preuves ne se modifient plus sur une campagne clôturée ni sur une ligne ou un agent
+  validés ; chaque changement est inscrit à l'historique de la ligne, en transaction, avec
+  l'événement `line_proof_saved` et un contrôle de version (refus `error:proofstale`).
+- Les arbitrages de congé et de surcharge ne sont plus montrés à qui ne peut pas lire les données
+  sensibles (page de la déclaration, OSE individuel, PDF) ; la preuve n'est affichée qu'à qui
+  peut l'ouvrir.
+- La direction voit les rubriques 10 à 12 de toutes les déclarations.
+
+### Justificatif de mission
+
+- Une mission traitée sur la base de l'initiale exige son justificatif comme les autres.
+- Le catalogue refuse un libellé en double (casse, accents et espaces ignorés) et le
+  renommage d'une mission déjà citée ; un changement du justificatif exigé remet les agents
+  concernés en file de vérification.
+- Supprimer une ligne supprime ses fichiers de preuve (annoncé sur la confirmation).
+- L'agent voit le nombre de justificatifs manquants sur sa page d'arrivée, dans « Reste à
+  faire » et à la soumission.
+- La validation en lot écarte les missions sans justificatif et valide les autres ; une
+  décision de groupe les annonce.
+
+### Sorties de la direction
+
+- Tableau de bord, bilan, son export et tableau CNECA ne portent que sur les agents validés, avec
+  le nombre d'agents écartés ; la campagne ne passe à « validée » qu'avec tous ses agents
+  validés.
+- Un tableau CNECA certifié ne s'émet qu'une fois la campagne validée, par un bouton POST.
+- Avertissement quand des résultats datent d'une version antérieure du paramétrage, avec lien
+  vers le recalcul.
+- Colonnes d'avancement lues par `indicateur_total_realise` ; synthèse du prévisionnel accessible
+  depuis le tableau de bord.
+- Bouton « Vérification » réservé à qui a le droit ; prévisionnel exporté en flux ; listes du
+  tableau de bord et des exports paginées ; archives et extraits CNECA toujours différés ;
+  registre des arbitrages exporté en flux.
+
+### Paramétrage et nouvelle année
+
+- Le recalcul n'écrit plus les résultats d'un agent dont une ligne a été sautée ; il annonce le
+  nombre d'OSE individuels déjà mis à disposition qui changeraient.
+- Variables `champ_*` pour les champs écrits par le préremplissage et l'arbitrage ; les lignes
+  écartées faute de rubrique sont comptées au compte rendu.
+- Le validateur du paramétrage contrôle que les variables `rubrique_*`, `champ_*`, `circuit_*`,
+  `indicateur_*`, `contexte_*`, `realise_*`, `tc_ete_type` et `hp_type_ete` désignent un élément
+  existant.
+- Chargement du jeu livré après une page de confirmation, en une transaction ; paramétrage de
+  l'an passé revalidé à la copie (brouillon s'il est invalide) ; version inconnue signalée
+  proprement ; transitions du prévisionnel par un formulaire `moodleform`.
+
+### Fiabilité
+
+- Un changement de source ne se reprend qu'une fois (relu sous verrou, mise à jour
+  conditionnelle, événement `line_source_decided`) ; le dossier et les lignes du prévisionnel
+  sont protégés par un contrôle de version.
+- Événement `referential_changed` pour les écritures du référentiel (missions, affectations,
+  départements, sources attendues, dossier).
+- Les fichiers de preuve sont lus une fois par campagne ; caches de requête MUC au lieu de
+  caches statiques.
+- Une page n'envoie plus que les courriels qu'elle a mis en file ; l'arriéré reste à la tâche
+  planifiée.
+- Écritures des connecteurs et des règles Hyperplanning refusées hors POST ; fournisseur de
+  données personnelles complété (noms non rapprochés, tableaux CNECA) ; styles bornés à la
+  classe `ose-page` ; `locallib.php` allégé (trace de calcul en gabarit de rendu).
+
+### Agent et responsable
+
+- Réponses à une demande de confirmation : lien vers la ligne, page appelante, réponses passées.
+- Un seul appel par mise à disposition, même en cas de double envoi.
+- Liste du département triable et paginée.
+
+### Tests
+
+- `tasks_test.php` (recalcul, préremplissage, synchronisations) ; tests de régression pour
+  chaque constat ; `@covers` complétés.
 
 ## mod_ose 0.21.0 — 2026-12-06
 

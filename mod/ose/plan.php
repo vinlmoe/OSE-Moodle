@@ -129,6 +129,9 @@ if ($action === 'submit' && $editable && !optional_param('confirm', 0, PARAM_BOO
 
 if ($action !== '' && data_submitted() && confirm_sesskey()) {
     $lineid = optional_param('lineid', 0, PARAM_INT);
+    // Version de la ligne affichée ; vide (ancienne page) : pas de contrôle.
+    $stamp = optional_param('stamp', '', PARAM_ALPHANUM);
+    $stamp = $stamp === '' ? null : $stamp;
     $line = $lineid ? $DB->get_record('ose_plan_line', ['id' => $lineid, 'campaignid' => $campaign->id,
         'agentid' => $agent->id], '*', MUST_EXIST) : null;
     $message = '';
@@ -137,16 +140,16 @@ if ($action !== '' && data_submitted() && confirm_sesskey()) {
             plan_manager::submit($campaign, $agent);
             $message = get_string('plansubmitted', 'mod_ose');
         } else if ($action === 'delete' && $editable && $line) {
-            plan_manager::delete($campaign, $line);
+            plan_manager::delete($campaign, $line, $stamp);
             $message = get_string('planlinedeleted', 'mod_ose');
         } else if ($action === 'restore' && $editable && $line) {
-            plan_manager::restore($campaign, $line);
+            plan_manager::restore($campaign, $line, $stamp);
             $message = get_string('planlinerestored', 'mod_ose');
         } else if ($action === 'accept' && $decidable && $line) {
-            plan_manager::decide($campaign, $line, true);
+            plan_manager::decide($campaign, $line, true, '', $stamp);
             $message = get_string('planlineaccepted', 'mod_ose');
         } else if ($action === 'reject' && $decidable && $line) {
-            plan_manager::decide($campaign, $line, false, optional_param('reason', '', PARAM_TEXT));
+            plan_manager::decide($campaign, $line, false, optional_param('reason', '', PARAM_TEXT), $stamp);
             $message = get_string('planlinerejected', 'mod_ose');
         } else if ($action === 'acceptall' && $decidable) {
             $pendings = $DB->get_records('ose_plan_line', ['planid' => $plan->id, 'state' => plan_manager::LINE_PENDING]);
@@ -279,18 +282,41 @@ foreach ($settings->rubrics() as $rubricid => $rubric) {
             }
             $actions .= ose_render_actions($links, 'btn btn-sm btn-secondary mr-1 mb-1');
             if ($line->deleted || ($line->origin === plan_manager::ORIGIN_ADMIN && $line->state !== plan_manager::LINE_ADMIN)) {
-                $actions .= plan_post_button($pageurl, 'restore', $line->id, get_string('planrestore', 'mod_ose'));
+                $actions .= plan_post_button(
+                    $pageurl,
+                    'restore',
+                    $line->id,
+                    get_string('planrestore', 'mod_ose'),
+                    'btn-secondary',
+                    plan_manager::stamp($line)
+                );
             } else if (plan_manager::allowed($campaign, 'delete', $rubricid, $line)) {
-                $actions .= plan_post_button($pageurl, 'delete', $line->id, get_string('delete'));
+                $actions .= plan_post_button(
+                    $pageurl,
+                    'delete',
+                    $line->id,
+                    get_string('delete'),
+                    'btn-secondary',
+                    plan_manager::stamp($line)
+                );
             }
         }
         if ($decidable && $line->state === plan_manager::LINE_PENDING) {
             $pending++;
-            $actions .= plan_post_button($pageurl, 'accept', $line->id, get_string('planaccept', 'mod_ose'), 'btn-success');
+            $actions .= plan_post_button(
+                $pageurl,
+                'accept',
+                $line->id,
+                get_string('planaccept', 'mod_ose'),
+                'btn-success',
+                plan_manager::stamp($line)
+            );
             $actions .= html_writer::start_tag('form', ['method' => 'post', 'action' => $pageurl->out(false),
                 'class' => 'form-inline d-inline-flex mb-1']);
             $actions .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'sesskey', 'value' => sesskey()]);
             $actions .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'action', 'value' => 'reject']);
+            $actions .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'stamp',
+                'value' => plan_manager::stamp($line)]);
             $actions .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'lineid', 'value' => $line->id]);
             $actions .= html_writer::empty_tag('input', ['type' => 'text', 'name' => 'reason', 'required' => 'required',
                 'class' => 'form-control form-control-sm mr-1', 'placeholder' => get_string('planreason', 'mod_ose'),
@@ -384,10 +410,21 @@ echo $OUTPUT->footer();
  * @param int $lineid Ligne, ou 0.
  * @param string $label Libellé.
  * @param string $class Classe du bouton.
+ * @param string $stamp Version de la ligne affichée (plan_manager::stamp()), vide sans contrôle.
  * @return string HTML
  */
-function plan_post_button(moodle_url $url, string $action, int $lineid, string $label, string $class = 'btn-secondary'): string {
+function plan_post_button(
+    moodle_url $url,
+    string $action,
+    int $lineid,
+    string $label,
+    string $class = 'btn-secondary',
+    string $stamp = ''
+): string {
     $html = html_writer::start_tag('form', ['method' => 'post', 'action' => $url->out(false), 'class' => 'd-inline']);
+    if ($stamp !== '') {
+        $html .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'stamp', 'value' => $stamp]);
+    }
     $html .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'sesskey', 'value' => sesskey()]);
     $html .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'action', 'value' => $action]);
     $html .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'lineid', 'value' => $lineid]);

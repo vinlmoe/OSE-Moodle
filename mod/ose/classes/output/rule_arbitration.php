@@ -117,8 +117,10 @@ class rule_arbitration implements renderable, templatable {
                 $lines[] = [
                     'name' => 'line[' . $proposalid . '_' . $lineid . ']',
                     'label' => $label,
-                    // Les lignes visées par le repère sont cochées ; le validateur décoche ce qu'il écarte.
-                    'checked' => $this->input ? !empty($this->input['lines'][$proposalid][$lineid]) : true,
+                    // Les lignes désignées par un repère P3 sont cochées, le validateur décoche ce qu'il
+                    // écarte ; les lignes de surcharge (P2) et les séances (P4) se cochent une à une.
+                    'checked' => $this->input ? !empty($this->input['lines'][$proposalid][$lineid])
+                        : $this->kind === proposals::P3,
                 ];
             }
             $prefill = $proposal ? get_string('prefillproposalstate_' . $proposal->state, 'mod_ose') : '–';
@@ -129,8 +131,12 @@ class rule_arbitration implements renderable, templatable {
             $rows[] = [
                 'proposalid' => $proposalid,
                 'agent' => $name,
+                // Le dossier de l'agent ramène à la grille de la règle, et non à la file de vérification.
                 'agenturl' => (new moodle_url('/mod/ose/verify_agent.php', $this->base
-                    + ['agentid' => $row->agent->id]))->out(false),
+                    + ['agentid' => $row->agent->id, 'returnurl' => (new moodle_url(
+                        '/mod/ose/arbitrate_rule.php',
+                        $this->base + ['kind' => $this->kind]
+                    ))->out_as_local_url(false)]))->out(false),
                 'status' => (string) $row->agent->status,
                 'summary' => $row->summary,
                 'prefill' => $prefill,

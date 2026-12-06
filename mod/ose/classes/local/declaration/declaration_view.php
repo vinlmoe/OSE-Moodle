@@ -89,14 +89,18 @@ class declaration_view {
     }
 
     /**
-     * La personne lit-elle toutes les déclarations (gestion, vérification, RH) ?
+     * La personne lit-elle toutes les déclarations (gestion, vérification, RH, direction) ?
      *
      * @param \context_module $context Contexte.
      * @param int $userid Personne.
      * @return bool
      */
     public static function reads_all(\context_module $context, int $userid): bool {
-        return has_any_capability(['mod/ose:managehr', 'mod/ose:managecampaign', 'mod/ose:verify'], $context, $userid);
+        return has_any_capability(
+            ['mod/ose:managehr', 'mod/ose:managecampaign', 'mod/ose:verify', 'mod/ose:viewall'],
+            $context,
+            $userid
+        );
     }
 
     /**
@@ -167,6 +171,13 @@ class declaration_view {
                 $url = new \moodle_url('/mod/ose/declaration.php', $params + ['tab' => self::TAB_TODO, 'filter' => $status]);
                 $text = \html_writer::span((string) $counts[$status], '', ['data-ose-todo-count' => $status]);
                 $items[] = \html_writer::link($url, get_string('todo_' . $status, 'mod_ose', $text));
+            }
+            $missions = \mod_ose\local\activity\proof::agent_missions_missing((int) $campaign->id, (int) $access->agent->id);
+            if ($missions) {
+                $items[] = \html_writer::link(
+                    new \moodle_url('/mod/ose/declaration.php', $params + ['tab' => \mod_ose\local\prefill\line_builder::MISSIONS]),
+                    get_string('todo_missionproofs', 'mod_ose', count($missions))
+                );
             }
             $html .= \html_writer::tag(
                 'p',

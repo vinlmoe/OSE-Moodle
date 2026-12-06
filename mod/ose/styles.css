@@ -72,25 +72,25 @@
 
 /* Contrastes (WCAG AA, 4,5:1) : identifiants en code sur les lignes grisées des tableaux, messages
    d'erreur sur les lignes signalées. */
-.path-mod-ose #region-main .generaltable code,
-.path-mod-ose #region-main .ose-calc-trace code {
+.ose-page .generaltable code,
+.ose-page .ose-calc-trace code {
     color: #a3135a;
 }
 
 /* Message d'erreur d'une cellule ou d'une ligne : rouge sombre, lisible aussi sur le fond
    orangé ou rosé d'une ligne en anomalie (.text-danger de Bootstrap, imposé, ne l'est pas). */
-.path-mod-ose #region-main .ose-error-text {
+.ose-page .ose-error-text {
     color: #96220f;
 }
 
 /* Petits écrans : les champs, graphiques et listes de définitions tiennent dans la largeur. */
-.path-mod-ose #region-main input.form-control,
-.path-mod-ose #region-main select.custom-select,
-.path-mod-ose #region-main canvas {
+.ose-page input.form-control,
+.ose-page select.custom-select,
+.ose-page canvas {
     max-width: 100%;
 }
 
-.path-mod-ose #region-main dl.row {
+.ose-page dl.row {
     margin-left: 0;
     margin-right: 0;
 }
@@ -102,7 +102,7 @@
 }
 
 /* Liste à choix multiple vide (aucune activité à lire) : elle reste une cible visible. */
-.path-mod-ose #region-main select[multiple] {
+.ose-page select[multiple] {
     min-height: 6rem;
     min-width: 12rem;
 }
@@ -110,7 +110,7 @@
 /* Téléphone : champs du formulaire des missions sur toute la largeur, en-tête de la synthèse de la
    déclaration sans les marges négatives de la grille. */
 @media (max-width: 575.98px) {
-    .path-mod-ose #region-main .ose-mission-form .form-control {
+    .ose-page .ose-mission-form .form-control {
         display: block;
         width: 100%;
         margin-right: 0;
@@ -118,12 +118,12 @@
 }
 
 @media (max-width: 767.98px) {
-    .path-mod-ose #region-main .ose-summary-head {
+    .ose-page .ose-summary-head {
         margin-left: 0;
         margin-right: 0;
     }
 
-    .path-mod-ose #region-main .ose-summary-head > [class*="col-"] {
+    .ose-page .ose-summary-head > [class*="col-"] {
         padding-left: 0;
         padding-right: 0;
     }
@@ -135,6 +135,6 @@
 }
 
 /* Empreinte SHA-256 d'un arbitrage ou d'une pièce : coupée où il faut, sans élargir le tableau. */
-.path-mod-ose #region-main .ose-hash {
+.ose-page .ose-hash {
     word-break: break-all;
 }

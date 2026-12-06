@@ -123,10 +123,11 @@ if ($format === 'png' && class_exists('Imagick')) {
     die();
 }
 $title = get_string('cnecapdftitle', 'mod_ose', format_string($campaign->label));
-$template = ose_cneca_template($table, $title);
+$template = \mod_ose\local\output\cneca::template($table, $title);
 if ($format === 'print') {
     // Gabarit HTML imprimable : le navigateur l'imprime ou l'enregistre en image.
     $PAGE->set_pagelayout('embedded');
+    $PAGE->add_body_class('ose-page');
     echo $OUTPUT->header();
     echo html_writer::tag('h2', s($title));
     $dept = $agent->deptid ? (string) $DB->get_field('ose_dept', 'name', ['id' => $agent->deptid]) : '';
@@ -210,7 +211,7 @@ if ($editions) {
 $previous = cneca::previous($campaign, $agent);
 if ($previous) {
     echo $OUTPUT->heading(get_string('cnecaprevious', 'mod_ose', format_string($previous['campaign']->label)), 3);
-    echo $OUTPUT->render_from_template('mod_ose/cneca_table', ose_cneca_template($previous));
+    echo $OUTPUT->render_from_template('mod_ose/cneca_table', \mod_ose\local\output\cneca::template($previous));
 }
 
 // Ventilation ligne à ligne, pour le validateur.

@@ -62,6 +62,10 @@ class provider implements
             'ose_import' => ['userid', 'filename', 'report'],
             'ose_source_batch' => ['userid', 'filename', 'content', 'rejectreason', 'decidedby', 'timesubmitted'],
             'ose_source_line' => ['agentid', 'rawname', 'data'],
+            // Nom d'une personne lu dans une source sans agent correspondant : il n'est rattaché à
+            // aucun utilisateur et disparaît avec l'instance. Les lancements de publication
+            // (ose_publish_run) ne portent aucune donnée personnelle et ne sont pas déclarés.
+            'ose_unmatched' => ['rawname', 'source', 'linerefs'],
             'ose_notification' => ['userid', 'type', 'timesent'],
             'ose_mail_template' => ['usermodified', 'timemodified'],
             'ose_hp_rule' => ['usermodified', 'timemodified'],
@@ -565,6 +569,7 @@ class provider implements
                 $writer->export_data([get_string('privacy:path:activities', 'mod_ose')], (object) $activities);
             }
             self::export_proofs($writer, $context, $oseid, (int) $user->id);
+            self::export_cneca_files($writer, $oseid, (int) $user->id);
 
             $entries = [];
             foreach ($DB->get_records('ose_log', ['oseid' => $oseid, 'userid' => $user->id], 'timecreated, id') as $row) {
@@ -742,6 +747,31 @@ class provider implements
     }
 
     /**
+     * Ses tableaux CNECA édités (PDF), une édition par dossier.
+     *
+     * @param \core_privacy\local\request\content_writer $writer Écrivain.
+     * @param int $oseid Instance.
+     * @param int $userid Utilisateur.
+     */
+    private static function export_cneca_files($writer, int $oseid, int $userid): void {
+        global $DB;
+
+        $sql = "SELECT e.id
+                  FROM {ose_cneca_edition} e
+                  JOIN {ose_agent} a ON a.id = e.agentid
+                  JOIN {ose_campaign} c ON c.id = e.campaignid
+                 WHERE c.oseid = :oseid AND a.userid = :userid";
+        foreach ($DB->get_fieldset_sql($sql, ['oseid' => $oseid, 'userid' => $userid]) as $editionid) {
+            $writer->export_area_files(
+                [get_string('privacy:path:cneca', 'mod_ose'), (string) $editionid],
+                'mod_ose',
+                \mod_ose\local\output\cneca::AREA,
+                (int) $editionid
+            );
+        }
+    }
+
+    /**
      * Contexte du module d'une instance.
      *
      * @param int $oseid Instance.
@@ -811,6 +841,12 @@ class provider implements
             [$sql, $params] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, $field);
             return ["$field $sql", $params];
         };
+
+        // Les noms lus dans les sources sans agent ne sont rattachés à personne : ils partent avec
+        // l'effacement de toute l'instance.
+        if ($userids === null) {
+            $DB->delete_records_select('ose_unmatched', "campaignid $campsql", $campparams);
+        }
 
         // Ce qui appartient à l'agent : effacé.
         [$usersql, $userparams] = $who('userid');

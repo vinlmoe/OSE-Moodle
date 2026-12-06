@@ -288,13 +288,23 @@ class request_manager {
      *
      * @param int $campaignid Campagne.
      * @param int $userid Destinataire.
+     * @param string[] $states États retenus (par défaut, les demandes ouvertes).
      * @return \stdClass[]
      */
-    public static function for_user(int $campaignid, int $userid): array {
+    public static function for_user(int $campaignid, int $userid, array $states = [vocabulary::REQUEST_OPEN]): array {
         global $DB;
 
-        return $DB->get_records('ose_confirm_request', ['campaignid' => $campaignid, 'userid' => $userid,
-            'state' => vocabulary::REQUEST_OPEN], 'timecreated');
+        if (!$states) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal($states, SQL_PARAMS_NAMED, 'st');
+
+        return $DB->get_records_select(
+            'ose_confirm_request',
+            "campaignid = :campaignid AND userid = :userid AND state $insql",
+            $params + ['campaignid' => $campaignid, 'userid' => $userid],
+            'timecreated, id'
+        );
     }
 
     /** Colonnes triables de la liste des demandes. */

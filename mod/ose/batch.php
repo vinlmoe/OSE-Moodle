@@ -240,3 +240,20 @@ if (count($history) > 1) {
 }
 
 echo $OUTPUT->footer();
+
+/**
+ * Liens vers les fichiers d'un lot de dépôt.
+ *
+ * @param context $context Contexte de l'activité.
+ * @param int $batchid Lot.
+ * @param string $area Zone de fichiers.
+ * @return string[] Liens HTML.
+ */
+function ose_batch_file_links(context $context, int $batchid, string $area): array {
+    $links = [];
+    foreach (get_file_storage()->get_area_files($context->id, 'mod_ose', $area, $batchid, 'filename', false) as $file) {
+        $url = moodle_url::make_pluginfile_url($context->id, 'mod_ose', $area, $batchid, '/', $file->get_filename(), true);
+        $links[] = html_writer::link($url, s($file->get_filename()));
+    }
+    return $links;
+}

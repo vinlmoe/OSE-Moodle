@@ -137,7 +137,7 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $arbitrations = new backup_nested_element('arbitrations');
         $arbitration = new backup_nested_element('arbitration', ['id'], ['agentid', 'type', 'ref', 'verifids', 'rubric', 'data',
             'eqtd', 'circuit', 'reason', 'model', 'previous', 'userid', 'timecreated', 'revoked', 'revokedby', 'timerevoked',
-            'revokereason', 'aids', 'seal']);
+            'revokereason', 'aids', 'seal', 'sealversion', 'revokeseal']);
         $arbitrationpieces = new backup_nested_element('arbitrationpieces');
         $arbitrationpiece = new backup_nested_element('arbitrationpiece', ['id'], ['agentid', 'filename', 'filesize', 'mimetype',
             'description', 'sha256', 'chain', 'userid', 'timecreated']);

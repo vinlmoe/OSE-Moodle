@@ -78,6 +78,7 @@ if ($retry && data_submitted() && confirm_sesskey()) {
 }
 
 echo ose_page_header($cm, $context, get_string('exportsof', 'mod_ose', format_string($campaign->label)));
+echo ose_render_stale_results($cm, $context, $campaign);
 
 // Nouvel export : sorte et périmètre.
 $kinds = [];
@@ -104,7 +105,8 @@ $form .= html_writer::empty_tag('input', ['type' => 'submit', 'class' => 'btn bt
 $form .= html_writer::end_tag('form');
 echo $form;
 
-$exports = export_manager::list((int) $campaign->id);
+$page = optional_param('page', 0, PARAM_INT);
+$exports = export_manager::list((int) $campaign->id, '', $page, OSE_LIST_PERPAGE);
 if (!$exports) {
     echo $OUTPUT->notification(get_string('exportsempty', 'mod_ose'), 'info');
     echo $OUTPUT->footer();
@@ -148,4 +150,5 @@ foreach ($exports as $export) {
     ];
 }
 echo html_writer::div(html_writer::table($table), 'table-responsive');
+echo $OUTPUT->paging_bar(export_manager::count((int) $campaign->id), $page, OSE_LIST_PERPAGE, $pageurl);
 echo $OUTPUT->footer();

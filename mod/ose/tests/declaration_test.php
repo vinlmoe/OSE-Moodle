@@ -42,6 +42,10 @@ use mod_ose\local\prefill\settings;
  * @covers    \mod_ose\local\declaration\declaration_manager
  * @covers    \mod_ose\external\save_line
  * @covers    \mod_ose\local\declaration\declaration_view
+ * @covers    \mod_ose\local\declaration\synthesis
+ * @covers    \mod_ose\local\declaration\line_store
+ * @covers    \mod_ose\local\declaration\line_presenter
+ * @covers    \mod_ose\local\declaration\declaration_xlsx
  */
 final class declaration_test extends \advanced_testcase {
     /** @var \stdClass Instance. */
@@ -285,7 +289,18 @@ final class declaration_test extends \advanced_testcase {
         $this->assertSame('Oui', $data['previsionnel']);
 
         $added = $this->reload($result->line);
+        // Les pièces versées sur une ligne supprimée partent avec elle (audit A5).
+        $modulecontext = \mod_ose\local\campaign_manager::context((int) $this->campaign->oseid);
+        get_file_storage()->create_file_from_string(['contextid' => $modulecontext->id, 'component' => 'mod_ose',
+            'filearea' => \mod_ose\local\activity\proof::AREA, 'itemid' => $added->id, 'filepath' => '/',
+            'filename' => 'lettre.pdf'], '%PDF-1.4');
         $editor->delete((int) $added->id, (int) $added->version, (int) $this->users['A']->id);
+        $this->assertTrue(get_file_storage()->is_area_empty(
+            $modulecontext->id,
+            'mod_ose',
+            \mod_ose\local\activity\proof::AREA,
+            (int) $added->id
+        ));
         try {
             $editor->delete((int) $this->lines['done']->id, 1, (int) $this->users['A']->id);
             $this->fail('A pre-filled line cannot be deleted.');

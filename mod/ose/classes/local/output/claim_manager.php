@@ -83,6 +83,9 @@ class claim_manager {
         if ($days !== null) {
             return $now + max(0, (int) $days) * DAYSECS;
         }
+        // Repli conservé pour les paramétrages enregistrés avant la 0.16.0 (décembre 2026), qui
+        // n'ont que « delai_reclamation_mois » ; le jeu livré n'a plus que « delai_appel_jours ».
+        // Les campagnes 2025-2026 clôturées, le repli pourra être retiré.
         $months = (int) ($settings->number('delai_reclamation_mois') ?? 0);
         return $months > 0 ? strtotime('+' . $months . ' months', $now) : $now;
     }
@@ -282,20 +285,35 @@ class claim_manager {
         if (trim($message) === '') {
             throw new \moodle_exception('error:claimempty', 'mod_ose');
         }
-        if ((!$onbehalf && !individual::is_own($agent, $userid)) || !self::can_open($agent)) {
+        if (!$onbehalf && !individual::is_own($agent, $userid)) {
             throw new \moodle_exception('error:claimclosed', 'mod_ose');
         }
-        $now = time();
-        $published = individual::published((int) $campaign->id, (int) $agent->id);
-        $claim = (object) ['campaignid' => $campaign->id, 'agentid' => $agent->id, 'individualid' => $published->id,
-            'state' => self::STATE_OPEN, 'userid' => $userid, 'filedby' => $onbehalf ? $userid : 0, 'decision' => null,
-            'decidedby' => 0, 'timedecided' => 0, 'timecreated' => $now, 'timemodified' => $now];
-        $transaction = $DB->start_delegated_transaction();
-        $claim->id = $DB->insert_record('ose_claim', $claim);
-        self::add_message($claim, $userid, $message);
-        journal::add((int) $campaign->oseid, (int) $campaign->id, 'appeal_opened', 'agent', (int) $agent->id, [
-            'claim' => (int) $claim->id, 'onbehalf' => $onbehalf], $userid);
-        $transaction->allow_commit();
+        // Sous le verrou de l'agent, la possibilité d'ouvrir est relue : deux envois simultanés (double
+        // clic, agent et gestionnaire) n'ouvrent pas deux appels.
+        $claim = \mod_ose\local\declaration\declaration_manager::locked((int) $agent->id, function () use (
+            $campaign,
+            $agent,
+            $message,
+            $userid,
+            $onbehalf,
+            $DB
+        ): \stdClass {
+            if (!self::can_open($agent)) {
+                throw new \moodle_exception('error:claimclosed', 'mod_ose');
+            }
+            $now = time();
+            $published = individual::published((int) $campaign->id, (int) $agent->id);
+            $claim = (object) ['campaignid' => $campaign->id, 'agentid' => $agent->id, 'individualid' => $published->id,
+                'state' => self::STATE_OPEN, 'userid' => $userid, 'filedby' => $onbehalf ? $userid : 0, 'decision' => null,
+                'decidedby' => 0, 'timedecided' => 0, 'timecreated' => $now, 'timemodified' => $now];
+            $transaction = $DB->start_delegated_transaction();
+            $claim->id = $DB->insert_record('ose_claim', $claim);
+            self::add_message($claim, $userid, $message);
+            journal::add((int) $campaign->oseid, (int) $campaign->id, 'appeal_opened', 'agent', (int) $agent->id, [
+                'claim' => (int) $claim->id, 'onbehalf' => $onbehalf], $userid);
+            $transaction->allow_commit();
+            return $claim;
+        });
         verification_manager::trigger(\mod_ose\event\claim_opened::class, $campaign, (int) $agent->id, (int) $claim->id);
         return $claim;
     }
@@ -348,7 +366,7 @@ class claim_manager {
             mailer::queue($campaign, mailer::TYPE_CLAIMREPLY, 0, (int) $agent->userid, $messageid);
         }
         $transaction->allow_commit();
-        mailer::send_pending((int) $campaign->id);
+        mailer::send_queued((int) $campaign->id);
     }
 
     /**
@@ -410,7 +428,7 @@ class claim_manager {
         } finally {
             $lock->release();
         }
-        mailer::send_pending((int) $campaign->id);
+        mailer::send_queued((int) $campaign->id);
         verification_manager::trigger(
             \mod_ose\event\claim_decided::class,
             $campaign,

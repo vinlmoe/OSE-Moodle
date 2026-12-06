@@ -49,6 +49,7 @@ use mod_ose\local\source\analyser;
  * @covers    \mod_ose\form\mission_assign_form
  * @covers    \mod_ose\local\connector\missions_connector
  * @covers    \mod_ose\local\connector\stage_connector
+ * @covers    \mod_ose\local\activity\ripec_c2
  * @covers    \mod_ose\local\connector\these_connector
  * @covers    \mod_ose\api\activity_tables
  * @covers    \mod_ose\privacy\provider
@@ -694,5 +695,102 @@ final class activity_test extends \advanced_testcase {
         }
         $this->expectException(\required_capability_exception::class);
         \mod_ose\external\get_thesis_roles::execute((int) $this->ose->cmid);
+    }
+
+    /**
+     * Justificatif de mission (audit A1 à A5) : une mission qui demande la description de l'activité
+     * signale la ligne tant qu'elle manque ; l'enregistrement est tracé dans l'historique de la
+     * ligne, refusé sur une empreinte périmée, puis figé une fois l'agent validé. Le catalogue
+     * refuse deux missions de même libellé et le renommage d'une mission déjà déclarée.
+     */
+    public function test_mission_proof(): void {
+        global $DB;
+
+        [$agent, $user] = $this->agent_with_user('Garnier');
+        $context = \context_module::instance($this->ose->cmid);
+        $sink = $this->redirectEvents();
+        $missionid = mission_manager::save_mission($this->campaign, ['label' => 'Référent handicap', 'eqtd' => '12',
+            'proofmode' => proof::MISSION_ACTIVITY], 2);
+        // Une modification du référentiel est un événement Moodle (audit G8).
+        $events = array_values(array_filter($sink->get_events(), static function ($event): bool {
+            return $event instanceof \mod_ose\event\referential_changed;
+        }));
+        $sink->close();
+        $this->assertCount(1, $events);
+        $this->assertSame('missions', $events[0]->other['what']);
+        $this->assertSame('Référent handicap', $events[0]->other['item']);
+        $line = $this->generator->create_declaration_line($this->campaign, $agent, ['mission' => 'referent  HANDICAP',
+            'eqtd' => '12'], 'missions');
+        $this->assertSame(
+            [(int) $line->id => $line->ref],
+            proof::missions_missing((int) $this->campaign->id, [$line->id]),
+            'Le libellé est rapproché du catalogue sans tenir compte des accents, de la casse ni des espaces.'
+        );
+        $this->assertSame([(int) $line->id => $line->ref], proof::agent_missions_missing(
+            (int) $this->campaign->id,
+            (int) $agent->id
+        ));
+
+        // Enregistrement : tracé, puis la ligne n'est plus signalée.
+        $stamp = proof::stamp((int) $context->id, $line);
+        proof::save(
+            $context,
+            $this->campaign,
+            $agent,
+            (int) $line->id,
+            null,
+            'Suivi de quatre étudiants',
+            $stamp,
+            (int) $user->id
+        );
+        $this->assertSame([], proof::missions_missing((int) $this->campaign->id, [$line->id]));
+        $history = $DB->get_record('ose_line_history', ['lineid' => $line->id, 'action' => 'proof'], '*', MUST_EXIST);
+        $this->assertSame('', json_decode($history->olddata, true)['proofnote']);
+        $this->assertSame('Suivi de quatre étudiants', json_decode($history->newdata, true)['proofnote']);
+        $this->assertTrue($DB->record_exists('ose_log', ['action' => 'proof_saved', 'objectid' => $line->id]));
+
+        // Une seconde personne partie du même affichage ne recouvre pas la première.
+        try {
+            proof::save($context, $this->campaign, $agent, (int) $line->id, null, 'Autre texte', $stamp, (int) $user->id);
+            $this->fail('Une empreinte périmée est refusée.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:proofstale', $e->errorcode);
+        }
+
+        // L'agent validé : le justificatif fonde des eqTD retenus, il est figé.
+        $DB->insert_record('ose_verif_agent', (object) ['campaignid' => $this->campaign->id, 'agentid' => $agent->id,
+            'state' => \mod_ose\local\verification\vocabulary::AGENT_VALIDATED, 'timemodified' => time()]);
+        $fresh = $DB->get_record('ose_line', ['id' => $line->id]);
+        $this->assertTrue(proof::frozen($this->campaign, $fresh));
+        try {
+            proof::save(
+                $context,
+                $this->campaign,
+                $agent,
+                (int) $line->id,
+                null,
+                'Modifié après validation',
+                proof::stamp((int) $context->id, $fresh),
+                (int) $user->id
+            );
+            $this->fail('Un justificatif figé ne se modifie plus.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:prooffrozen', $e->errorcode);
+        }
+
+        // Catalogue : libellé en double refusé, renommage d'une mission déclarée refusé.
+        try {
+            mission_manager::save_mission($this->campaign, ['label' => 'REFERENT handicap'], 2);
+            $this->fail('Deux missions de même libellé seraient indiscernables.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:missionlabelduplicate', $e->errorcode);
+        }
+        try {
+            mission_manager::save_mission($this->campaign, ['id' => $missionid, 'label' => 'Référente handicap',
+                'proofmode' => proof::MISSION_ACTIVITY], 2);
+            $this->fail('Renommer détacherait la ligne déclarée de son justificatif.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:missionrenameused', $e->errorcode);
+        }
     }
 }

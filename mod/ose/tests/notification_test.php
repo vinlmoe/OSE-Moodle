@@ -246,6 +246,31 @@ final class notification_test extends \advanced_testcase {
     }
 
     /**
+     * La requête qui inscrit des envois n'expédie que les siens (audit T4) : l'arriéré laissé par
+     * d'autres reste à la tâche planifiée, qui l'envoie ensuite.
+     */
+    public function test_request_sends_only_its_own(): void {
+        global $DB;
+
+        $this->campaign = $this->generator->transition($this->campaign, campaign_manager::STATE_COLLECTE);
+        mailer::send_pending();
+        $this->sink->clear();
+        // Un envoi en attente d'une autre requête (inscrit directement, hors de celle-ci).
+        $backlog = $DB->insert_record('ose_notification', (object) ['oseid' => $this->ose->id,
+            'campaignid' => $this->campaign->id, 'type' => mailer::TYPE_REMINDER, 'sourcedefid' => $this->sourcedef->id,
+            'userid' => $this->head->id, 'refkey' => 42, 'status' => mailer::STATUS_PENDING, 'timecreated' => time()]);
+
+        $this->assertSame(2, mailer::remind($this->campaign, [$this->sourcedef]));
+        $this->assertCount(2, $this->sink->get_messages(), 'Seuls les deux rappels de la requête partent.');
+        $this->assertSame(mailer::STATUS_PENDING, $DB->get_field('ose_notification', 'status', ['id' => $backlog]));
+        $this->assertSame(0, mailer::send_queued((int) $this->campaign->id), 'La liste de la requête est vidée.');
+
+        $this->sink->clear();
+        $this->assertSame(1, mailer::send_pending());
+        $this->assertSame(mailer::STATUS_SENT, $DB->get_field('ose_notification', 'status', ['id' => $backlog]));
+    }
+
+    /**
      * Un texte personnalisé remplace celui par défaut ; on peut y revenir.
      */
     public function test_custom_template(): void {

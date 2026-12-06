@@ -58,14 +58,58 @@ class proof {
     /** Justificatifs possibles d'une mission. */
     const MISSION_MODES = [self::MISSION_NONE, self::MISSION_LETTER, self::MISSION_ACTIVITY, self::MISSION_EITHER];
 
-    /** @var array[] Campagne => libellé de mission en minuscules => justificatif attendu. */
-    private static $modes = [];
+    /**
+     * Cache de la requête : campagne => libellé normalisé => justificatif attendu. Un cache de
+     * requête Moodle, et non une propriété statique, pour qu'il ne survive ni d'un test à l'autre ni
+     * d'une tâche longue à la suivante.
+     *
+     * @return \cache
+     */
+    private static function cache(): \cache {
+        return \cache::make_from_params(\cache_store::MODE_REQUEST, 'mod_ose', 'proofmodes');
+    }
 
     /**
      * Oublie les justificatifs lus : à appeler quand le catalogue des missions change.
      */
     public static function reset(): void {
-        self::$modes = [];
+        self::cache()->purge();
+    }
+
+    /**
+     * Libellé de mission normalisé : sans casse, sans accents, espaces réduits. C'est par lui qu'une
+     * ligne est rapprochée du catalogue.
+     *
+     * @param string $label Libellé.
+     * @return string
+     */
+    public static function normalise(string $label): string {
+        $label = \core_text::specialtoascii(trim($label));
+        return \core_text::strtolower((string) preg_replace('/\s+/u', ' ', $label));
+    }
+
+    /**
+     * Justificatifs exigés par le catalogue d'une campagne.
+     *
+     * @param int $campaignid Campagne.
+     * @return string[] Libellé normalisé => justificatif attendu.
+     */
+    public static function modes(int $campaignid): array {
+        global $DB;
+
+        $cache = self::cache();
+        $modes = $cache->get($campaignid);
+        if ($modes === false) {
+            $modes = [];
+            $missions = $DB->get_records('ose_mission', ['campaignid' => $campaignid], 'id', 'id, label, proofmode');
+            foreach ($missions as $mission) {
+                if ((string) $mission->proofmode !== self::MISSION_NONE) {
+                    $modes[self::normalise((string) $mission->label)] = (string) $mission->proofmode;
+                }
+            }
+            $cache->set($campaignid, $modes);
+        }
+        return $modes;
     }
 
     /**
@@ -75,24 +119,11 @@ class proof {
      * @return string Un des MISSION_*, MISSION_NONE pour une autre rubrique ou une mission hors catalogue.
      */
     public static function mission_mode(\stdClass $line): string {
-        global $DB;
-
         if ((string) $line->rubric !== line_builder::MISSIONS || empty($line->campaignid)) {
             return self::MISSION_NONE;
         }
-        $campaignid = (int) $line->campaignid;
-        if (!isset(self::$modes[$campaignid])) {
-            self::$modes[$campaignid] = [];
-            $missions = $DB->get_records('ose_mission', ['campaignid' => $campaignid], 'id', 'id, label, proofmode');
-            foreach ($missions as $mission) {
-                if ((string) $mission->proofmode !== self::MISSION_NONE) {
-                    self::$modes[$campaignid][\core_text::strtolower(trim($mission->label))] = (string) $mission->proofmode;
-                }
-            }
-        }
         $data = (array) json_decode((string) $line->data, true);
-        $label = \core_text::strtolower(trim((string) ($data['mission'] ?? '')));
-        return self::$modes[$campaignid][$label] ?? self::MISSION_NONE;
+        return self::modes((int) $line->campaignid)[self::normalise((string) ($data['mission'] ?? ''))] ?? self::MISSION_NONE;
     }
 
     /**
@@ -135,18 +166,18 @@ class proof {
     }
 
     /**
-     * Références des lignes d'un agent dont le justificatif de mission manque, parmi des lignes
-     * de déclaration.
+     * Références des lignes dont le justificatif de mission manque, parmi des lignes de déclaration.
      *
      * @param int $campaignid Campagne.
      * @param int[] $lineids Lignes de déclaration (0 ignoré).
+     * @param bool[]|null $withfiles Lignes qui ont un fichier, déjà lues (nul : lues ici).
      * @return string[] Ligne => référence.
      */
-    public static function missions_missing(int $campaignid, array $lineids): array {
+    public static function missions_missing(int $campaignid, array $lineids, ?array $withfiles = null): array {
         global $DB;
 
         $lineids = array_filter(array_map('intval', $lineids));
-        if (!$lineids) {
+        if (!$lineids || !self::modes($campaignid)) {
             return [];
         }
         [$insql, $params] = $DB->get_in_or_equal($lineids, SQL_PARAMS_NAMED);
@@ -160,8 +191,7 @@ class proof {
         if (!$lines) {
             return [];
         }
-        $oseid = (int) $DB->get_field('ose_campaign', 'oseid', ['id' => $campaignid], MUST_EXIST);
-        $withfiles = self::lines_with_files((int) \mod_ose\local\campaign_manager::context($oseid)->id);
+        $withfiles = $withfiles ?? self::campaign_files($campaignid);
         $missing = [];
         foreach ($lines as $line) {
             if (self::mission_missing($line, $withfiles)) {
@@ -169,6 +199,259 @@ class proof {
             }
         }
         return $missing;
+    }
+
+    /**
+     * Lignes de mission d'un agent dont le justificatif manque : ce qu'il lui reste à verser pour que
+     * ses missions puissent être validées.
+     *
+     * @param int $campaignid Campagne.
+     * @param int $agentid Agent.
+     * @return string[] Ligne => référence.
+     */
+    public static function agent_missions_missing(int $campaignid, int $agentid): array {
+        global $DB;
+
+        if (!self::modes($campaignid)) {
+            return [];
+        }
+        $ids = $DB->get_fieldset_select(
+            'ose_line',
+            'id',
+            'campaignid = :campaignid AND agentid = :agentid AND rubric = :rubric',
+            ['campaignid' => $campaignid, 'agentid' => $agentid, 'rubric' => line_builder::MISSIONS]
+        );
+        return self::missions_missing($campaignid, $ids);
+    }
+
+    /**
+     * Références des lignes initiales de mission dont le justificatif manque : une déclaration
+     * traitée sur la base de l'initiale n'en a aucun, sauf s'il a été versé sur sa ligne de travail.
+     *
+     * @param int $campaignid Campagne.
+     * @param int[] $initialids Lignes initiales (0 ignoré).
+     * @param bool[]|null $withfiles Lignes qui ont un fichier, déjà lues (nul : lues ici).
+     * @return string[] Ligne initiale => référence.
+     */
+    public static function initial_missions_missing(int $campaignid, array $initialids, ?array $withfiles = null): array {
+        global $DB;
+
+        $initialids = array_filter(array_map('intval', $initialids));
+        if (!$initialids || !self::modes($campaignid)) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal($initialids, SQL_PARAMS_NAMED);
+        $initials = $DB->get_records_select(
+            'ose_line_initial',
+            "id $insql AND campaignid = :campaignid AND rubric = :rubric",
+            $params + ['campaignid' => $campaignid, 'rubric' => line_builder::MISSIONS],
+            'id',
+            'id, campaignid, rubric, ref, data'
+        );
+        if (!$initials) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal(array_keys($initials), SQL_PARAMS_NAMED);
+        $working = [];
+        foreach (
+            $DB->get_records_select(
+                'ose_line',
+                "initialid $insql AND campaignid = :campaignid",
+                $params + ['campaignid' => $campaignid],
+                'id',
+                'id, initialid, proofnote'
+            ) as $line
+        ) {
+            $working[(int) $line->initialid] = $line;
+        }
+        $withfiles = $withfiles ?? self::campaign_files($campaignid);
+        $missing = [];
+        foreach ($initials as $initial) {
+            $probe = clone $initial;
+            $probe->id = isset($working[(int) $initial->id]) ? (int) $working[(int) $initial->id]->id : 0;
+            $probe->proofnote = isset($working[(int) $initial->id]) ? $working[(int) $initial->id]->proofnote : '';
+            if (self::mission_missing($probe, $withfiles)) {
+                $missing[(int) $initial->id] = (string) $initial->ref;
+            }
+        }
+        return $missing;
+    }
+
+    /**
+     * Lignes d'une campagne qui portent un fichier de preuve.
+     *
+     * @param int $campaignid Campagne.
+     * @return bool[] Ligne => vrai.
+     */
+    public static function campaign_files(int $campaignid): array {
+        global $DB;
+        $oseid = (int) $DB->get_field('ose_campaign', 'oseid', ['id' => $campaignid], MUST_EXIST);
+        return self::lines_with_files((int) \mod_ose\local\campaign_manager::context($oseid)->id);
+    }
+
+    /**
+     * La preuve d'une ligne est-elle figée ? Sur une campagne clôturée, toujours ; le justificatif
+     * d'une mission, dès que sa ligne ou son agent est validé : il fonde des eqTD déjà retenus.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass $line Ligne.
+     * @return bool
+     */
+    public static function frozen(\stdClass $campaign, \stdClass $line): bool {
+        global $DB;
+
+        if ($campaign->state === \mod_ose\local\campaign_manager::STATE_CLOTUREE) {
+            return true;
+        }
+        if (self::mission_mode($line) === self::MISSION_NONE) {
+            return false;
+        }
+        $agentstate = $DB->get_field('ose_verif_agent', 'state', ['campaignid' => $campaign->id, 'agentid' => $line->agentid]);
+        if ($agentstate === \mod_ose\local\verification\vocabulary::AGENT_VALIDATED) {
+            return true;
+        }
+        return $DB->record_exists('ose_verif_line', ['campaignid' => $campaign->id, 'lineid' => $line->id, 'replacedby' => 0,
+            'status' => \mod_ose\local\verification\vocabulary::STATUS_VALIDATED]);
+    }
+
+    /**
+     * Empreinte de la preuve d'une ligne : fichiers et description. Le formulaire la transmet ; un
+     * enregistrement sur une empreinte périmée est refusé, pour ne pas effacer ce qu'un autre a versé.
+     *
+     * @param int $contextid Contexte du module.
+     * @param \stdClass $line Ligne (id, proofnote).
+     * @return string
+     */
+    public static function stamp(int $contextid, \stdClass $line): string {
+        $parts = [trim((string) ($line->proofnote ?? ''))];
+        foreach (self::files($contextid, (int) $line->id) as $file) {
+            $parts[] = $file->get_filename() . ':' . $file->get_contenthash();
+        }
+        return sha1(implode("\x1f", $parts));
+    }
+
+    /**
+     * Enregistre la preuve d'une ligne : fichiers et, pour une mission qui l'admet, description de
+     * l'activité. Refusé sur une preuve figée ou périmée ; tracé dans l'historique de la ligne
+     * (avant / après), au journal et par un événement ; la validation d'office est rejouée.
+     *
+     * @param \context_module $context Contexte du module.
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass $agent Agent.
+     * @param int $lineid Ligne.
+     * @param int|null $draftid Brouillon des fichiers, nul si la preuve n'admet pas de fichier.
+     * @param string|null $note Description de l'activité, nulle si la preuve n'en admet pas.
+     * @param string $stamp Empreinte lue à l'affichage.
+     * @param int $userid Auteur.
+     */
+    public static function save(
+        \context_module $context,
+        \stdClass $campaign,
+        \stdClass $agent,
+        int $lineid,
+        ?int $draftid,
+        ?string $note,
+        string $stamp,
+        int $userid
+    ): void {
+        $mission = false;
+        \mod_ose\local\declaration\declaration_manager::locked((int) $agent->id, function () use (
+            $context,
+            $campaign,
+            $agent,
+            $lineid,
+            $draftid,
+            $note,
+            $stamp,
+            $userid,
+            &$mission
+        ): void {
+            global $DB;
+
+            $line = $DB->get_record(
+                'ose_line',
+                ['id' => $lineid, 'campaignid' => $campaign->id, 'agentid' => $agent->id],
+                '*',
+                MUST_EXIST
+            );
+            $campaign = $DB->get_record('ose_campaign', ['id' => $campaign->id], '*', MUST_EXIST);
+            if (self::frozen($campaign, $line)) {
+                throw new \moodle_exception('error:prooffrozen', 'mod_ose');
+            }
+            if (!hash_equals(self::stamp((int) $context->id, $line), $stamp)) {
+                throw new \moodle_exception('error:proofstale', 'mod_ose');
+            }
+            $mission = self::mission_mode($line) !== self::MISSION_NONE;
+            $before = self::snapshot((int) $context->id, $line);
+            $transaction = $DB->start_delegated_transaction();
+            if ($draftid !== null) {
+                file_save_draft_area_files($draftid, $context->id, 'mod_ose', self::AREA, $line->id, self::options());
+            }
+            if ($note !== null) {
+                $line->proofnote = trim($note);
+                $DB->set_field('ose_line', 'proofnote', $line->proofnote, ['id' => $line->id]);
+            }
+            $after = self::snapshot((int) $context->id, $line);
+            if ($before !== $after) {
+                $now = time();
+                $DB->insert_record('ose_line_history', (object) ['campaignid' => $line->campaignid,
+                    'agentid' => $line->agentid, 'lineid' => $line->id, 'ref' => $line->ref, 'action' => 'proof',
+                    'olddata' => $before, 'newdata' => $after, 'oldeqtd' => $line->eqtd, 'neweqtd' => $line->eqtd,
+                    'userid' => $userid, 'timecreated' => $now]);
+                \mod_ose\local\journal::add(
+                    (int) $campaign->oseid,
+                    (int) $campaign->id,
+                    'proof_saved',
+                    'line',
+                    (int) $line->id,
+                    ['ref' => $line->ref]
+                );
+            }
+            $transaction->allow_commit();
+            if ($before !== $after) {
+                $declaration = \mod_ose\local\declaration\declaration_manager::get((int) $campaign->id, (int) $agent->id);
+                if ($declaration) {
+                    \mod_ose\local\declaration\declaration_manager::trigger(
+                        \mod_ose\event\line_proof_saved::class,
+                        $campaign,
+                        $agent,
+                        $declaration,
+                        ['ref' => $line->ref]
+                    );
+                }
+            }
+        });
+        if ($mission && \mod_ose\local\verification\verification_manager::writable($campaign)) {
+            // Le justificatif lève, ou rétablit, le blocage de la validation d'office de la ligne.
+            \mod_ose\local\verification\verification_manager::refresh_agent((int) $campaign->id, (int) $agent->id);
+        }
+    }
+
+    /**
+     * Options de la zone de fichiers des preuves.
+     *
+     * @return array
+     */
+    public static function options(): array {
+        return ['subdirs' => 0, 'maxfiles' => self::MAXFILES, 'accepted_types' => ['.pdf', '.jpg', '.jpeg', '.png'],
+            'maxbytes' => 0];
+    }
+
+    /**
+     * État de la preuve d'une ligne pour l'historique : description et noms des fichiers.
+     *
+     * @param int $contextid Contexte du module.
+     * @param \stdClass $line Ligne.
+     * @return string JSON.
+     */
+    private static function snapshot(int $contextid, \stdClass $line): string {
+        $files = array_values(array_map(static function (\stored_file $file): string {
+            return $file->get_filename();
+        }, self::files($contextid, (int) $line->id)));
+        return json_encode(
+            ['proofnote' => trim((string) ($line->proofnote ?? '')), 'files' => $files],
+            JSON_UNESCAPED_UNICODE
+        );
     }
 
     /**
@@ -196,6 +479,7 @@ class proof {
         $title = (string) ($data[$settings->text('champ_formation') ?: 'formation'] ?? '');
         return training::match($settings->content, $title);
     }
+
 
     /**
      * La ligne attend-elle une preuve de l'agent ?
@@ -296,9 +580,16 @@ class proof {
      * @param settings $settings Paramétrage.
      * @param \stdClass $line Ligne (avec flags, data, rubric).
      * @param bool[] $withfiles Lignes qui ont un fichier.
+     * @param bool $detail Montrer fichiers et description (lecteur autorisé par can_view) ; sinon l'état seul.
      * @return string HTML, vide si la ligne n'attend pas de preuve.
      */
-    public static function html(\context $context, settings $settings, \stdClass $line, array $withfiles): string {
+    public static function html(
+        \context $context,
+        settings $settings,
+        \stdClass $line,
+        array $withfiles,
+        bool $detail = true
+    ): string {
         if (self::deposited($line)) {
             return \html_writer::span(get_string('proofdeposited', 'mod_ose'), 'badge badge-success');
         }
@@ -307,6 +598,10 @@ class proof {
         }
         if (self::missing($settings, $line, $withfiles)) {
             return \html_writer::span(get_string('proofmissing', 'mod_ose'), 'badge badge-warning');
+        }
+        if (!$detail) {
+            // Un responsable de département sait que la preuve est versée, sans en lire le contenu.
+            return \html_writer::span(get_string('proofgiven', 'mod_ose'), 'badge badge-success');
         }
         $links = [];
         foreach (self::files($context->id, (int) $line->id) as $file) {

@@ -442,7 +442,7 @@ class batch_manager {
             return;
         }
         mailer::queue($campaign, $mailtype, (int) $batch->sourcedefid, (int) $batch->userid, (int) $batch->id);
-        mailer::send_pending((int) $campaign->id);
+        mailer::send_queued((int) $campaign->id);
     }
 
     /**

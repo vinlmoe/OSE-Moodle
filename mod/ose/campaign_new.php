@@ -131,3 +131,23 @@ if ($step === campaign_wizard_form::STEP_RECAP) {
 }
 $form->display();
 echo $OUTPUT->footer();
+
+/**
+ * Garde en session les réponses d'une étape.
+ *
+ * @param int $cmid Module de cours.
+ * @param array $answers Réponses déjà gardées.
+ * @param stdClass|null $data Données de l'étape.
+ * @return array Réponses à jour.
+ */
+function ose_wizard_keep(int $cmid, array $answers, ?stdClass $data): array {
+    global $SESSION;
+
+    foreach ((array) $data as $name => $value) {
+        if (!in_array($name, ['id', 'step', 'submitbutton', 'previousstep', 'sesskey'], true) && strpos($name, '_qf__') !== 0) {
+            $answers[$name] = $value;
+        }
+    }
+    $SESSION->mod_ose_newcampaign[$cmid] = $answers;
+    return $answers;
+}

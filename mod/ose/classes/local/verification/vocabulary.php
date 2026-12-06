@@ -218,6 +218,12 @@ class vocabulary {
     /** Arbitrage : heures de surcharge RH (P2), en remplacement des lignes de surcharge. */
     const ARBITRATION_SURCHARGE = 'surcharge';
 
+    /**
+     * Arbitrages qui touchent à la santé ou à la situation RH de l'agent (congé, surcharge) : ils ne
+     * sont lus que par ceux qui lisent les données d'absence (agent_manager::can_view_sensitive()).
+     */
+    const ARBITRATIONS_SENSITIVE = [self::ARBITRATION_LEAVE, self::ARBITRATION_SURCHARGE];
+
     /** Arbitrage : TC converties en TC été, ou l'inverse (P3). */
     const ARBITRATION_CONVERT = 'convert';
 

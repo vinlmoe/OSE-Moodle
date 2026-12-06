@@ -25,7 +25,7 @@
 \fancyhf{}
 \lhead{\small OSE -- Audit du code par acteur}
 \rhead{\small\nouppercase{\leftmark}}
-\lfoot{\small Version 2.0 -- 6 décembre 2026}
+\lfoot{\small Version 2.1 -- 6 décembre 2026}
 \cfoot{\small\thepage}
 
 \setlist{itemsep=2pt, topsep=4pt}
@@ -53,7 +53,7 @@
   \large Ce qui freine l'agent, le gestionnaire, la direction et l'administrateur,\\
   et comment le leur faciliter}
 \author{Sébastien Lefebvre}
-\date{Version 2.0 du rapport --- module en version 0.21.0 (2026122005) --- 6 décembre 2026}
+\date{Version 2.1 du rapport --- audit sur la version 0.21.0, corrections en version 0.22.0 (2026122006) --- 6 décembre 2026}
 
 \begin{document}
 
@@ -67,6 +67,7 @@
   1.0 & 6 décembre 2026 & Première édition, sur la version 0.16.1 du module \\
   1.1 & 6 décembre 2026 & État des corrections apportées en version 0.17.0 \\
   2.0 & 6 décembre 2026 & Nouvel audit complet, sur la version 0.21.0 \\
+  2.1 & 6 décembre 2026 & Corrections apportées en version 0.22.0 (section~\ref{sec:corrections}) \\
   \bottomrule
 \end{tabular}
 \end{center}
@@ -444,6 +445,98 @@ Chaque chantier respecte les règles de \fic{CLAUDE.md} : nouveau numéro dans \
 étape de \fic{db/upgrade.php} dès qu'un fichier de \fic{db/} change, entrée au
 \fic{CHANGELOG.md}, tableau des tests de \fic{INSTALL.md} complété, \texttt{phpcs} sans écart,
 PHPUnit et Behat joués sur un Moodle réel.
+
+\section{Corrections apportées en version 0.22.0}\label{sec:corrections}
+
+Tous les constats de la version 2.0 sont corrigés dans la version 0.22.0 du module (2026122006),
+chacun avec son test de régression. La colonne « Tests » donne le fichier PHPUnit
+(\fic{mod/ose/tests/<nom>\_test.php}). Changements de schéma : \texttt{sealversion} et
+\texttt{revokeseal} sur \texttt{ose\_arbitration}, défaut explicite de
+\texttt{ose\_mission.proofmode}, pièces orphelines retirées à la mise à niveau.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.06\linewidth}>{\raggedright\arraybackslash}p{0.62\linewidth}>{\raggedright\arraybackslash}p{0.26\linewidth}@{}}
+  \toprule
+  \# & Correction & Tests \\
+  \midrule\endhead
+  A1 & Arbitrages de congé et de surcharge écartés sans \texttt{can\_view\_sensitive} : page de la déclaration, OSE individuel, PDF. & declaration, outputs \\
+  \midrule
+  A2 & Preuve figée sur une campagne clôturée, une ligne ou un agent validés (\texttt{error:prooffrozen}) ; historique de la ligne, transaction, événement \texttt{line\_proof\_saved}. & activity \\
+  \midrule
+  A3 & Mission traitée sur l'initiale : justificatif exigé comme pour une ligne de travail. & verification \\
+  \midrule
+  A4 & Libellé en double refusé (casse, accents, espaces) ; renommage d'une mission citée refusé ; agents remis en file quand le justificatif exigé change. & activity \\
+  \midrule
+  A5 & Fichiers de preuve supprimés avec la ligne, annoncé à la confirmation ; étape de mise à niveau pour l'existant. & declaration \\
+  \midrule
+  A6 & Compteur de justificatifs manquants : page d'arrivée, « Reste à faire », soumission. & verification \\
+  \midrule
+  A7 & Empreinte de la zone en champ caché, refus \texttt{error:proofstale}. & activity \\
+  \midrule
+  A8 & Preuve affichée seulement à qui peut l'ouvrir. & activity \\
+  \midrule
+  A9 & Mode contrôlé avant la confirmation de suppression ; réponses passées, lien vers la ligne et \texttt{returnurl} dans \fic{confirm\_answer.php} ; un seul appel par mise à disposition (verrou) ; empreinte sur les lignes du prévisionnel ; \fic{department.php} trié et paginé. & plan, outputs \\
+  \midrule
+  G1 & Valeur exigée pour chaque proposition P1/P2, seule ou en lot ; repère jamais retenu. & prefill \\
+  \midrule
+  G2 & Annulation et enregistrements d'un agent dans une seule transaction déléguée. & rule\_arbitration \\
+  \midrule
+  G3 & Un seul congé en vigueur (\texttt{error:leaveactive}), contrôlé sous le verrou de l'agent avant toute écriture ; remplacement explicite par la règle P1. & arbitration\_evidence \\
+  \midrule
+  G4 & Conversion P3 refusée par un concurrent : rien n'est scellé. & rule\_arbitration \\
+  \midrule
+  G5 & Annulation conditionnelle sous verrou ; jeton à usage unique, pièces dans la transaction ; colonne « Dernier arbitrage connu » au classeur. & arbitration\_evidence, rule\_arbitration \\
+  \midrule
+  G6 & Validation en lot qui écarte les missions sans justificatif et valide les autres. & verification \\
+  \midrule
+  G7 & Sceau de version 2 (auteur, agent, lignes visées) ; sceau propre de l'annulation (\texttt{revokeseal}). & arbitration\_evidence \\
+  \midrule
+  G8 & Événements \texttt{referential\_changed} et \texttt{line\_source\_decided}, déclenchés avec le journal interne. & activity, prefill \\
+  \midrule
+  G9 & Comptes de la page d'arbitrage par règle sans reconstruire les grilles. & rule\_arbitration \\
+  \midrule
+  G10 & Clé de séance P4, cases décochées, valeur P2 strictement positive, modèles retirés filtrés, lignes non affichées refusées en groupe, \texttt{returnurl}. & rule\_arbitration, verification \\
+  \midrule
+  D1 & \texttt{viewall} reconnu par \texttt{declaration\_view::reads\_all}. & declaration \\
+  \midrule
+  D2 & Sorties limitées aux agents validés, nombre d'écartés affiché ; transition vers « validée » entravée. & outputs \\
+  \midrule
+  D3 & Édition CNECA refusée avant la validation (\texttt{error:cnecanotyet}) ; émission par un bouton POST. & outputs \\
+  \midrule
+  D4 & Avertissement de résultats calculés avec une version antérieure, lien vers le recalcul. & outputs \\
+  \midrule
+  D5 & Avancement lu par \texttt{indicateur\_total\_realise} ; synthèse du prévisionnel liée au tableau de bord. & outputs \\
+  \midrule
+  D6 & Bouton « Vérification » conditionné ; prévisionnel en flux ; pagination ; archives et extraits différés ; registre en flux. & annual\_extract \\
+  \midrule
+  R1 & Clôture entravée par un recalcul ouvert ; confirmation et application refusées sur une campagne clôturée. & calc\_runtime \\
+  \midrule
+  R2 & Résultats d'un agent dont une ligne a été sautée non réécrits. & calc\_runtime \\
+  \midrule
+  R3 & Variables \texttt{champ\_*} ; lignes sans rubrique comptées et annoncées. & prefill \\
+  \midrule
+  R4 & Contrôle des variables qui désignent un élément (\texttt{config:variabletarget}). & config \\
+  \midrule
+  R5 & Décision provisoire : le rapport de recalcul annonce les OSE déjà mis à disposition touchés ; le gel reste à trancher par la direction. & calc\_runtime \\
+  \midrule
+  R6 & Confirmation et transaction du jeu livré ; copie revalidée ; version inconnue signalée ; transitions du prévisionnel en \texttt{moodleform} ; point B8 consigné dans \fic{docs/prompts/README.md} ; repli daté. & config \\
+  \midrule
+  T1 & Changement de source relu sous verrou, mise à jour conditionnelle, refus \texttt{error:changedecided}. & prefill \\
+  \midrule
+  T2 & Dossier protégé par sa version (\texttt{error:recordstale}). & record \\
+  \midrule
+  T3 & Lignes à fichier lues une fois par campagne. & verification \\
+  \midrule
+  T4 & Une page n'envoie que les courriels qu'elle a mis en file (\texttt{send\_queued}). & notification \\
+  \midrule
+  T5 & Caches de requête MUC au lieu de caches statiques. & verification, record \\
+  \midrule
+  T6 & Défaut explicite de \texttt{proofmode} ; \texttt{data\_submitted()} ; fournisseur complété ; classe \texttt{ose-page} ; \fic{locallib.php} ramené de 678 à 450 lignes ; \fic{tasks\_test.php} et \texttt{@covers} complétés. & privacy\_provider, tasks \\
+  \bottomrule
+\end{longtable}
+
+Reste ouvert : la décision de la direction sur R5 (geler les jeux validé et initial à partir de
+l'état « validée », ou s'en tenir à l'annonce du rapport) et la lecture de B8 pour
+\texttt{hc\_derogatoires}, consignée parmi les points à confirmer.
 
 \section{Suivi de l'audit précédent}\label{sec:suivi}
 

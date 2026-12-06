@@ -61,6 +61,9 @@ if (!$manages && !\mod_ose\local\responsibility::can_deposit($context, $sourcede
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
 $pageurl = new moodle_url('/mod/ose/deposit.php', $params + ['sourcedefid' => $sourcedef->id]);
 $listurl = new moodle_url($manages ? '/mod/ose/sources.php' : '/mod/ose/deposits.php', $params);
+// Le retour se fait vers la page appelante, qui suit chaque formulaire de la page.
+$listurl = ose_get_returnurl($listurl);
+$pageurl->param('returnurl', $listurl->out_as_local_url(false));
 $title = get_string('depositof', 'mod_ose', format_string($sourcedef->title));
 $PAGE->set_url(new moodle_url($pageurl, $batchid ? ['batchid' => $batchid, 'importid' => $importid] : []));
 $PAGE->set_title(format_string($ose->name) . ' - ' . $title);

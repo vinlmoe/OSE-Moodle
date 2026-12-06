@@ -671,15 +671,42 @@ class config_manager {
             throw new \moodle_exception('error:configpreset', 'mod_ose');
         }
         $content = self::import_json(file_get_contents($presets[$name]));
-        $version = self::save_version($campaign, $content, 0, get_string('configpresetreason', 'mod_ose', $name));
-        if (!$DB->record_exists('ose_dept', ['campaignid' => $campaign->id])) {
-            $now = time();
-            foreach ($content['departments'] as $index => $dept) {
-                $DB->insert_record('ose_dept', (object) ['campaignid' => $campaign->id, 'name' => $dept['name'],
-                    'campus' => $dept['campus'], 'sortorder' => $index, 'timecreated' => $now, 'timemodified' => $now]);
+        // Version et départements ensemble ou pas du tout : un échec ne laisse pas de départements
+        // sans paramétrage.
+        $transaction = $DB->start_delegated_transaction();
+        try {
+            $version = self::save_version($campaign, $content, 0, get_string('configpresetreason', 'mod_ose', $name));
+            if (!$DB->record_exists('ose_dept', ['campaignid' => $campaign->id])) {
+                $now = time();
+                foreach ($content['departments'] as $index => $dept) {
+                    $DB->insert_record('ose_dept', (object) ['campaignid' => $campaign->id, 'name' => $dept['name'],
+                        'campus' => $dept['campus'], 'sortorder' => $index, 'timecreated' => $now, 'timemodified' => $now]);
+                }
             }
+            $transaction->allow_commit();
+        } catch (\Throwable $e) {
+            $transaction->rollback($e);
         }
         return $version;
+    }
+
+    /**
+     * Ce que le chargement d'un jeu livré va créer, pour la page de confirmation.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param string $name Nom du jeu.
+     * @return array name, rubrics, variables, departments (créés, 0 si la campagne en a déjà).
+     */
+    public static function preset_summary(\stdClass $campaign, string $name): array {
+        global $DB;
+
+        $presets = self::presets();
+        if (!isset($presets[$name])) {
+            throw new \moodle_exception('error:configpreset', 'mod_ose');
+        }
+        $content = self::import_json(file_get_contents($presets[$name]));
+        return ['name' => $name, 'rubrics' => count($content['rubrics']), 'variables' => count($content['variables']),
+            'departments' => $DB->record_exists('ose_dept', ['campaignid' => $campaign->id]) ? 0 : count($content['departments'])];
     }
 
     /**
@@ -688,13 +715,25 @@ class config_manager {
      *
      * @param \stdClass $campaign Nouvelle campagne.
      * @param \stdClass $previous Campagne reprise.
-     * @return int 1 si un paramétrage a été copié, 0 sinon.
+     * @return int 1 si un paramétrage a été copié, 0 sinon (aucun, ou refusé par les contrôles et
+     *     laissé en brouillon).
      */
     public static function copy(\stdClass $campaign, \stdClass $previous): int {
         global $DB, $USER;
 
         $source = self::current($previous->id);
         if (!$source) {
+            return 0;
+        }
+        // Les contrôles ont pu se renforcer depuis l'an passé : un paramétrage qui ne passe plus
+        // n'est pas mis en vigueur ; il devient le brouillon de la personne qui crée la campagne,
+        // à corriger avant d'enregistrer la première version.
+        $content = self::normalise((array) json_decode((string) $source->content, true));
+        $errors = (new config_validator(new formula_evaluator()))->validate($content);
+        if ($errors) {
+            self::save_draft($campaign, (int) $USER->id, $content);
+            journal::add($campaign->oseid, $campaign->id, 'config_copy_invalid', 'campaign', (int) $campaign->id, [
+                'from' => (int) $previous->id, 'errors' => $errors]);
             return 0;
         }
         $DB->insert_record('ose_config', (object) [

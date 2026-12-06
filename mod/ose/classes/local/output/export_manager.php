@@ -85,7 +85,8 @@ class export_manager {
     }
 
     /**
-     * Fait l'export aussitôt, ou le confie à une tâche de fond au-delà du seuil.
+     * Fait l'export aussitôt, ou le confie à une tâche de fond au-delà du seuil (et toujours pour
+     * les archives).
      *
      * @param \stdClass $campaign Campagne.
      * @param \stdClass $export Export en attente.
@@ -98,7 +99,10 @@ class export_manager {
         $settings = new settings((int) $campaign->id);
         $threshold = (int) ($settings->number('seuil_export_differe') ?? 0);
         $agents = count(bilan::agents((int) $campaign->id, ['deptid' => (int) $export->deptid]));
-        if ($threshold > 0 && $agents > $threshold) {
+        // Une archive de PDF ou d'extraits coûte une page par agent : toujours en tâche de fond,
+        // quel que soit le seuil, pour ne pas tenir la requête le temps de la produire.
+        $heavy = in_array($export->kind, [self::KIND_ARCHIVE, self::KIND_EXTRACTS], true);
+        if ($heavy || ($threshold > 0 && $agents > $threshold)) {
             $task = new \mod_ose\task\generate_export();
             $task->set_custom_data(['exportid' => (int) $export->id]);
             $task->set_userid($userid);
@@ -321,16 +325,30 @@ class export_manager {
      *
      * @param int $campaignid Campagne.
      * @param string $kind Sorte, vide pour toutes.
+     * @param int $page Page.
+     * @param int $perpage Lignes par page (0 : toutes).
      * @return \stdClass[]
      */
-    public static function list(int $campaignid, string $kind = ''): array {
+    public static function list(int $campaignid, string $kind = '', int $page = 0, int $perpage = 0): array {
         global $DB;
 
         $params = ['campaignid' => $campaignid];
         if ($kind !== '') {
             $params['kind'] = $kind;
         }
-        return $DB->get_records('ose_export', $params, 'timecreated DESC, id DESC');
+        return $DB->get_records('ose_export', $params, 'timecreated DESC, id DESC', '*', $page * $perpage, $perpage);
+    }
+
+    /**
+     * Nombre d'exports d'une campagne.
+     *
+     * @param int $campaignid Campagne.
+     * @return int
+     */
+    public static function count(int $campaignid): int {
+        global $DB;
+
+        return $DB->count_records('ose_export', ['campaignid' => $campaignid]);
     }
 
     /**

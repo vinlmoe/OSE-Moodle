@@ -138,12 +138,12 @@ $export = static function ($row) use ($tools): array {
     ];
 };
 if ($download !== '') {
-    // L'export reprend tout le registre filtré, sans pagination.
+    // L'export reprend tout le registre filtré, sans pagination, lu par paquets.
     \core\dataformat::download_data(
         clean_filename(get_string('arbitrationsfile', 'mod_ose', format_string($campaign->label))),
         $download,
         $columns,
-        new ArrayIterator(array_values(arbitration_manager::register((int) $campaign->id, 0, $filters, $sort, $dir))),
+        arbitration_manager::register_stream((int) $campaign->id, $filters, $sort, $dir),
         $export
     );
     die();

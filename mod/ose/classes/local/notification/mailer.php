@@ -288,8 +288,11 @@ class mailer {
             if ($DB->record_exists('ose_notification', $key)) {
                 return false;
             }
-            $DB->insert_record('ose_notification', (object) ($key + ['oseid' => $campaign->oseid,
+            $id = $DB->insert_record('ose_notification', (object) ($key + ['oseid' => $campaign->oseid,
                 'status' => self::STATUS_PENDING, 'timecreated' => time()]));
+            // Retenu pour send_queued() : la requête qui inscrit un envoi n'expédie que les siens.
+            $queued = self::queued_cache();
+            $queued->set('ids', array_merge((array) ($queued->get('ids') ?: []), [(int) $id]));
         } finally {
             $lock->release();
         }
@@ -443,23 +446,38 @@ class mailer {
         }
         journal::add($campaign->oseid, $campaign->id, 'sources_reminded', 'campaign', $campaign->id, [
             'sources' => array_values(array_map('intval', array_column($sourcedefs, 'id'))), 'count' => $count]);
-        self::send_pending((int) $campaign->id);
+        self::send_queued((int) $campaign->id);
         return $count;
     }
 
     /**
      * Expédie les envois en attente. Chaque envoi est relu sous verrou : il ne part qu'une fois.
+     * Sans liste d'identifiants, c'est toute la file : réservé à la tâche planifiée.
      *
      * @param int $campaignid Campagne, ou 0 pour toutes.
+     * @param int[]|null $ids Envois à expédier, ou null pour tous ceux en attente.
      * @return int Nombre de courriels expédiés.
      */
-    public static function send_pending(int $campaignid = 0): int {
+    public static function send_pending(int $campaignid = 0, ?array $ids = null): int {
         global $DB;
 
-        $params = ['status' => self::STATUS_PENDING] + ($campaignid ? ['campaignid' => $campaignid] : []);
+        if ($ids === []) {
+            return 0;
+        }
+        $select = 'status = :status';
+        $params = ['status' => self::STATUS_PENDING];
+        if ($campaignid) {
+            $select .= ' AND campaignid = :campaignid';
+            $params['campaignid'] = $campaignid;
+        }
+        if ($ids !== null) {
+            [$insql, $inparams] = $DB->get_in_or_equal(array_map('intval', $ids), SQL_PARAMS_NAMED, 'nid');
+            $select .= " AND id $insql";
+            $params += $inparams;
+        }
         $factory = \core\lock\lock_config::get_lock_factory('mod_ose_notification');
         $sent = 0;
-        foreach ($DB->get_records('ose_notification', $params, 'id ASC') as $pending) {
+        foreach ($DB->get_records_select('ose_notification', $select, $params, 'id ASC') as $pending) {
             if (!$lock = $factory->get_lock('ose_send_' . $pending->id, 1)) {
                 continue;
             }
@@ -484,6 +502,30 @@ class mailer {
             }
         }
         return $sent;
+    }
+
+    /**
+     * Expédie les seuls envois inscrits par la requête en cours : l'agent qui soumet ou le
+     * gestionnaire qui décide n'attend pas l'expédition de l'arriéré des autres, que la tâche
+     * planifiée « send_notifications » reprend.
+     *
+     * @param int $campaignid Campagne.
+     * @return int Nombre de courriels expédiés.
+     */
+    public static function send_queued(int $campaignid): int {
+        $cache = self::queued_cache();
+        $ids = (array) ($cache->get('ids') ?: []);
+        $cache->delete('ids');
+        return self::send_pending($campaignid, $ids);
+    }
+
+    /**
+     * Envois inscrits par la requête en cours, dans un cache de requête que Moodle vide.
+     *
+     * @return \cache
+     */
+    private static function queued_cache(): \cache {
+        return \cache::make_from_params(\cache_store::MODE_REQUEST, 'mod_ose', 'queuednotifications');
     }
 
     /**

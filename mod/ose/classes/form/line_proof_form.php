@@ -34,16 +34,6 @@ require_once($CFG->libdir . '/formslib.php');
  */
 class line_proof_form extends \moodleform {
     /**
-     * Options de la zone de fichiers.
-     *
-     * @return array
-     */
-    public static function options(): array {
-        return ['subdirs' => 0, 'maxfiles' => \mod_ose\local\activity\proof::MAXFILES,
-            'accepted_types' => ['.pdf', '.jpg', '.jpeg', '.png'], 'maxbytes' => 0];
-    }
-
-    /**
      * Champs du formulaire.
      */
     protected function definition() {
@@ -54,12 +44,21 @@ class line_proof_form extends \moodleform {
         }
         $mform->addElement('hidden', 'returnurl');
         $mform->setType('returnurl', PARAM_LOCALURL);
+        // Empreinte de la preuve lue à l'affichage : un enregistrement sur une preuve changée entre-temps est refusé.
+        $mform->addElement('hidden', 'stamp');
+        $mform->setType('stamp', PARAM_ALPHANUM);
         $mform->addElement('hidden', 'proofsave', 1);
         $mform->setType('proofsave', PARAM_INT);
         $mission = !empty($this->_customdata['mission']);
         if ($this->_customdata['files'] ?? true) {
             $label = $mission ? 'proofletter' : 'prooffiles';
-            $mform->addElement('filemanager', 'proof_filemanager', get_string($label, 'mod_ose'), null, self::options());
+            $mform->addElement(
+                'filemanager',
+                'proof_filemanager',
+                get_string($label, 'mod_ose'),
+                null,
+                \mod_ose\local\activity\proof::options()
+            );
             $mform->addHelpButton('proof_filemanager', $label, 'mod_ose');
         }
         if (!empty($this->_customdata['note'])) {

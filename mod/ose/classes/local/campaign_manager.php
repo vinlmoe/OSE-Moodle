@@ -465,7 +465,7 @@ class campaign_manager {
         if ($isstate && $to === self::STATE_COLLECTE) {
             // Ouverture de la collecte : chaque déposant est prévenu, une seule fois par campagne.
             \mod_ose\local\notification\mailer::queue_opening($campaign);
-            \mod_ose\local\notification\mailer::send_pending((int) $campaign->id);
+            \mod_ose\local\notification\mailer::send_queued((int) $campaign->id);
         }
 
         return $campaign;
@@ -523,6 +523,10 @@ class campaign_manager {
         // Clôture : seulement quand chaque OSE mis à disposition est définitif (délais d'appel
         // échus, appels décidés, appels acceptés remis à disposition).
         if ($to === self::STATE_CLOTUREE) {
+            // Un recalcul en attente ne pourrait plus s'appliquer : il est confirmé ou écarté avant.
+            if (\mod_ose\local\calc\recalc_manager::open_runs((int) $campaign->id)) {
+                $add('error:recalcopen');
+            }
             $pending = \mod_ose\local\output\claim_manager::pending((int) $campaign->id);
             if ($pending) {
                 $add('error:appealspending', (object) ['window' => $pending['window'] ?? 0,

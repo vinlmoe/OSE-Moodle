@@ -88,6 +88,13 @@ Deux écarts volontaires avec `mod_stage` : la logique vit dans des classes plut
 > Le prompt 9 retient la formule du script, qui a servi au paiement ; la synthèse B8 n'est
 > qu'indicative pour l'agent.
 >
+> **[À CONFIRMER] B8, HC dérogatoires** — le jeu livré calcule l'indicateur `hc_derogatoires`
+> avec un `MAX(0; …)` extérieur, que la règle B8 n'écrit pas : B8 peut donner un nombre négatif
+> quand les heures des contextes (d) à (h) ne couvrent pas le manque de service. Le jeu livré
+> garde le plancher à zéro (une heure complémentaire négative n'a pas de sens pour le paiement).
+> Si la direction retient la lecture littérale de B8, retirer le `MAX(0; …)` dans le paramétrage
+> de la campagne : aucun code n'est à modifier (audit par acteur, constat R6).
+>
 > **[À CONFIRMER] PRAG** — le script crédite d'office aux PRAG une ligne « service de base » de
 > 484 eqTD et écarte leurs heures d'enseignement de la vérification. Le prompt 8 en fait un
 > arbitrage manuel de type « forfait ».

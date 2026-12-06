@@ -127,6 +127,26 @@ if ($group) {
     );
 }
 
+// Une mission sans justificatif n'est pas validée : en lot, elle est écartée et nommée, au lieu
+// de faire échouer tout l'envoi.
+$unjustified = in_array($action, [vocabulary::ACTION_REFUSE, vocabulary::ACTION_CONFIRM], true) ? []
+    : decision_manager::unjustified($campaign, $rows);
+if ($unjustified && !$group) {
+    $rows = array_diff_key($rows, $unjustified);
+    $versions = array_diff_key($versions, $unjustified);
+    if (!$versions) {
+        redirect(
+            $returnurl,
+            get_string('error:missionproofmissing', 'mod_ose', implode(', ', $unjustified)),
+            null,
+            \core\output\notification::NOTIFY_ERROR
+        );
+    }
+    $lines = implode(',', array_map(static function ($key, $value) {
+        return $key . ':' . $value;
+    }, array_keys($versions), $versions));
+}
+
 $params = $base + ['agentid' => $agentid, 'rubric' => $rubric, 'bulkaction' => $action, 'bulkcircuit' => $circuit,
     'returnurl' => $returnurl->out_as_local_url(false)];
 $pageurl = new moodle_url('/mod/ose/verify_bulk.php', $params);
@@ -145,19 +165,32 @@ if ($form->is_cancelled()) {
     redirect($returnurl);
 }
 if ($data = $form->get_data()) {
-    if ($group) {
-        $result = decision_manager::decide_group(
-            $campaign,
-            $agentid,
-            $rubric,
-            $versions,
-            $action,
-            $circuit,
-            (string) $data->reason,
-            (int) $USER->id
-        );
-    } else {
-        $result = decision_manager::decide($campaign, $versions, $action, $circuit, [], (string) $data->reason, (int) $USER->id);
+    try {
+        if ($group) {
+            $result = decision_manager::decide_group(
+                $campaign,
+                $agentid,
+                $rubric,
+                $versions,
+                $action,
+                $circuit,
+                (string) $data->reason,
+                (int) $USER->id
+            );
+        } else {
+            $result = decision_manager::decide(
+                $campaign,
+                $versions,
+                $action,
+                $circuit,
+                [],
+                (string) $data->reason,
+                (int) $USER->id
+            );
+        }
+    } catch (moodle_exception $e) {
+        // Ligne justifiée puis retirée entre l'aperçu et l'envoi, campagne clôturée… : rien n'est écrit.
+        redirect($returnurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
     }
     if ($result['refused']) {
         $refused = [];
@@ -196,6 +229,13 @@ foreach ($summary as $label => $value) {
     $list .= html_writer::tag('dt', $label, ['class' => 'col-sm-4']) . html_writer::tag('dd', $value, ['class' => 'col-sm-8']);
 }
 echo html_writer::tag('dl', $list, ['class' => 'row ose-bulk-summary']);
+if ($unjustified) {
+    echo $OUTPUT->notification(get_string(
+        $group ? 'verifbulkunjustifiedgroup' : 'verifbulkunjustified',
+        'mod_ose',
+        s(implode(', ', $unjustified))
+    ), 'warning', false);
+}
 if ($preview['kept']) {
     echo $OUTPUT->notification(get_string('verifbulkkept', 'mod_ose', implode(', ', array_map(static function ($row) {
         return s($row->ref);

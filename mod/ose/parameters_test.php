@@ -131,7 +131,7 @@ if ($agent) {
 }
 
 if ($trace) {
-    echo ose_render_calc_trace($trace);
+    echo $OUTPUT->render(new \mod_ose\output\calc_trace($trace));
 }
 $form->display();
 echo $OUTPUT->render(new formula_help(item_codec::available($content, $section, $item)));

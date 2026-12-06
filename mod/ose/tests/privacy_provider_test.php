@@ -460,6 +460,10 @@ final class privacy_provider_test extends \advanced_testcase {
         $this->assertSame('Il manque une ligne.', $data->claims[0]['messages'][0]['message']);
         $this->assertSame($edition->token, $data->cneca[0]['code']);
         $this->assertSame('Reclassement', $data->cnecafixes[0]['reason']);
+        // Le tableau CNECA édité (PDF) sort avec ses données.
+        $files = writer::with_context($this->context)->get_files([get_string('privacy:path:cneca', 'mod_ose'),
+            (string) $edition->id]);
+        $this->assertCount(1, $files);
         writer::reset();
 
         provider::delete_data_for_user(new approved_contextlist($this->agent, 'mod_ose', [$this->context->id]));
@@ -471,7 +475,12 @@ final class privacy_provider_test extends \advanced_testcase {
 
         provider::delete_data_for_users(new approved_userlist($this->context, 'mod_ose', [$this->manager->id]));
         $this->assertEquals(0, $DB->get_field('ose_export', 'userid', ['id' => $export->id]));
+        // Un nom lu dans une source sans agent correspondant ne se rattache à personne : il part
+        // avec l'effacement de toute l'instance.
+        $DB->insert_record('ose_unmatched', (object) ['campaignid' => $campaign->id, 'rawname' => 'Inconnu Jean',
+            'normkey' => 'inconnu jean', 'source' => 'S1', 'linerefs' => '[]', 'timecreated' => time(), 'timemodified' => time()]);
         provider::delete_data_for_all_users_in_context($this->context);
         $this->assertFalse($DB->record_exists('ose_export', ['id' => $export->id]));
+        $this->assertFalse($DB->record_exists('ose_unmatched', ['campaignid' => $campaign->id]));
     }
 }

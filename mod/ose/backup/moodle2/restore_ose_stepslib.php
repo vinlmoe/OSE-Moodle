@@ -753,6 +753,9 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         unset($data->lines);
         // Sauvegarde antérieure à la 0.18.0 : ni aides figées, ni sceau ; l'arbitrage reste non scellé.
         $data->seal = (string) ($data->seal ?? '');
+        // Sauvegarde antérieure à la 0.22.0 : contenu scellé de la version 1, annulation non scellée.
+        $data->sealversion = (int) ($data->sealversion ?? 1);
+        $data->revokeseal = (string) ($data->revokeseal ?? '');
         if ($data->agentid) {
             $this->set_mapping('ose_arbitration', $oldid, $DB->insert_record('ose_arbitration', $data), true);
         }
@@ -1135,6 +1138,15 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
                 return (int) $this->get_mappingid('ose_verif_line', $id, 0);
             }, (array) json_decode((string) $row->verifids, true))));
             $DB->set_field('ose_arbitration', 'verifids', json_encode($lines), ['id' => $row->id]);
+        }
+        // Les identifiants scellés (agent, auteur, lignes) ont changé : la chaîne de chaque campagne
+        // restaurée est rescellée sur les nouveaux.
+        $sql = "SELECT DISTINCT r.campaignid
+                  FROM {ose_arbitration} r
+                  JOIN {ose_campaign} c ON c.id = r.campaignid
+                 WHERE c.oseid = :oseid";
+        foreach ($DB->get_fieldset_sql($sql, ['oseid' => $this->task->get_activityid()]) as $campaignid) {
+            \mod_ose\local\verification\arbitration_evidence::reseal_campaign((int) $campaignid);
         }
 
         // Les résultats calculés ne sont pas sauvegardés : un recalcul les reconstitue.

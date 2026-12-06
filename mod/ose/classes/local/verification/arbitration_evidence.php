@@ -76,8 +76,36 @@ class arbitration_evidence {
         return $lock;
     }
 
+    /** @var bool[] Campagnes dont ce processus tient déjà le verrou des sceaux. */
+    private static $held = [];
+
     /**
-     * Contenu scellé d'un arbitrage, sous une forme stable : clés triées, sans identifiant de base.
+     * Exécute une action sous le verrou de la chaîne des sceaux, réentrant : un lot qui annule puis
+     * enregistre dans une seule transaction garde le verrou jusqu'à sa validation.
+     *
+     * @param int $campaignid Campagne.
+     * @param callable $action Action.
+     * @return mixed Ce que rend l'action.
+     */
+    public static function locked(int $campaignid, callable $action) {
+        if (isset(self::$held[$campaignid])) {
+            return $action();
+        }
+        $lock = self::lock($campaignid);
+        self::$held[$campaignid] = true;
+        try {
+            return $action();
+        } finally {
+            unset(self::$held[$campaignid]);
+            $lock->release();
+        }
+    }
+
+    /**
+     * Contenu scellé d'un arbitrage, sous une forme stable : clés triées. Depuis la version 2 du
+     * sceau, l'agent, l'auteur et les lignes visées en font partie : un arbitrage déplacé sur un autre
+     * agent ou attribué à un autre auteur est vu altéré. Une restauration, qui change ces identifiants,
+     * rescelle la chaîne (reseal_campaign()).
      *
      * @param \stdClass $arbitration Arbitrage, tel qu'enregistré.
      * @return string JSON.
@@ -96,6 +124,12 @@ class arbitration_evidence {
             'timecreated' => (int) $arbitration->timecreated,
             'aids' => $arbitration->aids !== null ? json_decode((string) $arbitration->aids, true) : null,
         ];
+        if ((int) ($arbitration->sealversion ?? 1) >= 2) {
+            $verifids = array_map('intval', (array) json_decode((string) $arbitration->verifids, true));
+            sort($verifids);
+            $content += ['agentid' => (int) $arbitration->agentid, 'userid' => (int) $arbitration->userid,
+                'verifids' => $verifids];
+        }
         return json_encode(self::sorted($content), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
@@ -108,6 +142,88 @@ class arbitration_evidence {
      */
     public static function compute_seal(string $previous, \stdClass $arbitration): string {
         return hash('sha256', $previous . "\n" . self::canonical($arbitration));
+    }
+
+    /**
+     * Sceau de l'annulation d'un arbitrage, chaîné à son sceau : l'auteur, la date et le motif de
+     * l'annulation ne se réécrivent pas sans que la vérification le voie.
+     *
+     * @param \stdClass $arbitration Arbitrage annulé.
+     * @return string Empreinte hexadécimale.
+     */
+    public static function compute_revoke_seal(\stdClass $arbitration): string {
+        $content = ['revokedby' => (int) $arbitration->revokedby, 'timerevoked' => (int) $arbitration->timerevoked,
+            'revokereason' => (string) $arbitration->revokereason];
+        return hash('sha256', (string) $arbitration->seal . "\n"
+            . json_encode(self::sorted($content), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    }
+
+    /**
+     * Scelle l'annulation d'un arbitrage. À appeler dans la transaction de l'annulation.
+     *
+     * @param int $arbitrationid Arbitrage.
+     */
+    public static function seal_revocation(int $arbitrationid): void {
+        global $DB;
+
+        $arbitration = $DB->get_record('ose_arbitration', ['id' => $arbitrationid], '*', MUST_EXIST);
+        if ((string) $arbitration->seal !== '') {
+            $DB->set_field('ose_arbitration', 'revokeseal', self::compute_revoke_seal($arbitration), ['id' => $arbitrationid]);
+        }
+    }
+
+    /**
+     * État de l'annulation d'un arbitrage scellé : intacte, ou altérée (sceau d'annulation absent sur
+     * un arbitrage annulé en version 2, présent sur un arbitrage en vigueur, ou qui ne correspond pas).
+     *
+     * @param \stdClass $arbitration Arbitrage.
+     * @return bool
+     */
+    private static function revocation_intact(\stdClass $arbitration): bool {
+        $revokeseal = (string) ($arbitration->revokeseal ?? '');
+        if (!(int) $arbitration->revoked) {
+            return $revokeseal === '';
+        }
+        if ($revokeseal === '') {
+            // Annulation antérieure au sceau des annulations (0.22.0).
+            return (int) ($arbitration->sealversion ?? 1) < 2;
+        }
+        return hash_equals($revokeseal, self::compute_revoke_seal($arbitration));
+    }
+
+    /**
+     * Rescelle la chaîne d'une campagne après une restauration : les identifiants d'agent, d'auteur et
+     * de lignes y ont changé. Les arbitrages non scellés (antérieurs à la 0.18.0) le restent.
+     *
+     * @param int $campaignid Campagne.
+     * @return int Arbitrages rescellés.
+     */
+    public static function reseal_campaign(int $campaignid): int {
+        global $DB;
+
+        $count = 0;
+        $previous = '';
+        $records = $DB->get_records('ose_arbitration', ['campaignid' => $campaignid], 'id');
+        foreach ($records as $arbitration) {
+            if ((string) $arbitration->seal === '') {
+                continue;
+            }
+            $arbitration->seal = self::compute_seal($previous, $arbitration);
+            $update = (object) ['id' => $arbitration->id, 'seal' => $arbitration->seal];
+            if ((int) $arbitration->revoked && ((string) $arbitration->revokeseal !== '' || (int) $arbitration->sealversion >= 2)) {
+                $update->revokeseal = self::compute_revoke_seal($arbitration);
+            }
+            $DB->update_record('ose_arbitration', $update);
+            // Les pièces sont chaînées au sceau de leur arbitrage : leur chaîne suit.
+            $chain = '';
+            foreach (self::pieces((int) $arbitration->id) as $piece) {
+                $chain = self::compute_chain($arbitration->seal, $chain, $piece);
+                $DB->set_field('ose_arbitration_piece', 'chain', $chain, ['id' => $piece->id]);
+            }
+            $previous = $arbitration->seal;
+            $count++;
+        }
+        return $count;
     }
 
     /**
@@ -158,8 +274,8 @@ class arbitration_evidence {
             return self::UNSEALED;
         }
         $previous = self::previous_seal((int) $arbitration->campaignid, (int) $arbitration->id);
-        return hash_equals((string) $arbitration->seal, self::compute_seal($previous, $arbitration)) ? self::INTACT
-            : self::ALTERED;
+        return hash_equals((string) $arbitration->seal, self::compute_seal($previous, $arbitration))
+            && self::revocation_intact($arbitration) ? self::INTACT : self::ALTERED;
     }
 
     /**
@@ -182,7 +298,7 @@ class arbitration_evidence {
             $states[(int) $arbitration->id] = hash_equals((string) $arbitration->seal, self::compute_seal(
                 $previous,
                 $arbitration
-            )) ? self::INTACT : self::ALTERED;
+            )) && self::revocation_intact($arbitration) ? self::INTACT : self::ALTERED;
             // La chaîne se poursuit sur le sceau enregistré : un arbitrage réécrit avec un sceau
             // recalculé rompt la chaîne au suivant.
             $previous = (string) $arbitration->seal;

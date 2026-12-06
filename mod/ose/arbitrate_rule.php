@@ -111,8 +111,9 @@ if ($step !== '' && $batchkind) {
     // Lignes cochées : line[<proposition>_<ligne>], regroupées par proposition.
     $lines = [];
     foreach (optional_param_array('line', [], PARAM_BOOL) as $key => $checked) {
-        if ($checked && preg_match('/^([pa]\d+)_(\d+)$/', (string) $key, $match)) {
-            $lines[$match[1]][(int) $match[2]] = 1;
+        // Ligne en vérification (numéro) ou séance signalée P4 (clé « s » + empreinte).
+        if ($checked && preg_match('/^([pa]\d+)_(\d+|s[0-9a-f]{12})$/', (string) $key, $match)) {
+            $lines[$match[1]][ctype_digit($match[2]) ? (int) $match[2] : $match[2]] = 1;
         }
     }
     $input = [

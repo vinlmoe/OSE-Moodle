@@ -463,5 +463,37 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026122005, 'ose');
     }
 
+    if ($oldversion < 2026122006) {
+        // Sceau des arbitrages : version du contenu scellé et sceau de l'annulation.
+        $table = new xmldb_table('ose_arbitration');
+        $field = new xmldb_field('sealversion', XMLDB_TYPE_INTEGER, '2', null, XMLDB_NOTNULL, null, '1', 'seal');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $field = new xmldb_field('revokeseal', XMLDB_TYPE_CHAR, '64', null, XMLDB_NOTNULL, null, '', 'sealversion');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        // Justificatif de mission : défaut explicite (aucun).
+        $table = new xmldb_table('ose_mission');
+        $field = new xmldb_field('proofmode', XMLDB_TYPE_CHAR, '20', null, XMLDB_NOTNULL, null, '', 'c2group');
+        if ($dbman->field_exists($table, $field)) {
+            $dbman->change_field_default($table, $field);
+        }
+        // Pièces versées sur des lignes de déclaration supprimées avant la 0.22.0 : plus rien ne les
+        // rattache, elles sont retirées.
+        $sql = "SELECT f.id
+                  FROM {files} f
+             LEFT JOIN {ose_line} l ON l.id = f.itemid
+                 WHERE f.component = :component AND f.filearea = :filearea AND l.id IS NULL";
+        $fs = get_file_storage();
+        $rs = $DB->get_recordset_sql($sql, ['component' => 'mod_ose', 'filearea' => 'proof']);
+        foreach ($rs as $row) {
+            $fs->get_file_by_id($row->id)->delete();
+        }
+        $rs->close();
+        upgrade_mod_savepoint(true, 2026122006, 'ose');
+    }
+
     return true;
 }

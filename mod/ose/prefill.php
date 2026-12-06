@@ -101,6 +101,14 @@ if (!$run) {
     ];
     echo html_writer::tag('p', ose_render_status_badge(get_string('prefillrun_' . $run->state, 'mod_ose'), $badges[$run->state])
         . ' ' . get_string('prefillrundetail_' . $run->state, 'mod_ose', $a), ['class' => 'ose-prefill-run']);
+    $skipped = generator::skipped($run);
+    if ($skipped) {
+        $parts = [];
+        foreach ($skipped as $rubric => $count) {
+            $parts[] = s($rubric) . ' (' . (int) $count . ')';
+        }
+        echo $OUTPUT->notification(get_string('prefillskipped', 'mod_ose', implode(', ', $parts)), 'warning', false);
+    }
     if (generator::is_active((int) $campaign->id)) {
         echo html_writer::tag('p', html_writer::link($pageurl, get_string('refresh')));
     }

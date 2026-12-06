@@ -179,8 +179,13 @@ if ($tab === declaration_view::TAB_SUMMARY) {
     // Arbitrages du validateur, dans l'OSE individuel de l'agent.
     $arbitrations = array_filter(
         \mod_ose\local\verification\arbitration_manager::register((int) $campaign->id, (int) $agent->id),
-        static function ($arbitration) {
-            return !$arbitration->revoked;
+        static function ($arbitration) use ($sensitive) {
+            // Congé et surcharge relèvent des données d'absence : pas pour le responsable de département.
+            return !$arbitration->revoked && ($sensitive || !in_array(
+                (string) $arbitration->type,
+                \mod_ose\local\verification\vocabulary::ARBITRATIONS_SENSITIVE,
+                true
+            ));
         }
     );
     if ($arbitrations) {
@@ -415,3 +420,51 @@ if ($rows) {
 }
 echo $OUTPUT->paging_bar($total, $page, $perpage, new moodle_url('/mod/ose/declaration.php', $listparams));
 echo $OUTPUT->footer();
+
+/**
+ * Encadré du dossier permanent dans l'onglet d'une rubrique de la déclaration : les entrées de
+ * l'année et le lien pour en déclarer, à tout moment.
+ *
+ * @param stdClass $cm Module de cours.
+ * @param stdClass $campaign Campagne.
+ * @param stdClass $access Résultat de declaration_view::access().
+ * @param string $rubricid Rubrique.
+ * @return string HTML
+ */
+function ose_record_summary(stdClass $cm, stdClass $campaign, stdClass $access, string $rubricid): string {
+    global $OUTPUT;
+
+    $manager = \mod_ose\local\record\record_manager::class;
+    $settings = $access->settings;
+    $rubric = $settings->rubric($rubricid);
+    $datefield = $manager::date_field($settings, $rubricid);
+    $items = [];
+    foreach ($manager::for_person((int) $campaign->oseid, $access->agent) as $record) {
+        if ($record->rubric !== $rubricid || !$manager::overlaps($record, $campaign)) {
+            continue;
+        }
+        $data = (array) json_decode((string) $record->data, true);
+        unset($data[$datefield]);
+        $values = array_filter(array_map('strval', $data), 'strlen');
+        $badge = $manager::is_pending($record)
+            ? ' ' . ose_render_status_badge(get_string('recordpending', 'mod_ose'), 'badge-warning') : '';
+        $items[] = s($manager::period($record)) . ' · ' . s(implode(' · ', $values)) . $badge;
+    }
+    $html = html_writer::tag('p', get_string('recordinyear', 'mod_ose', format_string($rubric['label'])));
+    $html .= $items ? html_writer::alist($items) : html_writer::tag(
+        'p',
+        get_string('recordnone', 'mod_ose'),
+        ['class' => 'text-muted']
+    );
+    $params = ['id' => $cm->id, 'campaignid' => $campaign->id] + ($access->own ? [] : ['agentid' => $access->agent->id]);
+    $links = [];
+    if ($access->own) {
+        $links[get_string('recordadd', 'mod_ose')] = new moodle_url('/mod/ose/record_edit.php', $params + ['rubric' => $rubricid]);
+    }
+    $context = context_module::instance($cm->id);
+    if ($access->own || has_capability('mod/ose:managerecords', $context)) {
+        $links[get_string('recordsopen', 'mod_ose')] = new moodle_url('/mod/ose/record.php', $params);
+    }
+    $html .= ose_render_actions($links, 'btn btn-sm btn-secondary mr-1 mb-1', '');
+    return $OUTPUT->box($html, 'generalbox ose-record-summary');
+}

@@ -51,8 +51,10 @@ verification_manager::require_writable($campaign);
 $agent = $DB->get_record('ose_agent', ['id' => $agentid, 'campaignid' => $campaign->id], '*', MUST_EXIST);
 $tools = verification_manager::tools((int) $campaign->id);
 $base = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$agenturl = new moodle_url('/mod/ose/verify_agent.php', $base + ['agentid' => $agent->id]);
-$pageurl = new moodle_url('/mod/ose/arbitration_edit.php', $base + ['agentid' => $agent->id]);
+// Retour à la page appelante (dossier de l'agent par défaut), transmis aussi par l'envoi du formulaire.
+$agenturl = ose_get_returnurl(new moodle_url('/mod/ose/verify_agent.php', $base + ['agentid' => $agent->id]));
+$pageurl = new moodle_url('/mod/ose/arbitration_edit.php', $base + ['agentid' => $agent->id,
+    'returnurl' => $agenturl->out_as_local_url(false)]);
 $name = s(trim($agent->lastname . ' ' . $agent->firstname));
 $PAGE->set_url($pageurl);
 $PAGE->set_context($context);
@@ -75,7 +77,14 @@ $form = new arbitration_form($pageurl, ['lines' => $lines, 'rubrics' => verifica
     'circuits' => verification_view::circuit_menu($tools)]);
 $draftid = file_get_submitted_draft_itemid('evidence');
 file_prepare_draft_area($draftid, $context->id, 'mod_ose', arbitration_evidence::AREA, null, arbitration_evidence_form::options());
-$form->set_data(['circuit' => $tools->default, 'evidence' => $draftid]);
+// Jeton d'envoi, consommé à l'enregistrement (gardé en session pour cet agent).
+$SESSION->mod_ose_arbtokens = $SESSION->mod_ose_arbtokens ?? [];
+$token = optional_param('token', '', PARAM_ALPHANUM);
+if ($token === '' || !isset($SESSION->mod_ose_arbtokens[$token])) {
+    $token = random_string(20);
+    $SESSION->mod_ose_arbtokens[$token] = (int) $agent->id;
+}
+$form->set_data(['circuit' => $tools->default, 'evidence' => $draftid, 'token' => $token]);
 
 // Repère P1 à P5 choisi : il oriente le type et, pour un TC d'été, coche les lignes ; la valeur
 // reste à saisir par le validateur.
@@ -146,25 +155,53 @@ if ($data = $form->get_data()) {
             $params += ['action' => (string) $data->forceaction];
             break;
     }
-    // Les aides affichées sont figées avec l'arbitrage, et scellées avec lui.
-    $arbitration = arbitration_manager::record(
-        $campaign,
-        (int) $agent->id,
-        $type,
-        $params,
-        (string) $data->reason,
-        (int) $USER->id,
-        !empty($data->model),
-        arbitration_aid::snapshot($tools, $campaign, $agent)
-    );
-    $pieces = arbitration_evidence::attach(
-        $context,
-        $campaign,
-        $arbitration,
-        (int) $data->evidence,
-        (string) ($data->evidencenote ?? ''),
-        (int) $USER->id
-    );
+    if (($SESSION->mod_ose_arbtokens[(string) $data->token] ?? 0) !== (int) $agent->id) {
+        redirect($agenturl, get_string('arbitrationalreadysent', 'mod_ose'), null, \core\output\notification::NOTIFY_WARNING);
+    }
+    unset($SESSION->mod_ose_arbtokens[(string) $data->token]);
+    // Les aides affichées sont figées avec l'arbitrage, et scellées avec lui ; l'arbitrage et ses
+    // pièces s'enregistrent ensemble ou pas du tout.
+    try {
+        [$arbitration, $pieces] = arbitration_evidence::locked((int) $campaign->id, function () use (
+            $campaign,
+            $agent,
+            $type,
+            $params,
+            $data,
+            $tools,
+            $context,
+            $DB,
+            $USER
+        ): array {
+            $transaction = $DB->start_delegated_transaction();
+            try {
+                $arbitration = arbitration_manager::record(
+                    $campaign,
+                    (int) $agent->id,
+                    $type,
+                    $params,
+                    (string) $data->reason,
+                    (int) $USER->id,
+                    !empty($data->model),
+                    arbitration_aid::snapshot($tools, $campaign, $agent)
+                );
+                $pieces = arbitration_evidence::attach(
+                    $context,
+                    $campaign,
+                    $arbitration,
+                    (int) $data->evidence,
+                    (string) ($data->evidencenote ?? ''),
+                    (int) $USER->id
+                );
+                $transaction->allow_commit();
+            } catch (\Throwable $e) {
+                $transaction->rollback($e);
+            }
+            return [$arbitration, $pieces];
+        });
+    } catch (moodle_exception $e) {
+        redirect($pageurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+    }
     // Retour à la page de l'agent, où le validateur poursuit ; le dossier est à un clic du tableau.
     $message = get_string('arbitrationrecorded', 'mod_ose', s($arbitration->ref));
     if ($pieces) {

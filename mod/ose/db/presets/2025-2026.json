@@ -833,6 +833,13 @@
             "description": "Prévisionnel"
         },
         {
+            "id": "indicateur_total_realise",
+            "label": "Indicateur de synthèse qui donne le total réalisé (avancement des tableaux de bord)",
+            "value": "total_realise",
+            "unit": "",
+            "description": "Tableaux de bord"
+        },
+        {
             "id": "seuil_alerte_verification",
             "label": "Seuil d'alerte de la vérification (déclaré au-delà de l'initial)",
             "value": 10,

@@ -159,7 +159,7 @@ class individual_publisher {
             $DB->update_record('ose_publish_run', (object) ['id' => $runid, 'state' => self::STATE_DONE,
                 'timefinished' => time(), 'timemodified' => time()]);
             // Les courriels mis en file partent maintenant ; un échec reste à renvoyer.
-            \mod_ose\local\notification\mailer::send_pending((int) $campaign->id);
+            \mod_ose\local\notification\mailer::send_queued((int) $campaign->id);
             return true;
         } finally {
             $lock->release();

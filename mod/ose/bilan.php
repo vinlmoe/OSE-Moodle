@@ -79,6 +79,7 @@ $PAGE->set_title(format_string($ose->name) . ' - ' . $title);
 $PAGE->set_heading(format_string($course->fullname));
 
 echo ose_page_header($cm, $context, get_string('bilanof', 'mod_ose', format_string($campaign->label)));
+echo ose_render_stale_results($cm, $context, $campaign);
 if (!in_array($campaign->state, individual::STATES, true)) {
     echo $OUTPUT->notification(get_string('bilannotfinal', 'mod_ose', ose_state_label($campaign->state)), 'info');
 }

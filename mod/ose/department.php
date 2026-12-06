@@ -35,6 +35,8 @@ $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
 $search = trim(optional_param('search', '', PARAM_TEXT));
 $state = optional_param('state', '', PARAM_ALPHA);
+$tsort = optional_param('tsort', 'name', PARAM_ALPHA);
+$tdir = optional_param('tdir', SORT_ASC, PARAM_INT) === SORT_DESC ? SORT_DESC : SORT_ASC;
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -48,7 +50,10 @@ if (!array_key_exists($state, declaration_view::state_menu())) {
 }
 $pageurl = new moodle_url('/mod/ose/department.php', ['id' => $cm->id, 'campaignid' => $campaign->id, 'search' => $search,
     'state' => $state]);
-$PAGE->set_url($pageurl);
+if (!in_array($tsort, ['name', 'status', 'corps', 'discipline'], true)) {
+    $tsort = 'name';
+}
+$PAGE->set_url(new moodle_url($pageurl, ['tsort' => $tsort, 'tdir' => $tdir]));
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('navdepartment', 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
@@ -74,6 +79,22 @@ foreach ($departments as $department) {
 
         return agent_manager::can_view($context, $agent, (int) $USER->id);
     });
+    // Tri demandé par l'en-tête, puis le nom pour départager : un département compte des dizaines d'agents.
+    uasort($agents, static function (stdClass $a, stdClass $b) use ($tsort, $tdir): int {
+        $key = static fn(stdClass $agent): string => core_text::strtolower($tsort === 'name'
+            ? $agent->lastname . ' ' . $agent->firstname : (string) $agent->{$tsort});
+        $order = strcmp($key($a), $key($b)) ?: strcmp(
+            core_text::strtolower($a->lastname . ' ' . $a->firstname),
+            core_text::strtolower($b->lastname . ' ' . $b->firstname)
+        );
+
+        return $tdir === SORT_DESC ? -$order : $order;
+    });
+    // Une pagination par département : chacun garde sa page dans son propre paramètre.
+    $pagevar = 'page' . $department->id;
+    $page = optional_param($pagevar, 0, PARAM_INT);
+    $total = count($agents);
+    $agents = array_slice($agents, $page * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE, true);
     // Les déclarations du département, en lecture seule.
     $declarations = declaration_view::list_table($cm, $campaign, $agents, $state);
     if ($declarations) {
@@ -86,8 +107,14 @@ foreach ($departments as $department) {
     }
     $table = new html_table();
     $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('agent', 'mod_ose'), get_string('agentstatus', 'mod_ose'), get_string('agentcorps', 'mod_ose'),
-        get_string('agentdiscipline', 'mod_ose'), get_string('agentquota', 'mod_ose'), get_string('agentincluded', 'mod_ose')];
+    $sortlink = static function (string $key, string $label) use ($pageurl, $tsort, $tdir): string {
+        $dir = ($tsort === $key && $tdir === SORT_ASC) ? SORT_DESC : SORT_ASC;
+
+        return html_writer::link(new moodle_url($pageurl, ['tsort' => $key, 'tdir' => $dir]), $label);
+    };
+    $table->head = [$sortlink('name', get_string('agent', 'mod_ose')), $sortlink('status', get_string('agentstatus', 'mod_ose')),
+        $sortlink('corps', get_string('agentcorps', 'mod_ose')), $sortlink('discipline', get_string('agentdiscipline', 'mod_ose')),
+        get_string('agentquota', 'mod_ose'), get_string('agentincluded', 'mod_ose')];
     foreach ($agents as $agent) {
         if (!agent_manager::can_view($context, $agent, $USER->id)) {
             continue;
@@ -105,6 +132,13 @@ foreach ($departments as $department) {
     }
     echo $OUTPUT->heading(get_string('mydepartmentagents', 'mod_ose'), 4);
     echo html_writer::table($table);
+    echo $OUTPUT->paging_bar(
+        $total,
+        $page,
+        OSE_LIST_PERPAGE,
+        new moodle_url($pageurl, ['tsort' => $tsort, 'tdir' => $tdir]),
+        $pagevar
+    );
 }
 
 echo $OUTPUT->footer();

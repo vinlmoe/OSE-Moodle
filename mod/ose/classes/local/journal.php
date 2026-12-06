@@ -26,6 +26,13 @@ namespace mod_ose\local;
  */
 class journal {
     /**
+     * Gestes de référentiel sans événement propre, par préfixe d'action : journal::add() déclenche
+     * pour eux l'événement referential_changed, pour que les journaux standard de Moodle les voient.
+     */
+    const REFERENTIAL_PREFIXES = ['dept_' => 'departments', 'sourcedef_' => 'source_definitions',
+        'reassign_' => 'reassignments', 'lines_reassigned' => 'reassignments', 'line_reassign_' => 'reassignments'];
+
+    /**
      * Ajoute une ligne au journal.
      *
      * @param int $oseid Instance du module.
@@ -48,6 +55,13 @@ class journal {
     ): int {
         global $DB, $USER;
 
+        foreach (self::REFERENTIAL_PREFIXES as $prefix => $what) {
+            if (strpos($action, $prefix) === 0) {
+                $campaign = $campaignid ? $DB->get_record('ose_campaign', ['id' => $campaignid], 'id, label') : null;
+                \mod_ose\event\referential_changed::fire($oseid, $campaign ?: null, $what, $action);
+                break;
+            }
+        }
         return $DB->insert_record('ose_log', (object) [
             'oseid' => $oseid,
             'campaignid' => $campaignid,

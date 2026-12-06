@@ -110,6 +110,8 @@ Feature: Calculation settings
     And I am on the "Other service" "mod_ose > Parameters" page logged in as manager1
     Then I should see "This campaign has no settings yet"
     When I press "Load the \"2025-2026\" set"
+    Then I should see "It becomes the first version of the settings of this campaign"
+    When I press "Continue"
     Then I should see "Parameter set \"2025-2026\" installed"
     And I should see "Version in force: 1"
     When I am on the "Other service" "mod_ose > Departments" page

@@ -66,22 +66,83 @@ class mission_manager {
                 : \core_text::substr(trim((string) $data['c2group']), 0, 30),
             'proofmode' => self::proofmode((string) ($data['proofmode'] ?? '')),
             'usermodified' => $userid, 'timemodified' => $now];
-        if (!empty($data['id'])) {
-            $record->id = (int) $DB->get_field(
-                'ose_mission',
-                'id',
-                ['id' => $data['id'], 'campaignid' => $campaign->id],
-                MUST_EXIST
-            );
-            $DB->update_record('ose_mission', $record);
-            proof::reset();
-            return (int) $record->id;
+        // Les lignes de déclaration rejoignent le catalogue par le libellé normalisé : deux missions de
+        // même libellé seraient indiscernables.
+        $key = proof::normalise($record->label);
+        foreach (self::missions((int) $campaign->id) as $other) {
+            if ((int) $other->id !== (int) ($data['id'] ?? 0) && proof::normalise((string) $other->label) === $key) {
+                throw new \moodle_exception('error:missionlabelduplicate', 'mod_ose', '', s($record->label));
+            }
         }
-        $record->sortorder = (int) $DB->get_field('ose_mission', 'COALESCE(MAX(sortorder), 0)', ['campaignid' => $campaign->id])
-            + 1;
-        $record->timecreated = $now;
+        $previousmode = proof::MISSION_NONE;
+        if (!empty($data['id'])) {
+            $old = $DB->get_record('ose_mission', ['id' => $data['id'], 'campaignid' => $campaign->id], '*', MUST_EXIST);
+            $record->id = (int) $old->id;
+            $previousmode = (string) $old->proofmode;
+            if (proof::normalise((string) $old->label) !== $key && self::lines_using($campaign, (string) $old->label)) {
+                // Renommer détacherait des lignes déjà déclarées de leur justificatif attendu.
+                throw new \moodle_exception('error:missionrenameused', 'mod_ose', '', s($old->label));
+            }
+            $DB->update_record('ose_mission', $record);
+            $action = 'updated';
+        } else {
+            $record->sortorder = (int) $DB->get_field(
+                'ose_mission',
+                'COALESCE(MAX(sortorder), 0)',
+                ['campaignid' => $campaign->id]
+            ) + 1;
+            $record->timecreated = $now;
+            $record->id = (int) $DB->insert_record('ose_mission', $record);
+            $action = 'created';
+        }
         proof::reset();
-        return (int) $DB->insert_record('ose_mission', $record);
+        self::proof_changed($campaign, $previousmode, (string) $record->proofmode);
+        \mod_ose\event\referential_changed::fire((int) $campaign->oseid, $campaign, 'missions', $action, 1, $record->label);
+        return (int) $record->id;
+    }
+
+    /**
+     * Lignes de déclaration (ou de l'initiale) qui nomment une mission du catalogue.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param string $label Libellé de la mission.
+     * @return int
+     */
+    public static function lines_using(\stdClass $campaign, string $label): int {
+        global $DB;
+
+        $key = proof::normalise($label);
+        $count = 0;
+        foreach (['ose_line', 'ose_line_initial'] as $table) {
+            $rs = $DB->get_recordset(
+                $table,
+                ['campaignid' => $campaign->id, 'rubric' => \mod_ose\local\prefill\line_builder::MISSIONS],
+                '',
+                'id, data'
+            );
+            foreach ($rs as $line) {
+                $data = (array) json_decode((string) $line->data, true);
+                if (proof::normalise((string) ($data['mission'] ?? '')) === $key) {
+                    $count++;
+                }
+            }
+            $rs->close();
+        }
+        return $count;
+    }
+
+    /**
+     * Le justificatif attendu d'une mission a changé : la validation d'office est rejouée, pour
+     * bloquer ou libérer les lignes qui la nomment.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param string $before Justificatif attendu avant.
+     * @param string $after Justificatif attendu après.
+     */
+    private static function proof_changed(\stdClass $campaign, string $before, string $after): void {
+        if ($before !== $after && \mod_ose\local\verification\verification_manager::writable($campaign)) {
+            \mod_ose\local\verification\verification_manager::queue((int) $campaign->id);
+        }
     }
 
     /**
@@ -107,6 +168,7 @@ class mission_manager {
         global $DB;
 
         campaign_manager::require_not_closed($campaign);
+        $mission = $DB->get_record('ose_mission', ['campaignid' => $campaign->id, 'id' => $missionid], '*', MUST_EXIST);
         // La mission et ses affectations partent ensemble : une panne entre les deux ne laisse ni
         // affectation orpheline ni mission vidée de ses agents.
         $transaction = $DB->start_delegated_transaction();
@@ -114,6 +176,15 @@ class mission_manager {
         $DB->delete_records('ose_mission', ['campaignid' => $campaign->id, 'id' => $missionid]);
         $transaction->allow_commit();
         proof::reset();
+        self::proof_changed($campaign, (string) $mission->proofmode, proof::MISSION_NONE);
+        \mod_ose\event\referential_changed::fire(
+            (int) $campaign->oseid,
+            $campaign,
+            'missions',
+            'deleted',
+            1,
+            (string) $mission->label
+        );
     }
 
     /**
@@ -305,12 +376,19 @@ class mission_manager {
             'usermodified' => $userid, 'timemodified' => $now];
         $existing = $DB->get_record('ose_mission_agent', ['missionid' => $missionid, 'agentid' => $agentid], 'id');
         if ($existing) {
-            $record->id = $existing->id;
+            $record->id = (int) $existing->id;
             $DB->update_record('ose_mission_agent', $record);
-            return (int) $existing->id;
+        } else {
+            $record->timecreated = $now;
+            $record->id = (int) $DB->insert_record('ose_mission_agent', $record);
         }
-        $record->timecreated = $now;
-        return (int) $DB->insert_record('ose_mission_agent', $record);
+        \mod_ose\event\referential_changed::fire(
+            (int) $campaign->oseid,
+            $campaign,
+            'mission_assignments',
+            $existing ? 'updated' : 'created'
+        );
+        return (int) $record->id;
     }
 
     /**
@@ -324,6 +402,7 @@ class mission_manager {
 
         campaign_manager::require_not_closed($campaign);
         $DB->delete_records('ose_mission_agent', ['id' => $assignmentid, 'campaignid' => $campaign->id]);
+        \mod_ose\event\referential_changed::fire((int) $campaign->oseid, $campaign, 'mission_assignments', 'deleted');
     }
 
     /**
@@ -349,7 +428,7 @@ class mission_manager {
         }
         $existing = [];
         foreach (self::missions((int) $campaign->id) as $mission) {
-            $existing[\core_text::strtolower($mission->label)] = (int) $mission->id;
+            $existing[proof::normalise((string) $mission->label)] = (int) $mission->id;
         }
         $copied = 0;
         $assigned = 0;
@@ -357,7 +436,7 @@ class mission_manager {
         $transaction = $DB->start_delegated_transaction();
         $map = [];
         foreach (self::missions((int) $previous->id) as $mission) {
-            $key = \core_text::strtolower($mission->label);
+            $key = proof::normalise((string) $mission->label);
             if (!isset($existing[$key])) {
                 $existing[$key] = self::save_mission($campaign, ['label' => $mission->label, 'eqtd' => $mission->eqtd ?? '',
                     'description' => $mission->description, 'c2points' => $mission->c2points ?? '',

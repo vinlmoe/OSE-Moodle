@@ -46,21 +46,17 @@ $rules = new line_rules(new settings((int) $campaign->id));
 $tables = forecast_summary::tables(forecast_summary::compute($campaign, $rules), $rules);
 
 if ($format === 'xlsx') {
-    require_once($CFG->libdir . '/phpspreadsheet/vendor/autoload.php');
-    $workbook = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
-    $workbook->removeSheetByIndex(0);
+    // Écrit en flux (OpenSpout), une feuille par tableau : la synthèse ne tient pas forcément en mémoire.
+    $path = make_request_directory() . '/forecast.xlsx';
+    $xlsx = new \mod_ose\local\output\xlsx_stream($path);
     foreach ($tables as $title => $table) {
-        $sheet = $workbook->createSheet();
-        $sheet->setTitle(core_text::substr(str_replace(['\\', '/', '?', '*', '[', ']', ':'], ' ', $title), 0, 31));
-        $sheet->fromArray(array_merge([$table['headers']], $table['rows']), null, 'A1', true);
-        $sheet->getStyle('1:1')->getFont()->setBold(true);
+        $xlsx->sheet((string) $title, $table['headers']);
+        foreach ($table['rows'] as $row) {
+            $xlsx->row($row);
+        }
     }
-    \mod_ose\local\declaration\declaration_xlsx::send($workbook, get_string(
-        'forecastfilename',
-        'mod_ose',
-        $campaign->label
-    ) . '.xlsx');
-    die();
+    $xlsx->close();
+    send_temp_file($path, clean_filename(get_string('forecastfilename', 'mod_ose', $campaign->label)) . '.xlsx');
 }
 
 $pageurl = new moodle_url('/mod/ose/forecast.php', ['id' => $cm->id, 'campaignid' => $campaign->id]);

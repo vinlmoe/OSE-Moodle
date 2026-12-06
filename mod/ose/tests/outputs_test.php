@@ -53,6 +53,9 @@ use mod_ose\local\verification\verification_manager;
  * @covers    \mod_ose\local\output\dashboard
  * @covers    \mod_ose\pdf\ose_pdf
  * @covers    \mod_ose\pdf\cneca_pdf
+ * @covers    \mod_ose\task\generate_export
+ * @covers    \mod_ose\local\output\bilan_xlsx
+ * @covers    \mod_ose\local\output\xlsx_stream
  */
 final class outputs_test extends \advanced_testcase {
     /** @var \mod_ose_generator Générateur. */
@@ -486,6 +489,61 @@ final class outputs_test extends \advanced_testcase {
     }
 
     /**
+     * Corrections de l'audit (D2 à D4, A1, A9) : bilans, tableaux et extraits ne portent que les
+     * agents validés et disent combien manquent ; aucune édition CNECA avant la validation de la
+     * campagne ; les résultats calculés sur un paramétrage dépassé sont signalés ; les arbitrages
+     * de congé et de surcharge ne sont lus que par qui lit les données sensibles ; un second appel
+     * sur la même mise à disposition est refusé.
+     */
+    public function test_audit_corrections(): void {
+        global $DB;
+
+        $user = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($user->id, $this->course->id, 'student');
+        [$validated] = $this->cneca_agent(['lastname' => 'Valide', 'firstname' => 'Anne', 'userid' => $user->id]);
+        $pending = $this->generator->create_agent($this->campaign, ['lastname' => 'Attente', 'firstname' => 'Paul']);
+        $this->generator->create_validated_line($this->campaign, $pending, 'missions', ['mission' => 'Mission',
+            'eqtd' => '4', 'renouveler' => 'Non', 'commentaire' => ''], 'ssp');
+        $ids = array_map('intval', array_keys(bilan::agents((int) $this->campaign->id)));
+        $this->assertSame([(int) $validated->id], $ids, 'Un agent encore en vérification n\'entre pas au bilan.');
+        $this->assertSame(1, bilan::unvalidated((int) $this->campaign->id));
+
+        // CNECA : pas d'édition certifiée tant que la campagne n'est pas validée.
+        $earlier = clone $this->campaign;
+        $earlier->state = campaign_manager::STATE_VERIFICATION;
+        try {
+            cneca::issue($earlier, $validated, 2);
+            $this->fail('Aucune édition CNECA avant la validation.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:cnecanotyet', $e->errorcode);
+        }
+        $this->assertFalse($DB->record_exists('ose_cneca_edition', ['agentid' => $validated->id]));
+
+        // Résultats en retard : une nouvelle version du paramétrage, sans recalcul appliqué.
+        $this->assertFalse(\mod_ose\local\calc\recalc_manager::stale((int) $this->campaign->id));
+        $DB->set_field('ose_result', 'configversion', 0, ['campaignid' => $this->campaign->id]);
+        $this->assertTrue(\mod_ose\local\calc\recalc_manager::stale((int) $this->campaign->id));
+
+        // Arbitrage de congé : lu par le gestionnaire, pas par un lecteur sans accès aux données sensibles.
+        $DB->insert_record('ose_arbitration', (object) ['campaignid' => $this->campaign->id, 'agentid' => $validated->id,
+            'type' => \mod_ose\local\verification\vocabulary::ARBITRATION_LEAVE, 'ref' => 'ARB-1', 'rubric' => '',
+            'circuit' => '', 'seal' => '', 'reason' => 'Arrêt maladie', 'eqtd' => '6', 'timecreated' => time()]);
+        $this->assertCount(1, individual_view::build($this->campaign, $validated)->arbitrations);
+        $this->assertCount(0, individual_view::build($this->campaign, $validated, [], false)->arbitrations);
+
+        // Un seul appel par mise à disposition, même envoyé deux fois.
+        individual::publish($this->campaign, [$validated], 2);
+        claim_manager::open($this->campaign, $validated, 'Il manque une mission.', (int) $user->id);
+        try {
+            claim_manager::open($this->campaign, $validated, 'Il manque une mission.', (int) $user->id);
+            $this->fail('Un second appel sur la même mise à disposition est refusé.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:claimclosed', $e->errorcode);
+        }
+        $this->assertSame(1, $DB->count_records('ose_claim', ['agentid' => $validated->id]));
+    }
+
+    /**
      * Le PDF de l'OSE individuel imprime les chiffres de la page : indicateurs, barre et calcul.
      */
     public function test_individual_pdf_matches_page(): void {
@@ -845,7 +903,7 @@ final class outputs_test extends \advanced_testcase {
 
     /**
      * Avancement par département, avant la validation : publiées, déposées, vérifiées, validées,
-     * eqTD des lignes ; filtre par statut ; départements triés selon la langue ; comparaison N-1 ;
+     * total réalisé désigné par le paramétrage ; filtre par statut ; départements triés selon la langue ; comparaison N-1 ;
      * agrégat par département pour l'établissement.
      */
     public function test_dashboard_progress_status_and_previous(): void {
@@ -861,14 +919,23 @@ final class outputs_test extends \advanced_testcase {
         $line = $this->generator->create_declaration_line($this->campaign, $first, ['heures' => '2']);
         $DB->set_field('ose_line', 'eqtd', '4.5000', ['id' => $line->id]);
         $DB->set_field('ose_declaration', 'timesubmitted', time(), ['agentid' => $first->id]);
+        // Les eqTD de l'avancement sont l'indicateur « total réalisé » désigné par le paramétrage, pas
+        // la somme brute des lignes (ici 3 et 4,5) : prévisionnel et lignes non décomptées n'y entrent pas.
+        foreach (['initial' => '2.5000', 'declared' => '4.0000'] as $kind => $value) {
+            $DB->delete_records('ose_result', ['agentid' => $first->id, 'kind' => $kind, 'mode' => 'realised',
+                'item' => 'total_realise']);
+            $DB->insert_record('ose_result', (object) ['campaignid' => $this->campaign->id, 'agentid' => $first->id,
+                'kind' => $kind, 'mode' => 'realised', 'item' => 'total_realise', 'value' => $value, 'configversion' => 1,
+                'timemodified' => time()]);
+        }
 
         $progress = dashboard::progress($this->campaign);
         // « Écologie » avant « Zoologie » : l'accent ne renvoie pas le département en fin de liste.
         $this->assertSame(['Écologie', 'Zoologie'], array_column($progress['rows'], 'dept'));
         $zoo = $progress['rows'][1];
         $this->assertSame([1, 1, 1, 0], [$zoo->agents, $zoo->published, $zoo->submitted, $zoo->validated]);
-        $this->assertSame('3.0000', $zoo->initial->stored());
-        $this->assertSame('4.5000', $zoo->declared->stored());
+        $this->assertSame('2.5000', $zoo->initial->stored());
+        $this->assertSame('4.0000', $zoo->declared->stored());
         $this->assertSame(2, $progress['totals']->agents);
         $this->assertSame([(int) $abeille->id], array_column(dashboard::progress($this->campaign, 'PRAG')['rows'], 'deptid'));
         $this->assertSame(['EC' => 'EC', 'PRAG' => 'PRAG'], dashboard::statuses((int) $this->campaign->id));
@@ -968,7 +1035,7 @@ final class outputs_test extends \advanced_testcase {
 
         require_once($CFG->dirroot . '/mod/ose/locallib.php');
         $values = [];
-        foreach (ose_cneca_template($table)['rows'] as $row) {
+        foreach (\mod_ose\local\output\cneca::template($table)['rows'] as $row) {
             foreach ($row['cells'] as $cell) {
                 $values[$cell['key']] = $cell['value'];
             }

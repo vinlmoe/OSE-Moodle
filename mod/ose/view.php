@@ -199,6 +199,13 @@ if (has_capability('mod/ose:declare', $context)) {
                 new moodle_url('/mod/ose/declaration.php', $base + ['tab' => declaration_view::TAB_TODO]),
                 get_string('todolinesbutton', 'mod_ose'), true];
         }
+        $missions = \mod_ose\local\activity\proof::agent_missions_missing((int) $campaign->id, (int) $sheet->id);
+        if ($missions) {
+            // Sans justificatif, une mission n'est pas validée : l'agent le sait avant de soumettre.
+            $todo[] = [get_string('todomissionproofs', 'mod_ose', count($missions)),
+                new moodle_url('/mod/ose/declaration.php', $base + ['tab' => \mod_ose\local\prefill\line_builder::MISSIONS]),
+                get_string('todomissionproofsbutton', 'mod_ose'), true];
+        }
         $text = $due ? get_string('todosubmitbefore', 'mod_ose', ose_format_date($due)) : get_string('todosubmit', 'mod_ose');
         $todo[] = [$text, new moodle_url('/mod/ose/declaration_submit.php', $base), get_string('submitdeclaration', 'mod_ose'),
             !$toconfirm && !$incomplete];

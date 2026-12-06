@@ -220,6 +220,21 @@ class settings {
         return $this->rubrics;
     }
 
+    /** Noms usuels des champs que le module écrit lui-même (préremplissage, arbitrage, plan). */
+    const CANONICAL_FIELDS = ['cursus', 'module', 'intitule', 'date', 'heures', 'type_heure', 'contexte', 'realise',
+        'commentaire', 'titre', 'etudiant', 'type_encadrement', 'formation', 'annee'];
+
+    /**
+     * Identifiant, dans le paramétrage, d'un champ que le module écrit sous son nom usuel : la variable
+     * « champ_<nom> » quand elle existe, le nom usuel sinon.
+     *
+     * @param string $canonical Nom usuel (CANONICAL_FIELDS).
+     * @return string
+     */
+    public function field_id(string $canonical): string {
+        return $this->text('champ_' . $canonical) ?: $canonical;
+    }
+
     /**
      * Ne garde que les champs de la rubrique, dans son ordre ; les champs absents sont vides.
      *
@@ -231,6 +246,14 @@ class settings {
         $rubric = $this->rubric($rubricid);
         if (!$rubric) {
             return null;
+        }
+        // Les sources et l'arbitrage écrivent les champs sous leur nom usuel (intitule, heures…) ; le
+        // paramétrage peut les nommer autrement (variables champ_*) : la valeur suit.
+        foreach (self::CANONICAL_FIELDS as $canonical) {
+            $id = $this->field_id($canonical);
+            if ($id !== $canonical && array_key_exists($canonical, $values) && !array_key_exists($id, $values)) {
+                $values[$id] = $values[$canonical];
+            }
         }
         $data = [];
         foreach ($rubric['fields'] as $field) {

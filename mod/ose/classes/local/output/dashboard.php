@@ -251,15 +251,24 @@ class dashboard {
                  WHERE $where
               GROUP BY COALESCE(a.deptid, 0)";
         $counts = $DB->get_records_sql($sql, $params);
-        $sums = [];
-        foreach (['initial' => 'ose_line_initial', 'declared' => 'ose_line'] as $key => $table) {
-            $sql = "SELECT COALESCE(a.deptid, 0) AS deptid, SUM(l.eqtd) AS total
-                      FROM {{$table}} l
-                      JOIN {ose_agent} a ON a.id = l.agentid AND a.campaignid = l.campaignid
-                     WHERE $where
-                  GROUP BY COALESCE(a.deptid, 0)";
-            $sums[$key] = $DB->get_records_sql_menu($sql, $params);
+        // eqTD de l'initiale et de la déclaration : l'indicateur de synthèse « total réalisé » que
+        // le paramétrage désigne, pas la somme brute des lignes (prévisionnel, lignes « A confirmer » ou
+        // non décomptées n'y entrent pas). Sans indicateur désigné, les colonnes restent vides.
+        $sums = ['initial' => [], 'declared' => []];
+        $item = (new \mod_ose\local\prefill\settings((int) $campaign->id))->text('indicateur_total_realise');
+        if ($item !== '') {
+            $kinds = ['initial' => campaign_calculator::KIND_INITIAL, 'declared' => campaign_calculator::KIND_DECLARED];
+            foreach ($kinds as $key => $kind) {
+                $sql = "SELECT COALESCE(a.deptid, 0) AS deptid, SUM(r.value) AS total
+                          FROM {ose_result} r
+                          JOIN {ose_agent} a ON a.id = r.agentid AND a.campaignid = r.campaignid
+                         WHERE $where AND r.kind = :kind AND r.mode = :mode AND r.item = :item
+                      GROUP BY COALESCE(a.deptid, 0)";
+                $sums[$key] = $DB->get_records_sql_menu($sql, $params + ['kind' => $kind,
+                    'mode' => campaign_calculator::MODE_REALISED, 'item' => $item]);
+            }
         }
+        $measured = $item !== '';
 
         $names = department_manager::menu((int) $campaign->id);
         $keys = ['agents', 'published', 'submitted', 'verified', 'validated'];
@@ -275,8 +284,14 @@ class dashboard {
                 $value = $sums[$key][$deptid] ?? null;
                 $row->$key = $value === null ? decimal::zero() : decimal::of((string) $value);
                 $totals[$key] = $totals[$key]->add($row->$key);
+                if (!$measured) {
+                    $row->$key = null;
+                }
             }
             $rows[] = $row;
+        }
+        if (!$measured) {
+            $totals['initial'] = $totals['declared'] = null;
         }
         return ['rows' => self::sort_departments($rows), 'totals' => (object) $totals];
     }

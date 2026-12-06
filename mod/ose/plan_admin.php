@@ -74,23 +74,42 @@ if ($action === 'prefill' && $manages && !optional_param('confirm', 0, PARAM_BOO
     exit;
 }
 
-if ($action !== '' && $manages && confirm_sesskey()) {
-    try {
-        if ($action === 'prefill') {
-            $added = plan_manager::prefill($campaign);
-            redirect($pageurl, get_string('planprefilled', 'mod_ose', $added), null, \core\output\notification::NOTIFY_SUCCESS);
-        } else if ($action === 'transition') {
-            campaign_manager::plan_transition(
-                (int) $campaign->id,
-                required_param('from', PARAM_ALPHA),
-                required_param('to', PARAM_ALPHA),
-                optional_param('reason', '', PARAM_TEXT)
-            );
-            redirect($pageurl, get_string('planstatechanged', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
+// Une transition du prévisionnel passe par le formulaire de transition des campagnes : il porte
+// l'état vu à l'affichage et exige le motif d'un retour en arrière, côté serveur.
+if ($action === 'transition' && $manages && $campaign->state !== campaign_manager::STATE_CLOTUREE) {
+    $to = required_param('to', PARAM_ALPHA);
+    $allowed = campaign_manager::allowed_plan_transitions($campaign->planstate);
+    if (!array_key_exists($to, $allowed)) {
+        redirect($pageurl, get_string('error:planstate', 'mod_ose'), null, \core\output\notification::NOTIFY_ERROR);
+    }
+    $formurl = new moodle_url($pageurl, ['action' => 'transition', 'to' => $to]);
+    $form = new \mod_ose\form\transition_form($formurl, ['backward' => $allowed[$to]]);
+    $form->set_data($params + ['machine' => 'plan', 'from' => $campaign->planstate, 'to' => $to]);
+    if ($form->is_cancelled()) {
+        redirect($pageurl);
+    }
+    if ($data = $form->get_data()) {
+        try {
+            campaign_manager::plan_transition((int) $campaign->id, (string) $data->from, $to, (string) $data->reason);
+        } catch (moodle_exception $error) {
+            redirect($pageurl, $error->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
         }
+        redirect($pageurl, get_string('planstatechanged', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
+    }
+    $PAGE->set_url($formurl);
+    echo ose_page_header($cm, $context, get_string('planmoveto', 'mod_ose', get_string('planstate_' . $to, 'mod_ose')));
+    $form->display();
+    echo $OUTPUT->footer();
+    exit;
+}
+
+if ($action === 'prefill' && $manages && confirm_sesskey()) {
+    try {
+        $added = plan_manager::prefill($campaign);
     } catch (moodle_exception $error) {
         redirect($pageurl, $error->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
     }
+    redirect($pageurl, get_string('planprefilled', 'mod_ose', $added), null, \core\output\notification::NOTIFY_SUCCESS);
 }
 
 echo ose_page_header($cm, $context, $title);
@@ -132,23 +151,11 @@ echo $OUTPUT->box(
 if ($manages && $campaign->state !== campaign_manager::STATE_CLOTUREE) {
     $html = '';
     foreach (campaign_manager::allowed_plan_transitions($campaign->planstate) as $to => $backward) {
-        $html .= html_writer::start_tag('form', ['method' => 'post', 'action' => $pageurl->out(false),
-            'class' => 'form-inline d-inline-flex mr-2 mb-1']);
-        $hidden = ['sesskey' => sesskey(), 'action' => 'transition', 'from' => $campaign->planstate, 'to' => $to];
-        foreach ($hidden as $name => $value) {
-            $html .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => $name, 'value' => $value]);
-        }
-        if ($backward) {
-            $html .= html_writer::empty_tag('input', ['type' => 'text', 'name' => 'reason', 'required' => 'required',
-                'class' => 'form-control form-control-sm mr-1', 'placeholder' => get_string('planreason', 'mod_ose'),
-                'aria-label' => get_string('planreason', 'mod_ose')]);
-        }
-        $html .= html_writer::tag(
-            'button',
+        $html .= html_writer::link(
+            new moodle_url($pageurl, ['action' => 'transition', 'to' => $to]),
             get_string('planmoveto', 'mod_ose', get_string('planstate_' . $to, 'mod_ose')),
-            ['type' => 'submit', 'class' => 'btn btn-sm ' . ($backward ? 'btn-outline-secondary' : 'btn-primary')]
+            ['class' => 'btn btn-sm mr-2 mb-1 ' . ($backward ? 'btn-outline-secondary' : 'btn-primary')]
         );
-        $html .= html_writer::end_tag('form');
     }
     if (in_array($campaign->planstate, [campaign_manager::PLAN_FERME, campaign_manager::PLAN_SAISIE], true)) {
         $html .= html_writer::start_tag('form', ['method' => 'post', 'action' => $pageurl->out(false), 'class' => 'd-inline']);
