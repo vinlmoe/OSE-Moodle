@@ -742,6 +742,8 @@ $string['formulatestnoline'] = 'No line (staff member only)';
 $string['formulatestreal'] = 'Values of {$a}: staff member data and the chosen line are copied into the example values, and the aggregates read the lines of the staff member. Change any value to try a case.';
 $string['formulatestchoose'] = 'Test on a real line';
 $string['formulatestlinelabel'] = '{$a->ref} – {$a->rubric} – {$a->eqtd} eqTD';
+$string['adminsettingsversions'] = 'Settings versions';
+$string['adminsettingsversions_desc'] = 'history, comparison and restoration of a version, JSON export and import.';
 
 // Settings and formula errors.
 $string['config:badid'] = 'Invalid identifier "{$a}": lower-case letters, digits and underscore, starting with a letter.';
@@ -1262,6 +1264,10 @@ $string['connectorerror:hpoperations'] = 'The operations of the timetable web se
 $string['error:connectorunknown'] = 'Unknown connector.';
 $string['batchorigin_connector'] = 'connector';
 $string['linestatus_tocheck'] = 'To check';
+$string['adminhprules'] = 'Timetable rules';
+$string['adminhprules_desc'] = 'classification of timetable events into declaration lines.';
+$string['adminhalreview'] = 'Publications review';
+$string['adminhalreview_desc'] = 'publications found in HAL to keep or set aside, staff member by staff member.';
 
 // Connectors: timetable classification rules.
 $string['hprules'] = 'Classification rules';

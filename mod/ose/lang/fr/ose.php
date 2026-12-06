@@ -742,6 +742,8 @@ $string['formulatestnoline'] = 'Aucune ligne (agent seul)';
 $string['formulatestreal'] = 'Valeurs de {$a} : les données de l\'agent et la ligne choisie sont recopiées dans les valeurs d\'exemple, et les agrégats lisent les lignes de l\'agent. Modifiez une valeur pour essayer un cas.';
 $string['formulatestchoose'] = 'Essayer sur une ligne réelle';
 $string['formulatestlinelabel'] = '{$a->ref} – {$a->rubric} – {$a->eqtd} eqTD';
+$string['adminsettingsversions'] = 'Versions du paramétrage';
+$string['adminsettingsversions_desc'] = 'historique, comparaison et restauration d\'une version, export et import JSON.';
 
 // Settings and formula errors.
 $string['config:badid'] = 'Identifiant « {$a} » invalide : minuscules, chiffres et tiret bas, en commençant par une lettre.';
@@ -1262,6 +1264,10 @@ $string['connectorerror:hpoperations'] = 'Les opérations du service web de l\'e
 $string['error:connectorunknown'] = 'Connecteur inconnu.';
 $string['batchorigin_connector'] = 'connecteur';
 $string['linestatus_tocheck'] = 'À vérifier';
+$string['adminhprules'] = 'Règles de l\'emploi du temps';
+$string['adminhprules_desc'] = 'classement des séances de l\'emploi du temps en lignes de déclaration.';
+$string['adminhalreview'] = 'Revue des publications';
+$string['adminhalreview_desc'] = 'publications trouvées dans HAL à retenir ou à écarter, agent par agent.';
 
 // Connectors: timetable classification rules.
 $string['hprules'] = 'Règles de classement';
