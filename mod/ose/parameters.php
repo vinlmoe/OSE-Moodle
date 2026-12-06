@@ -31,6 +31,7 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\local\campaign_manager;
 use mod_ose\local\config\config_manager;
+use mod_ose\local\config\config_usage;
 use mod_ose\local\verification\vocabulary;
 
 $id = required_param('id', PARAM_INT);
@@ -106,9 +107,14 @@ if ($delete !== '' && !$readonly && config_manager::get_item($content, $section,
         config_manager::save_draft($campaign, $USER->id, $new);
         redirect($pageurl, get_string('configitemdeleted', 'mod_ose', $delete), null, \core\output\notification::NOTIFY_SUCCESS);
     }
+    // L'administrateur sait ce qu'il touche avant de confirmer : formules et réglages qui nomment
+    // l'élément, lignes de déclaration qui en dépendent.
+    $usage = config_usage::count_references($content, $delete, $section);
+    $usage['lines'] = config_usage::count_lines($campaign->id, $content, $section, $delete);
+    $usage['id'] = $delete;
     echo ose_page_header($cm, $context, $heading);
     echo $OUTPUT->confirm(
-        get_string('configitemdeleteconfirm', 'mod_ose', $delete),
+        get_string('configitemdeleteconfirm', 'mod_ose', $delete) . ' ' . get_string('configusage', 'mod_ose', (object) $usage),
         new moodle_url($pageurl, ['delete' => $delete, 'confirm' => 1]),
         $pageurl
     );

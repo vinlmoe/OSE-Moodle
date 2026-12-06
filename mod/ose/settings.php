@@ -28,7 +28,7 @@ if ($ADMIN->fulltree) {
     // Les dates d'une campagne et ses échéances sont des jours, enregistrés à minuit du fuseau
     // de la personne qui les saisit : tant que chacun choisit son fuseau, une échéance ne tombe
     // pas au même instant pour tous.
-    if (empty($CFG->forcetimezone) || $CFG->forcetimezone == 99) {
+    if (!\mod_ose\local\timezone_check::forced()) {
         $settings->add(new admin_setting_heading(
             'mod_ose/timezonewarning',
             get_string('timezonewarning', 'mod_ose'),
@@ -67,6 +67,23 @@ if ($ADMIN->fulltree) {
         get_string('analysisthreshold', 'mod_ose'),
         get_string('analysisthreshold_desc', 'mod_ose'),
         2000,
+        PARAM_INT
+    ));
+
+    // Exports : un export bloqué par l'arrêt de sa tâche est déclaré échoué après ce délai, et
+    // les fichiers d'export, que l'on peut toujours refaire, ne sont pas gardés sans fin.
+    $settings->add(new admin_setting_configtext(
+        'mod_ose/exporttimeout',
+        get_string('exporttimeout', 'mod_ose'),
+        get_string('exporttimeout_desc', 'mod_ose'),
+        120,
+        PARAM_INT
+    ));
+    $settings->add(new admin_setting_configtext(
+        'mod_ose/exportretentiondays',
+        get_string('exportretentiondays', 'mod_ose'),
+        get_string('exportretentiondays_desc', 'mod_ose'),
+        365,
         PARAM_INT
     ));
 

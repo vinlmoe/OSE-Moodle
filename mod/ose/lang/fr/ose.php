@@ -171,7 +171,7 @@ $string['wizardstep2_desc'] = 'Choisissez la campagne à reprendre. Ses barèmes
 $string['wizardstep3'] = 'Référentiels';
 $string['wizardstep3_desc'] = 'Cochez les référentiels à reprendre de la campagne précédente.';
 $string['wizardstep4'] = 'Données d\'amorçage';
-$string['wizardstep4_desc'] = 'Cochez les données de l\'année précédente à reprendre. Elles seront toutes marquées « A confirmer ». Rien n\'est créé avant le bouton « Créer la campagne ».';
+$string['wizardstep4_desc'] = 'Cochez les données de l\'année précédente à reprendre. Rien n\'est créé avant la confirmation du récapitulatif de la page suivante.';
 $string['wizardprevious'] = 'Étape précédente';
 $string['wizardnext'] = 'Étape suivante';
 $string['wizardcreate'] = 'Créer la campagne';
@@ -190,7 +190,16 @@ $string['seed_coordinations'] = 'Coordinations de module';
 $string['seed_visits'] = 'Organisations de visite';
 $string['seed_missions'] = 'Missions';
 $string['seed_forecast'] = 'Lignes du prévisionnel';
-$string['seednotavailable'] = '(pas encore disponible dans cette version)';
+$string['wizardstep5'] = 'Récapitulatif';
+$string['wizardstep5_desc'] = 'Vérifiez ce qui va être créé et repris. Rien n\'est écrit avant le bouton « Créer la campagne ».';
+$string['wizardnooption'] = 'Rien ne peut être repris à cette étape dans cette version.';
+$string['wizardrecapdates'] = 'Période';
+$string['wizardrecapperiod'] = 'du {$a->start} au {$a->end}';
+$string['wizardrecapcopies'] = 'Données reprises de la campagne précédente';
+$string['wizardrecapitem'] = 'Reprise';
+$string['wizardrecapcount'] = 'Éléments dans la campagne reprise';
+$string['wizardrecapnothing'] = 'Rien n\'est repris : la campagne part de zéro.';
+$string['seed_connectors'] = 'Réglages des connecteurs (options et décisions HAL…)';
 
 // Individual reopening.
 $string['reopendeclaration'] = 'Rouvrir la déclaration d\'un agent';
@@ -352,6 +361,8 @@ $string['mysituationstatus'] = 'Statut et corps : {$a}';
 $string['mysituationdept'] = 'Département : {$a}';
 $string['mysituationquota'] = 'Quotité : {$a} %';
 $string['mysituationleave'] = 'Congé ou arrêt enregistré du {$a->from} au {$a->to}';
+$string['listchoicenone'] = '(non renseigné)';
+$string['listchoiceoutside'] = '{$a} (hors liste)';
 
 // Departments.
 $string['admindepartments'] = 'Départements';
@@ -459,6 +470,8 @@ $string['importmessages'] = 'Messages';
 $string['importnothing'] = 'Le fichier n\'apporte aucun changement.';
 $string['importconfirm'] = 'Confirmer l\'import';
 $string['importdone'] = 'Import terminé. Créés : {$a->create} ; modifiés : {$a->update} ; inchangés : {$a->unchanged} ; à rapprocher : {$a->unmatched} ; en erreur : {$a->error}.';
+$string['importchangeupdate'] = '{$a->field} : {$a->old} → {$a->new}';
+$string['importchangeset'] = '{$a->field} : {$a->new}';
 
 // Reconciliation between the teacher list and the SLE.
 $string['reconciliation'] = 'Rapprochement liste des enseignants ↔ SLE';
@@ -657,7 +670,6 @@ $string['calclines'] = 'Lignes retenues';
 $string['calcversion'] = 'Calculé avec la version {$a} du paramétrage.';
 $string['configsimulate'] = 'Simuler et enregistrer';
 $string['configsimulation'] = 'Simulation sur la campagne';
-$string['configsimulationresult'] = 'Agents inclus : {$a->agents}. Agents dont le résultat changerait : {$a->agentschanged} ; lignes concernées : {$a->lineschanged} ; indicateurs modifiés : {$a->valueschanged} ; écart total : {$a->totaldiff}.';
 $string['configchanges'] = 'Modifications du brouillon ({$a})';
 $string['configchange'] = 'Modification';
 $string['configchange_added'] = 'ajouté';
@@ -679,6 +691,98 @@ $string['configimport_help'] = 'Le fichier JSON remplace votre brouillon ; rien 
 $string['configimportpasted'] = 'Ou contenu JSON collé';
 $string['configimportread'] = 'Lire le paramétrage';
 $string['configimported'] = 'Paramétrage importé dans votre brouillon. Vérifiez la simulation avant d\'enregistrer.';
+$string['configsim_agents'] = 'Agents inclus';
+$string['configsim_agentschanged'] = 'Agents dont une ligne ou un résultat change';
+$string['configsim_lineschanged'] = 'Lignes de déclaration dont l\'eqTD ou l\'état change';
+$string['configsim_resultschanged'] = 'Résultats qui changent (indicateurs, plafonds, paiement, CNECA)';
+$string['configsim_linediff'] = 'Écart total des eqTD de lignes';
+$string['configsim_nothing'] = 'Cette version ne change aucune ligne ni aucun résultat de la campagne.';
+$string['configsim_top'] = 'Agents aux plus forts écarts';
+$string['configsim_agentlines'] = 'Lignes changées';
+$string['configsim_agentlinediff'] = 'Écart des eqTD de lignes';
+$string['configsim_agentresults'] = 'Résultats changés';
+$string['configsim_agentmax'] = 'Plus fort écart d\'indicateur (déclaré)';
+$string['configsim_maxvalue'] = '{$a->indicator} ({$a->period}) : {$a->diff}';
+$string['configsim_indicators'] = 'Écart par indicateur';
+$string['configsim_kind'] = 'Jeu';
+$string['configsim_kind_initial'] = 'Initiale';
+$string['configsim_kind_declared'] = 'Déclarée';
+$string['configsim_kind_validated'] = 'Validée';
+$string['configsim_indicatorcount'] = 'Agents touchés';
+$string['configsim_indicatordiff'] = 'Écart total';
+$string['configsim_indicatormax'] = 'Plus fort écart (agent)';
+$string['configsection_label'] = 'Libellé';
+$string['configsection_departments'] = 'Départements';
+$string['configchangedetails'] = 'Ancienne valeur → nouvelle valeur';
+$string['configvalueabsent'] = '(aucune)';
+$string['configrestore'] = 'Restaurer cette version';
+$string['configrestored'] = 'Version {$a} recopiée dans votre brouillon. Vérifiez la simulation, donnez un motif et enregistrez pour l\'appliquer.';
+$string['configrestoreconfirm'] = 'La version {$a->version} va être recopiée dans votre brouillon ({$a->changes} différence(s) avec la version {$a->current} en vigueur). Rien n\'est encore appliqué : la restauration passe ensuite par la simulation et le motif, comme toute nouvelle version.';
+$string['configrestorereplacesdraft'] = 'Votre brouillon en cours sera remplacé.';
+$string['error:configversionunknown'] = 'Cette version n\'existe pas dans la campagne.';
+$string['configcompare'] = 'Comparer deux versions';
+$string['configcomparefrom'] = 'De la version';
+$string['configcompareto'] = 'À la version';
+$string['configcompareresult'] = 'De la version {$a->from} à la version {$a->to} : {$a->changes} changement(s).';
+$string['configcompareprevious'] = 'Changements';
+$string['configusage'] = '« {$a->id} » est nommé dans {$a->formulas} formule(s) et {$a->settings} autre(s) réglage(s) ; {$a->lines} ligne(s) de déclaration en dépendent.';
+$string['configusagevalues'] = 'Lignes de déclaration par valeur :';
+$string['configusagevalue'] = '{$a->value} : {$a->lines}';
+$string['configrenameeverywhere'] = 'Renommer partout';
+$string['configrenameeverywhere_help'] = 'Si l\'identifiant change, le nouvel identifiant remplace l\'ancien dans toutes les formules et tous les réglages du brouillon qui le nomment. Les libellés et descriptions restent tels quels.';
+$string['formulafunctions'] = 'Fonctions';
+$string['formulafnarity_exact'] = '{$a} argument(s)';
+$string['formulafnarity_atleast'] = 'au moins {$a} argument(s)';
+$string['formulafnarity_range'] = '{$a->min} à {$a->max} arguments';
+$string['formulafnexample'] = 'Exemple :';
+$string['formulafn_si_args'] = 'condition ; valeur si vrai ; valeur si faux';
+$string['formulafn_si_desc'] = 'Donne le deuxième argument si la condition est vraie, le troisième sinon. Seule la branche retenue est calculée.';
+$string['formulafn_si_example'] = 'SI(heures > 24; 6; heures * 0,25)';
+$string['formulafn_min_args'] = 'valeur ; valeur ; …';
+$string['formulafn_min_desc'] = 'La plus petite des valeurs. Vide si l\'une d\'elles est vide.';
+$string['formulafn_min_example'] = 'MIN(total; plafond_hc)';
+$string['formulafn_max_args'] = 'valeur ; valeur ; …';
+$string['formulafn_max_desc'] = 'La plus grande des valeurs. Vide si l\'une d\'elles est vide.';
+$string['formulafn_max_example'] = 'MAX(0; obligation - total)';
+$string['formulafn_abs_args'] = 'valeur';
+$string['formulafn_abs_desc'] = 'Valeur absolue.';
+$string['formulafn_abs_example'] = 'ABS(ecart)';
+$string['formulafn_arrondi_args'] = 'valeur ; nombre de décimales (0 par défaut)';
+$string['formulafn_arrondi_desc'] = 'Arrondit la valeur. Les montants enregistrés ne sont pas arrondis autrement : l\'arrondi est pour l\'affichage.';
+$string['formulafn_arrondi_example'] = 'ARRONDI(total; 2)';
+$string['formulafn_plafond_args'] = 'valeur ; plafond';
+$string['formulafn_plafond_desc'] = 'La valeur, limitée au plafond (comme MIN à deux arguments).';
+$string['formulafn_plafond_example'] = 'PLAFOND(total; 12)';
+$string['formulafn_vide_args'] = 'valeur';
+$string['formulafn_vide_desc'] = 'Vrai si la valeur est absente ou vide.';
+$string['formulafn_vide_example'] = 'SI(VIDE(nombre); 1; nombre)';
+$string['formulafn_dans_args'] = 'valeur ; candidat ; candidat ; …';
+$string['formulafn_dans_desc'] = 'Vrai si la valeur est égale à l\'un des candidats ; un candidat peut être une liste entière, LISTE("…").';
+$string['formulafn_dans_example'] = 'DANS(statut; LISTE("statuts_agent"))';
+$string['formulafn_table_args'] = 'table ; clé ; … ; valeur par défaut (facultative)';
+$string['formulafn_table_desc'] = 'Valeur de la ligne de la table qui correspond aux clés, une clé par colonne de la table. Sans ligne correspondante, la valeur par défaut ; sans valeur par défaut, une erreur.';
+$string['formulafn_table_example'] = 'TABLE(base_statut; statut)';
+$string['formulafn_liste_args'] = '"identifiant de liste"';
+$string['formulafn_liste_desc'] = 'Toutes les valeurs d\'une liste du paramétrage, à employer dans DANS, NOMBRE ou SOMME_SI.';
+$string['formulafn_liste_example'] = 'LISTE("rubriques_cours")';
+$string['formulafn_somme_args'] = '"attribut de ligne"';
+$string['formulafn_somme_desc'] = 'Somme d\'un attribut de ligne sur toutes les lignes de l\'agent. Indicateurs de synthèse seulement.';
+$string['formulafn_somme_example'] = 'SOMME("eqtd")';
+$string['formulafn_nombre_args'] = '"attribut" ; valeur ; "attribut" ; valeur ; … (par paires)';
+$string['formulafn_nombre_desc'] = 'Nombre de lignes de l\'agent qui remplissent tous les critères ; sans critère, toutes les lignes. Indicateurs de synthèse seulement.';
+$string['formulafn_nombre_example'] = 'NOMBRE("rubrique"; "visites"; "compte"; VRAI)';
+$string['formulafn_somme_si_args'] = '"attribut additionné" ; "attribut" ; valeur ; … (par paires)';
+$string['formulafn_somme_si_desc'] = 'Somme d\'un attribut sur les lignes qui remplissent tous les critères ; la valeur d\'un critère peut être une liste. Indicateurs de synthèse seulement.';
+$string['formulafn_somme_si_example'] = 'SOMME_SI("eqtd"; "compte"; VRAI; "rubrique"; LISTE("rubriques_cours"))';
+$string['formulatestagent'] = 'Agent';
+$string['formulatestline'] = 'Ligne de déclaration';
+$string['formulatestnoagent'] = 'Valeurs d\'exemple seulement';
+$string['formulatestnoline'] = 'Aucune ligne (agent seul)';
+$string['formulatestreal'] = 'Valeurs de {$a} : les données de l\'agent et la ligne choisie sont recopiées dans les valeurs d\'exemple, et les agrégats lisent les lignes de l\'agent. Modifiez une valeur pour essayer un cas.';
+$string['formulatestchoose'] = 'Essayer sur une ligne réelle';
+$string['formulatestlinelabel'] = '{$a->ref} – {$a->rubric} – {$a->eqtd} eqTD';
+$string['adminsettingsversions'] = 'Versions du paramétrage';
+$string['adminsettingsversions_desc'] = 'historique, comparaison et restauration d\'une version, export et import JSON.';
 
 // Settings and formula errors.
 $string['config:badid'] = 'Identifiant « {$a} » invalide : minuscules, chiffres et tiret bas, en commençant par une lettre.';
@@ -727,6 +831,7 @@ $string['formula:listnotallowed'] = 'Une liste ({$a}) ne sert qu\'à DANS et aux
 $string['formula:unknownlist'] = 'Liste inconnue « {$a} » : écrire LISTE("identifiant").';
 $string['formula:unknownlineattribute'] = 'Attribut de ligne inconnu « {$a} » : écrire son nom entre guillemets.';
 $string['formula:aggregatenotallowed'] = 'L\'agrégat {$a} ne se calcule que pour un agent (indicateurs de synthèse), pas pour une ligne.';
+$string['error:configrubricrename'] = 'Cette rubrique a déjà {$a} ligne(s) de déclaration : son identifiant ne peut pas changer, les lignes perdraient leur barème.';
 
 // Referential errors.
 $string['error:nocampaign'] = 'Aucune campagne n\'existe encore pour cette activité.';
@@ -758,6 +863,8 @@ $string['error:configpreset'] = 'Jeu de paramètres introuvable.';
 $string['error:confignochange'] = 'Aucune modification à enregistrer.';
 $string['error:configreasonrequired'] = 'Un motif est obligatoire à partir de l\'ouverture de la déclaration.';
 $string['error:configstale'] = 'Le paramétrage a été modifié par une autre personne depuis que vous avez commencé : votre version n\'a pas été enregistrée et ne recouvre pas la sienne. Abandonnez votre brouillon, puis reprenez vos modifications à partir de la version en vigueur.';
+$string['error:valuenotinlist'] = '« {$a->value} » n\'est pas dans la liste de la campagne ({$a->values}).';
+$string['error:deptinvalid'] = 'Département invalide. {$a}';
 
 // Referential log actions and events.
 $string['action_agent_created'] = 'Agent ajouté';
@@ -1218,6 +1325,10 @@ $string['connectorerror:hpoperations'] = 'Les opérations du service web de l\'e
 $string['error:connectorunknown'] = 'Connecteur inconnu.';
 $string['batchorigin_connector'] = 'connecteur';
 $string['linestatus_tocheck'] = 'À vérifier';
+$string['adminhprules'] = 'Règles de l\'emploi du temps';
+$string['adminhprules_desc'] = 'classement des séances de l\'emploi du temps en lignes de déclaration.';
+$string['adminhalreview'] = 'Revue des publications';
+$string['adminhalreview_desc'] = 'publications trouvées dans HAL à retenir ou à écarter, agent par agent.';
 
 // Connectors: timetable classification rules.
 $string['hprules'] = 'Règles de classement';
@@ -1322,6 +1433,7 @@ $string['halstartdate'] = 'Publications produites depuis le';
 $string['halstartdate_help'] = 'Laissez vide pour la valeur par défaut : le 1er janvier, le nombre d\'années réglé dans l\'administration du site avant le début de la campagne.';
 $string['halalwaysagents'] = 'Agents toujours contrôlés par auteur';
 $string['halalwaysagents_help'] = 'Pour ces agents, la requête par auteur est faite à chaque synchronisation, même s\'ils ont déjà des publications dans la collection.';
+$string['error:haldecided'] = 'Cette publication vient d\'être tranchée par quelqu\'un d\'autre : rien n\'a été modifié.';
 
 // Connectors: source types and fields.
 $string['sourcetype:c1'] = 'Emploi du temps';
@@ -2859,6 +2971,25 @@ Votre appel sur votre OSE individuel {campaign} a été tranché : {decision}.
 {url}
 
 Cordialement';
+$string['dashboardtab_progress'] = 'Avancement';
+$string['dashboardprogress'] = 'Avancement des déclarations par département';
+$string['dashboardprogress_published'] = 'Publiées';
+$string['dashboardprogress_submitted'] = 'Déposées';
+$string['dashboardprogress_verified'] = 'Vérifiées';
+$string['dashboardprogress_validated'] = 'Validées';
+$string['dashboardprogress_initial'] = 'Lignes initiales (eqTD)';
+$string['dashboardprogress_declared'] = 'Lignes déclarées (eqTD)';
+$string['dashboardprevious'] = 'Heures retenues {$a}';
+$string['dashboardpctheader'] = '{$a} (%)';
+$string['dashboardallstatuses'] = 'Tous les statuts';
+$string['task:purgeexports'] = 'Nettoyage des exports (exports bloqués, fichiers anciens)';
+$string['exportretry'] = 'Relancer';
+$string['exporttimedout'] = 'L\'export ne s\'est pas terminé en {$a} minutes : sa tâche a été interrompue. Relancez-le.';
+$string['error:exportnotfailed'] = 'Seul un export échoué peut être relancé ; celui-ci a changé d\'état entre-temps.';
+$string['exportretentiondays'] = 'Conservation des exports (jours)';
+$string['exportretentiondays_desc'] = 'Les exports prêts ou échoués plus anciens sont supprimés, avec leur fichier, par une tâche planifiée. Les éditions CNECA et leurs codes de vérification sont conservées. 0 conserve tous les exports.';
+$string['exporttimeout'] = 'Délai d\'un export (minutes)';
+$string['exporttimeout_desc'] = 'Un export encore en attente ou en cours après ce délai est déclaré échoué par une tâche planifiée ; il peut alors être relancé. 0 désactive le contrôle.';
 
 // Référentiels d'activités : types de formation, missions, référents de stage, thèses.
 $string['configsection_trainings'] = 'Types de formation';
@@ -3459,3 +3590,5 @@ $string['linechange_keepallconfirm'] = 'Garder vos valeurs pour {$a} changement(
 $string['linechange_applyalldone'] = 'Valeurs de la source reprises : {$a->done} ; non traités : {$a->failed}.';
 $string['linechange_keepalldone'] = 'Valeurs gardées : {$a->done} ; non traités : {$a->failed}.';
 $string['recordvalidateallconfirm'] = 'Valider les {$a} entrée(s) en attente de ce dossier ?';
+$string['missiondeleteconfirm'] = 'Supprimer la mission « {$a->label} » ? Ses {$a->count} affectation(s) seront supprimées avec elle. Les lignes déjà préremplies ne sont pas modifiées.';
+$string['missionunassignconfirm'] = 'Retirer l\'affectation de {$a->agent} à la mission « {$a->label} » ?';

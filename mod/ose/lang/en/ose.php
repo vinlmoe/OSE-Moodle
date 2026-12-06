@@ -171,7 +171,7 @@ $string['wizardstep2_desc'] = 'Choose the campaign to carry over. Its scales and
 $string['wizardstep3'] = 'Reference data';
 $string['wizardstep3_desc'] = 'Tick the reference data to carry over from the previous campaign.';
 $string['wizardstep4'] = 'Seed data';
-$string['wizardstep4_desc'] = 'Tick the data from the previous year to carry over. All of it will be marked "To be confirmed". Nothing is created until you press "Create the campaign".';
+$string['wizardstep4_desc'] = 'Tick the data from the previous year to carry over. Nothing is created before the summary on the next page is confirmed.';
 $string['wizardprevious'] = 'Previous step';
 $string['wizardnext'] = 'Next step';
 $string['wizardcreate'] = 'Create the campaign';
@@ -190,7 +190,16 @@ $string['seed_coordinations'] = 'Module coordinations';
 $string['seed_visits'] = 'Visit organisations';
 $string['seed_missions'] = 'Missions';
 $string['seed_forecast'] = 'Forecast lines';
-$string['seednotavailable'] = '(not available in this version yet)';
+$string['wizardstep5'] = 'Summary';
+$string['wizardstep5_desc'] = 'Check what is going to be created and carried over. Nothing is written before you press "Create the campaign".';
+$string['wizardnooption'] = 'Nothing can be carried over at this step in this version.';
+$string['wizardrecapdates'] = 'Period';
+$string['wizardrecapperiod'] = '{$a->start} to {$a->end}';
+$string['wizardrecapcopies'] = 'Data carried over from the previous campaign';
+$string['wizardrecapitem'] = 'Carried over';
+$string['wizardrecapcount'] = 'Items in the previous campaign';
+$string['wizardrecapnothing'] = 'Nothing is carried over: the campaign starts empty.';
+$string['seed_connectors'] = 'Connector settings (HAL options and decisions…)';
 
 // Individual reopening.
 $string['reopendeclaration'] = 'Reopen a staff member\'s declaration';
@@ -352,6 +361,8 @@ $string['mysituationstatus'] = 'Status and corps: {$a}';
 $string['mysituationdept'] = 'Department: {$a}';
 $string['mysituationquota'] = 'Working time quota: {$a}%';
 $string['mysituationleave'] = 'Leave or absence recorded from {$a->from} to {$a->to}';
+$string['listchoicenone'] = '(not set)';
+$string['listchoiceoutside'] = '{$a} (not in the list)';
 
 // Departments.
 $string['admindepartments'] = 'Departments';
@@ -459,6 +470,8 @@ $string['importmessages'] = 'Messages';
 $string['importnothing'] = 'The file brings no change.';
 $string['importconfirm'] = 'Confirm the import';
 $string['importdone'] = 'Import completed. Created: {$a->create}; updated: {$a->update}; unchanged: {$a->unchanged}; to reconcile: {$a->unmatched}; in error: {$a->error}.';
+$string['importchangeupdate'] = '{$a->field}: {$a->old} → {$a->new}';
+$string['importchangeset'] = '{$a->field}: {$a->new}';
 
 // Reconciliation between the teacher list and the SLE.
 $string['reconciliation'] = 'Teacher list ↔ SLE reconciliation';
@@ -657,7 +670,6 @@ $string['calclines'] = 'Lines included';
 $string['calcversion'] = 'Calculated with version {$a} of the parameters.';
 $string['configsimulate'] = 'Simulate and save';
 $string['configsimulation'] = 'Simulation on the campaign';
-$string['configsimulationresult'] = 'Included staff members: {$a->agents}. Staff members whose result would change: {$a->agentschanged}; lines concerned: {$a->lineschanged}; indicators changed: {$a->valueschanged}; total difference: {$a->totaldiff}.';
 $string['configchanges'] = 'Changes in the draft ({$a})';
 $string['configchange'] = 'Change';
 $string['configchange_added'] = 'added';
@@ -679,6 +691,98 @@ $string['configimport_help'] = 'The JSON file replaces your draft; nothing appli
 $string['configimportpasted'] = 'Or pasted JSON content';
 $string['configimportread'] = 'Read the settings';
 $string['configimported'] = 'Settings imported into your draft. Check the simulation before saving.';
+$string['configsim_agents'] = 'Staff members included';
+$string['configsim_agentschanged'] = 'Staff members with a changed line or result';
+$string['configsim_lineschanged'] = 'Declaration lines whose eqTD or state changes';
+$string['configsim_resultschanged'] = 'Results that change (indicators, caps, payment, CNECA)';
+$string['configsim_linediff'] = 'Total difference in line eqTD';
+$string['configsim_nothing'] = 'This version changes no line and no result of the campaign.';
+$string['configsim_top'] = 'Staff members with the largest differences';
+$string['configsim_agentlines'] = 'Lines changed';
+$string['configsim_agentlinediff'] = 'Difference in line eqTD';
+$string['configsim_agentresults'] = 'Results changed';
+$string['configsim_agentmax'] = 'Largest indicator difference (declared)';
+$string['configsim_maxvalue'] = '{$a->indicator} ({$a->period}): {$a->diff}';
+$string['configsim_indicators'] = 'Difference per indicator';
+$string['configsim_kind'] = 'Set';
+$string['configsim_kind_initial'] = 'Initial';
+$string['configsim_kind_declared'] = 'Declared';
+$string['configsim_kind_validated'] = 'Validated';
+$string['configsim_indicatorcount'] = 'Staff members affected';
+$string['configsim_indicatordiff'] = 'Total difference';
+$string['configsim_indicatormax'] = 'Largest difference (staff member)';
+$string['configsection_label'] = 'Label';
+$string['configsection_departments'] = 'Departments';
+$string['configchangedetails'] = 'Old value → new value';
+$string['configvalueabsent'] = '(none)';
+$string['configrestore'] = 'Restore this version';
+$string['configrestored'] = 'Version {$a} copied into your draft. Check the simulation, give a reason and save to apply it.';
+$string['configrestoreconfirm'] = 'Version {$a->version} will be copied into your draft ({$a->changes} difference(s) from version {$a->current} in force). Nothing is applied yet: the restoration then goes through the simulation and the reason, like any new version.';
+$string['configrestorereplacesdraft'] = 'Your current draft will be replaced.';
+$string['error:configversionunknown'] = 'This version does not exist in the campaign.';
+$string['configcompare'] = 'Compare two versions';
+$string['configcomparefrom'] = 'From version';
+$string['configcompareto'] = 'To version';
+$string['configcompareresult'] = 'From version {$a->from} to version {$a->to}: {$a->changes} change(s).';
+$string['configcompareprevious'] = 'Changes';
+$string['configusage'] = '"{$a->id}" is named in {$a->formulas} formula(s) and {$a->settings} other setting(s); {$a->lines} declaration line(s) depend on it.';
+$string['configusagevalues'] = 'Declaration lines per value:';
+$string['configusagevalue'] = '{$a->value}: {$a->lines}';
+$string['configrenameeverywhere'] = 'Rename everywhere';
+$string['configrenameeverywhere_help'] = 'If the identifier changes, the new identifier replaces the old one in every formula and setting of the draft that names it. Labels and descriptions are left as they are.';
+$string['formulafunctions'] = 'Functions';
+$string['formulafnarity_exact'] = '{$a} argument(s)';
+$string['formulafnarity_atleast'] = 'at least {$a} argument(s)';
+$string['formulafnarity_range'] = '{$a->min} to {$a->max} arguments';
+$string['formulafnexample'] = 'Example:';
+$string['formulafn_si_args'] = 'condition; value if true; value if false';
+$string['formulafn_si_desc'] = 'Gives the second argument when the condition is true, the third otherwise. Only the retained branch is calculated.';
+$string['formulafn_si_example'] = 'SI(heures > 24; 6; heures * 0,25)';
+$string['formulafn_min_args'] = 'value; value; …';
+$string['formulafn_min_desc'] = 'Smallest of the values. Empty if one of them is empty.';
+$string['formulafn_min_example'] = 'MIN(total; plafond_hc)';
+$string['formulafn_max_args'] = 'value; value; …';
+$string['formulafn_max_desc'] = 'Largest of the values. Empty if one of them is empty.';
+$string['formulafn_max_example'] = 'MAX(0; obligation - total)';
+$string['formulafn_abs_args'] = 'value';
+$string['formulafn_abs_desc'] = 'Absolute value.';
+$string['formulafn_abs_example'] = 'ABS(ecart)';
+$string['formulafn_arrondi_args'] = 'value; decimal places (0 by default)';
+$string['formulafn_arrondi_desc'] = 'Rounds the value. Stored amounts are not rounded otherwise: rounding is for display.';
+$string['formulafn_arrondi_example'] = 'ARRONDI(total; 2)';
+$string['formulafn_plafond_args'] = 'value; cap';
+$string['formulafn_plafond_desc'] = 'The value, limited to the cap (same as MIN with two arguments).';
+$string['formulafn_plafond_example'] = 'PLAFOND(total; 12)';
+$string['formulafn_vide_args'] = 'value';
+$string['formulafn_vide_desc'] = 'True if the value is missing or empty.';
+$string['formulafn_vide_example'] = 'SI(VIDE(nombre); 1; nombre)';
+$string['formulafn_dans_args'] = 'value; candidate; candidate; …';
+$string['formulafn_dans_desc'] = 'True if the value equals one of the candidates; a candidate can be a whole list, LISTE("…").';
+$string['formulafn_dans_example'] = 'DANS(statut; LISTE("statuts_agent"))';
+$string['formulafn_table_args'] = 'table; key; …; default value (optional)';
+$string['formulafn_table_desc'] = 'Value of the table row that matches the keys, one key per column of the table. Without a matching row, the default value; without a default value, an error.';
+$string['formulafn_table_example'] = 'TABLE(base_statut; statut)';
+$string['formulafn_liste_args'] = '"list identifier"';
+$string['formulafn_liste_desc'] = 'All the values of a list of the settings, to use in DANS, NOMBRE or SOMME_SI.';
+$string['formulafn_liste_example'] = 'LISTE("rubriques_cours")';
+$string['formulafn_somme_args'] = '"line attribute"';
+$string['formulafn_somme_desc'] = 'Sum of a line attribute over all the lines of the staff member. Summary indicators only.';
+$string['formulafn_somme_example'] = 'SOMME("eqtd")';
+$string['formulafn_nombre_args'] = '"attribute"; value; "attribute"; value; … (pairs)';
+$string['formulafn_nombre_desc'] = 'Number of lines of the staff member that meet every criterion; without criteria, all the lines. Summary indicators only.';
+$string['formulafn_nombre_example'] = 'NOMBRE("rubrique"; "visites"; "compte"; VRAI)';
+$string['formulafn_somme_si_args'] = '"attribute summed"; "attribute"; value; … (pairs)';
+$string['formulafn_somme_si_desc'] = 'Sum of an attribute over the lines that meet every criterion; a criterion value can be a list. Summary indicators only.';
+$string['formulafn_somme_si_example'] = 'SOMME_SI("eqtd"; "compte"; VRAI; "rubrique"; LISTE("rubriques_cours"))';
+$string['formulatestagent'] = 'Staff member';
+$string['formulatestline'] = 'Declaration line';
+$string['formulatestnoagent'] = 'Example values only';
+$string['formulatestnoline'] = 'No line (staff member only)';
+$string['formulatestreal'] = 'Values of {$a}: staff member data and the chosen line are copied into the example values, and the aggregates read the lines of the staff member. Change any value to try a case.';
+$string['formulatestchoose'] = 'Test on a real line';
+$string['formulatestlinelabel'] = '{$a->ref} – {$a->rubric} – {$a->eqtd} eqTD';
+$string['adminsettingsversions'] = 'Settings versions';
+$string['adminsettingsversions_desc'] = 'history, comparison and restoration of a version, JSON export and import.';
 
 // Settings and formula errors.
 $string['config:badid'] = 'Invalid identifier "{$a}": lower-case letters, digits and underscore, starting with a letter.';
@@ -727,6 +831,7 @@ $string['formula:listnotallowed'] = 'A list ({$a}) can only be used in DANS and 
 $string['formula:unknownlist'] = 'Unknown list "{$a}": write LISTE("identifier").';
 $string['formula:unknownlineattribute'] = 'Unknown line attribute "{$a}": write its name between quotes.';
 $string['formula:aggregatenotallowed'] = 'The aggregate {$a} is only calculated for an agent (summary indicators), not for a line.';
+$string['error:configrubricrename'] = 'This heading already has {$a} declaration line(s): its identifier cannot change, the lines would lose their scale.';
 
 // Referential errors.
 $string['error:nocampaign'] = 'No campaign exists yet for this activity.';
@@ -758,6 +863,8 @@ $string['error:configpreset'] = 'Parameter set not found.';
 $string['error:confignochange'] = 'No change to save.';
 $string['error:configreasonrequired'] = 'A reason is required once statements are open.';
 $string['error:configstale'] = 'The settings were changed by someone else since you started: your version was not saved and does not overwrite theirs. Discard your draft, then redo your changes from the version in force.';
+$string['error:valuenotinlist'] = '"{$a->value}" is not in the campaign list ({$a->values}).';
+$string['error:deptinvalid'] = 'Invalid department. {$a}';
 
 // Referential log actions and events.
 $string['action_agent_created'] = 'Staff member added';
@@ -1218,6 +1325,10 @@ $string['connectorerror:hpoperations'] = 'The operations of the timetable web se
 $string['error:connectorunknown'] = 'Unknown connector.';
 $string['batchorigin_connector'] = 'connector';
 $string['linestatus_tocheck'] = 'To check';
+$string['adminhprules'] = 'Timetable rules';
+$string['adminhprules_desc'] = 'classification of timetable events into declaration lines.';
+$string['adminhalreview'] = 'Publications review';
+$string['adminhalreview_desc'] = 'publications found in HAL to keep or set aside, staff member by staff member.';
 
 // Connectors: timetable classification rules.
 $string['hprules'] = 'Classification rules';
@@ -1322,6 +1433,7 @@ $string['halstartdate'] = 'Publications produced since';
 $string['halstartdate_help'] = 'Leave empty for the default: 1 January, the number of years set in the site administration before the start of the campaign.';
 $string['halalwaysagents'] = 'Staff members always checked by author';
 $string['halalwaysagents_help'] = 'For these staff members, the per-author query is made at every synchronisation, even if they already have publications in the collection.';
+$string['error:haldecided'] = 'This publication has just been decided by someone else: nothing was modified.';
 
 // Connectors: source types and fields.
 $string['sourcetype:c1'] = 'Timetable';
@@ -2859,6 +2971,25 @@ Your appeal on your individual OSE for {campaign} has been decided: {decision}.
 {url}
 
 Kind regards';
+$string['dashboardtab_progress'] = 'Progress';
+$string['dashboardprogress'] = 'Progress of the declarations by department';
+$string['dashboardprogress_published'] = 'Published';
+$string['dashboardprogress_submitted'] = 'Submitted';
+$string['dashboardprogress_verified'] = 'Verified';
+$string['dashboardprogress_validated'] = 'Validated';
+$string['dashboardprogress_initial'] = 'Initial lines (eqTD)';
+$string['dashboardprogress_declared'] = 'Declared lines (eqTD)';
+$string['dashboardprevious'] = 'Retained hours {$a}';
+$string['dashboardpctheader'] = '{$a} (%)';
+$string['dashboardallstatuses'] = 'All statuses';
+$string['task:purgeexports'] = 'Cleaning up exports (stuck exports, old files)';
+$string['exportretry'] = 'Retry';
+$string['exporttimedout'] = 'The export did not finish within {$a} minutes: its task was interrupted. Retry it.';
+$string['error:exportnotfailed'] = 'Only a failed export can be retried; this one has changed state in the meantime.';
+$string['exportretentiondays'] = 'Export retention (days)';
+$string['exportretentiondays_desc'] = 'Ready or failed exports older than this are deleted, with their file, by a scheduled task. The CNECA editions and their verification codes are kept. 0 keeps every export.';
+$string['exporttimeout'] = 'Export time limit (minutes)';
+$string['exporttimeout_desc'] = 'An export still pending or running after this time is marked as failed by a scheduled task, and can then be retried. 0 disables the check.';
 
 // Référentiels d'activités : types de formation, missions, référents de stage, thèses.
 $string['configsection_trainings'] = 'Training types';
@@ -3459,3 +3590,5 @@ $string['linechange_keepallconfirm'] = 'Keep your values for {$a} pending change
 $string['linechange_applyalldone'] = 'Source values taken: {$a->done}; not processed: {$a->failed}.';
 $string['linechange_keepalldone'] = 'Values kept: {$a->done}; not processed: {$a->failed}.';
 $string['recordvalidateallconfirm'] = 'Validate the {$a} pending entry(ies) of this record?';
+$string['missiondeleteconfirm'] = 'Delete the mission « {$a->label} »? Its {$a->count} assignment(s) will be deleted with it. The lines already prefilled are not changed.';
+$string['missionunassignconfirm'] = 'Remove the assignment of {$a->agent} to the mission « {$a->label} »?';

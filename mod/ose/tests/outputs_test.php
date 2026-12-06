@@ -23,6 +23,7 @@ require_once($CFG->dirroot . '/mod/ose/lib.php');
 
 use mod_ose\local\calc\decimal;
 use mod_ose\local\campaign_manager;
+use mod_ose\local\output\bilan;
 use mod_ose\local\output\claim_manager;
 use mod_ose\local\output\cneca;
 use mod_ose\local\output\cneca_export;
@@ -48,6 +49,7 @@ use mod_ose\local\verification\verification_manager;
  * @covers    \mod_ose\local\output\individual_view
  * @covers    \mod_ose\local\output\claim_manager
  * @covers    \mod_ose\local\output\export_manager
+ * @covers    \mod_ose\task\purge_exports
  * @covers    \mod_ose\local\output\dashboard
  * @covers    \mod_ose\pdf\ose_pdf
  * @covers    \mod_ose\pdf\cneca_pdf
@@ -675,7 +677,7 @@ final class outputs_test extends \advanced_testcase {
      * cellule non nulle ; l'archive réunit leurs tableaux édités.
      */
     public function test_cneca_exports(): void {
-        global $CFG;
+        global $CFG, $DB;
 
         $this->cneca_agent();
         $this->cneca_agent();
@@ -696,6 +698,15 @@ final class outputs_test extends \advanced_testcase {
         $this->assertSame(2, cneca_export::archive($this->campaign, 0, $dir . '/tableaux.zip', 2));
         $zip = new \ZipArchive();
         $this->assertTrue($zip->open($dir . '/tableaux.zip'));
+        $this->assertSame(2, $zip->numFiles);
+        $zip->close();
+
+        // Relancer l'archive sans que les chiffres aient changé reprend les éditions existantes.
+        $editions = $DB->count_records('ose_cneca_edition', ['campaignid' => $this->campaign->id]);
+        $this->assertSame(2, $editions);
+        $this->assertSame(2, cneca_export::archive($this->campaign, 0, $dir . '/tableaux2.zip', 2));
+        $this->assertSame($editions, $DB->count_records('ose_cneca_edition', ['campaignid' => $this->campaign->id]));
+        $this->assertTrue($zip->open($dir . '/tableaux2.zip'));
         $this->assertSame(2, $zip->numFiles);
         $zip->close();
     }
@@ -741,6 +752,64 @@ final class outputs_test extends \advanced_testcase {
     }
 
     /**
+     * Exports bloqués, relance et purge : un export resté en cours après l'arrêt de sa tâche est
+     * déclaré échoué passé le délai réglé ; un export échoué se relance sous le même numéro ;
+     * la purge supprime les exports anciens et leur fichier, et rejouée ne fait plus rien.
+     */
+    public function test_export_timeout_retry_and_purge(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->cneca_agent();
+        $now = time();
+        set_config('exporttimeout', 60, 'mod_ose');
+        $base = ['campaignid' => $this->campaign->id, 'kind' => export_manager::KIND_CNECA, 'deptid' => 0, 'filename' => '',
+            'filesize' => 0, 'agents' => 0, 'userid' => 2, 'timefinished' => 0];
+        $stuck = $DB->insert_record('ose_export', (object) ($base + ['state' => export_manager::STATE_RUNNING,
+            'timecreated' => $now - 3 * HOURSECS, 'timestarted' => $now - 2 * HOURSECS]));
+        $recent = $DB->insert_record('ose_export', (object) ($base + ['state' => export_manager::STATE_RUNNING,
+            'timecreated' => $now - 3 * HOURSECS, 'timestarted' => $now - 10 * MINSECS]));
+        $this->assertSame(1, export_manager::fail_stale($now));
+        $this->assertSame(export_manager::STATE_FAILED, $DB->get_field('ose_export', 'state', ['id' => $stuck]));
+        $this->assertNotEmpty($DB->get_field('ose_export', 'error', ['id' => $stuck]));
+        $this->assertSame(export_manager::STATE_RUNNING, $DB->get_field('ose_export', 'state', ['id' => $recent]));
+        $this->assertSame(0, export_manager::fail_stale($now), 'Rejouée, la tâche ne refait rien.');
+
+        // Relance : même numéro, export prêt ; un export qui n'est plus échoué ne se relance pas.
+        $export = export_manager::retry((int) $stuck, 2);
+        $this->assertSame((int) $stuck, (int) $export->id);
+        $this->assertSame(export_manager::STATE_DONE, $export->state, (string) $export->error);
+        $this->assertNull($export->error);
+        $this->assertGreaterThan(0, (int) $export->timestarted);
+        try {
+            export_manager::retry((int) $stuck, 2);
+            $this->fail('Un export prêt ne se relance pas.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:exportnotfailed', $e->errorcode);
+        }
+
+        // Purge : seuls les exports terminés plus anciens que la durée de conservation partent.
+        set_config('exportretentiondays', 0, 'mod_ose');
+        $this->assertSame(0, export_manager::purge($now + 400 * DAYSECS), '0 conserve tout.');
+        set_config('exportretentiondays', 30, 'mod_ose');
+        $this->assertSame(0, export_manager::purge($now));
+        $storage = get_file_storage();
+        $this->assertCount(1, $storage->get_area_files($this->context->id, 'mod_ose', export_manager::AREA, $stuck, 'id', false));
+        $this->assertSame(1, export_manager::purge($now + 31 * DAYSECS), 'L\'export en cours reste.');
+        $this->assertFalse($DB->record_exists('ose_export', ['id' => $stuck]));
+        $this->assertTrue($DB->record_exists('ose_export', ['id' => $recent]));
+        $this->assertCount(0, $storage->get_area_files($this->context->id, 'mod_ose', export_manager::AREA, $stuck, 'id', false));
+        $this->assertSame(0, export_manager::purge($now + 31 * DAYSECS), 'Rejouée, la purge ne refait rien.');
+
+        // La tâche planifiée enchaîne les deux.
+        $task = new \mod_ose\task\purge_exports();
+        ob_start();
+        $task->execute();
+        ob_end_clean();
+        $this->assertSame(export_manager::STATE_RUNNING, $DB->get_field('ose_export', 'state', ['id' => $recent]));
+    }
+
+    /**
      * Tableaux de bord : la charge par type et par nature d'un enseignant somme ses heures
      * retenues ; la synthèse par département compte ses enseignants.
      */
@@ -772,6 +841,61 @@ final class outputs_test extends \advanced_testcase {
         $this->assertCount(2, $research['agents']);
         $this->assertSame('50.0', dashboard::percent(decimal::of('5'), decimal::of('10'))->to_string(1));
         $this->assertNull(dashboard::percent(decimal::of('5'), decimal::zero()));
+    }
+
+    /**
+     * Avancement par département, avant la validation : publiées, déposées, vérifiées, validées,
+     * eqTD des lignes ; filtre par statut ; départements triés selon la langue ; comparaison N-1 ;
+     * agrégat par département pour l'établissement.
+     */
+    public function test_dashboard_progress_status_and_previous(): void {
+        global $DB;
+
+        $zebra = $this->generator->create_dept($this->campaign, ['name' => 'Zoologie']);
+        $abeille = $this->generator->create_dept($this->campaign, ['name' => 'Écologie']);
+        $first = $this->generator->create_agent($this->campaign, ['deptid' => $zebra->id, 'status' => 'EC',
+            'hrid' => 'R100']);
+        $second = $this->generator->create_agent($this->campaign, ['deptid' => $abeille->id, 'status' => 'PRAG']);
+        $initial = $this->generator->create_initial_line($this->campaign, $first, ['heures' => '2']);
+        $DB->set_field('ose_line_initial', 'eqtd', '3.0000', ['id' => $initial->id]);
+        $line = $this->generator->create_declaration_line($this->campaign, $first, ['heures' => '2']);
+        $DB->set_field('ose_line', 'eqtd', '4.5000', ['id' => $line->id]);
+        $DB->set_field('ose_declaration', 'timesubmitted', time(), ['agentid' => $first->id]);
+
+        $progress = dashboard::progress($this->campaign);
+        // « Écologie » avant « Zoologie » : l'accent ne renvoie pas le département en fin de liste.
+        $this->assertSame(['Écologie', 'Zoologie'], array_column($progress['rows'], 'dept'));
+        $zoo = $progress['rows'][1];
+        $this->assertSame([1, 1, 1, 0], [$zoo->agents, $zoo->published, $zoo->submitted, $zoo->validated]);
+        $this->assertSame('3.0000', $zoo->initial->stored());
+        $this->assertSame('4.5000', $zoo->declared->stored());
+        $this->assertSame(2, $progress['totals']->agents);
+        $this->assertSame([(int) $abeille->id], array_column(dashboard::progress($this->campaign, 'PRAG')['rows'], 'deptid'));
+        $this->assertSame(['EC' => 'EC', 'PRAG' => 'PRAG'], dashboard::statuses((int) $this->campaign->id));
+
+        // N-1 : les heures retenues de l'an passé, retrouvées par l'identifiant RH.
+        [$old] = $this->cneca_agent(['hrid' => 'R200']);
+        $oldvalues = bilan::values((int) $this->campaign->id, [(int) $old->id])[(int) $old->id];
+        $retained = $oldvalues[vocabulary::RESULT_BILAN . vocabulary::BILAN_RETAINED];
+        $next = $this->generator->create_campaign($this->ose, ['previousid' => $this->campaign->id]);
+        $again = $this->generator->create_agent($next, ['hrid' => 'R200']);
+        $previous = dashboard::previous_retained($next, [(int) $again->id => $again]);
+        $this->assertSame((int) $this->campaign->id, $previous['campaignid']);
+        $this->assertSame(decimal::of((string) $retained)->stored(), $previous['values'][(int) $again->id]->stored());
+        $this->assertSame(0, dashboard::previous_retained($this->campaign, [])['campaignid']);
+
+        // L'établissement : une ligne par département, qui somme ses enseignants.
+        $rows = [
+            (object) ['deptid' => (int) $zebra->id, 'dept' => 'Zoologie', 'retained' => decimal::of('10'),
+                'charges' => ['service' => decimal::of('6')]],
+            (object) ['deptid' => (int) $zebra->id, 'dept' => 'Zoologie', 'retained' => decimal::of('5'),
+                'charges' => ['service' => decimal::of('1')]],
+            (object) ['deptid' => 0, 'dept' => '', 'retained' => decimal::of('2'), 'charges' => []],
+        ];
+        $grouped = dashboard::by_department($rows, 'charges');
+        $this->assertSame(['Zoologie', ''], array_column($grouped, 'dept'));
+        $this->assertSame('15.0000', $grouped[0]->retained->stored());
+        $this->assertSame('7.0000', $grouped[0]->values['service']->stored());
     }
 
     /**

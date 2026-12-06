@@ -18,7 +18,10 @@ namespace mod_ose\local\output;
 
 use mod_ose\local\calc\campaign_calculator;
 use mod_ose\local\calc\decimal;
+use mod_ose\local\declaration\declaration_manager;
+use mod_ose\local\department_manager;
 use mod_ose\local\prefill\settings;
+use mod_ose\local\verification\vocabulary as verification_vocabulary;
 
 /**
  * Tableaux de bord : par département, de la direction générale et de la direction de la
@@ -95,24 +98,32 @@ class dashboard {
      *
      * @param \stdClass $campaign Campagne.
      * @param int $deptid Département, 0 pour tous.
-     * @return array agents (name, dept, status, retained, obligation, topay, charges, natures), natures (libellés),
+     * @param string $status Statut des agents, vide pour tous.
+     * @return array agents (name, deptid, dept, status, retained, obligation, topay, charges, natures, previous),
+     *      natures (libellés, triés), previous (libellé de la campagne N-1, vide sans elle),
      *      totals (mêmes clés).
      */
-    public static function department(\stdClass $campaign, int $deptid): array {
+    public static function department(\stdClass $campaign, int $deptid, string $status = ''): array {
         $settings = new settings((int) $campaign->id);
         $calculator = new campaign_calculator($settings);
-        $agents = bilan::agents((int) $campaign->id, ['deptid' => $deptid]);
+        $agents = bilan::agents((int) $campaign->id, ['deptid' => $deptid, 'status' => $status]);
         $values = bilan::values((int) $campaign->id, array_keys($agents));
         $stored = self::stored_charges((int) $campaign->id, array_keys($agents));
+        $previous = self::previous_retained($campaign, $agents);
         $rows = [];
         $natures = [];
         $totals = ['retained' => decimal::zero(), 'obligation' => decimal::zero(), 'topay' => decimal::zero(),
-            'charges' => array_fill_keys(self::CHARGES, decimal::zero()), 'natures' => []];
+            'charges' => array_fill_keys(self::CHARGES, decimal::zero()), 'natures' => [],
+            'previous' => $previous['campaignid'] ? decimal::zero() : null];
         foreach ($agents as $agent) {
             $row = (object) (['name' => trim($agent->lastname . ' ' . $agent->firstname),
-                'dept' => (string) ($agent->deptname ?? ''),
-                'status' => (string) $agent->status, 'charges' => array_fill_keys(self::CHARGES, decimal::zero()), 'natures' => []]
+                'deptid' => (int) $agent->deptid, 'dept' => (string) ($agent->deptname ?? ''),
+                'status' => (string) $agent->status, 'charges' => array_fill_keys(self::CHARGES, decimal::zero()), 'natures' => [],
+                'previous' => $previous['values'][(int) $agent->id] ?? null]
                 + self::amounts($settings->content, $values[(int) $agent->id] ?? []));
+            if ($row->previous !== null) {
+                $totals['previous'] = $totals['previous']->add($row->previous);
+            }
             if (isset($stored[(int) $agent->id])) {
                 // Charges enregistrées avec le bilan : rien à recalculer.
                 foreach ($stored[(int) $agent->id] as $item => $value) {
@@ -153,7 +164,161 @@ class dashboard {
             }
             $rows[] = $row;
         }
-        return ['agents' => $rows, 'natures' => array_keys($natures), 'totals' => $totals];
+        // Tri selon la langue, accents compris : l'ordre de la base dépend de sa collation.
+        \core_collator::asort_objects_by_property($rows, 'name', \core_collator::SORT_NATURAL);
+        $natures = array_keys($natures);
+        \core_collator::asort($natures, \core_collator::SORT_NATURAL);
+        return ['agents' => array_values($rows), 'natures' => array_values($natures), 'totals' => $totals,
+            'previous' => $previous['label']];
+    }
+
+    /**
+     * Heures retenues de la campagne précédente pour les mêmes agents (même compte, sinon même
+     * identifiant RH), pour la comparaison N-1.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass[] $agents Agents de la campagne.
+     * @return array campaignid (0 sans campagne précédente), label, values (agent => decimal).
+     */
+    public static function previous_retained(\stdClass $campaign, array $agents): array {
+        global $DB;
+
+        [$previousid, $map] = bilan::previous($campaign, $agents);
+        if (!$previousid) {
+            return ['campaignid' => 0, 'label' => '', 'values' => []];
+        }
+        $previous = bilan::values($previousid, array_values(array_unique($map)));
+        $item = vocabulary::RESULT_BILAN . vocabulary::BILAN_RETAINED;
+        $values = [];
+        foreach ($map as $agentid => $oldid) {
+            if (isset($previous[$oldid]) && array_key_exists($item, $previous[$oldid])) {
+                $values[$agentid] = self::value($previous[$oldid], $item);
+            }
+        }
+        return ['campaignid' => $previousid, 'label' => (string) $DB->get_field('ose_campaign', 'label', ['id' => $previousid]),
+            'values' => $values];
+    }
+
+    /**
+     * Statuts des agents inclus d'une campagne, pour le filtre des tableaux de bord.
+     *
+     * @param int $campaignid Campagne.
+     * @return string[] Statut => statut, triés selon la langue.
+     */
+    public static function statuses(int $campaignid): array {
+        global $DB;
+
+        $statuses = $DB->get_fieldset_select(
+            'ose_agent',
+            'DISTINCT status',
+            "campaignid = ? AND included = 1 AND status <> ''",
+            [$campaignid]
+        );
+        \core_collator::asort($statuses);
+        return array_combine($statuses, $statuses) ?: [];
+    }
+
+    /**
+     * Avancement de la campagne, par département : déclarations publiées, déposées, vérifiées et
+     * validées, et eqTD des lignes initiales et déclarées. Visible avant la validation : c'est le
+     * suivi du circuit, pas encore son résultat.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param string $status Statut des agents, vide pour tous.
+     * @return array rows (deptid, dept, agents, published, submitted, verified, validated, initial, declared),
+     *      totals (mêmes clés).
+     */
+    public static function progress(\stdClass $campaign, string $status = ''): array {
+        global $DB;
+
+        $where = 'a.campaignid = :campaignid AND a.included = 1';
+        $params = ['campaignid' => $campaign->id, 'unpublished' => declaration_manager::STATE_UNPUBLISHED,
+            'validated' => declaration_manager::STATE_VALIDATED,
+            'verified' => verification_vocabulary::AGENT_VALIDATED];
+        if ($status !== '') {
+            $where .= ' AND a.status = :status';
+            $params['status'] = $status;
+        }
+        $sql = "SELECT COALESCE(a.deptid, 0) AS deptid, COUNT(a.id) AS agents,
+                       SUM(CASE WHEN p.id IS NOT NULL THEN 1 ELSE 0 END) AS published,
+                       SUM(CASE WHEN d.timesubmitted > 0 THEN 1 ELSE 0 END) AS submitted,
+                       SUM(CASE WHEN v.state = :verified THEN 1 ELSE 0 END) AS verified,
+                       SUM(CASE WHEN d.state = :validated THEN 1 ELSE 0 END) AS validated
+                  FROM {ose_agent} a
+             LEFT JOIN {ose_publication} p ON p.campaignid = a.campaignid AND p.agentid = a.id
+             LEFT JOIN {ose_declaration} d ON d.campaignid = a.campaignid AND d.agentid = a.id AND d.state <> :unpublished
+             LEFT JOIN {ose_verif_agent} v ON v.campaignid = a.campaignid AND v.agentid = a.id
+                 WHERE $where
+              GROUP BY COALESCE(a.deptid, 0)";
+        $counts = $DB->get_records_sql($sql, $params);
+        $sums = [];
+        foreach (['initial' => 'ose_line_initial', 'declared' => 'ose_line'] as $key => $table) {
+            $sql = "SELECT COALESCE(a.deptid, 0) AS deptid, SUM(l.eqtd) AS total
+                      FROM {{$table}} l
+                      JOIN {ose_agent} a ON a.id = l.agentid AND a.campaignid = l.campaignid
+                     WHERE $where
+                  GROUP BY COALESCE(a.deptid, 0)";
+            $sums[$key] = $DB->get_records_sql_menu($sql, $params);
+        }
+
+        $names = department_manager::menu((int) $campaign->id);
+        $keys = ['agents', 'published', 'submitted', 'verified', 'validated'];
+        $totals = array_fill_keys($keys, 0) + ['initial' => decimal::zero(), 'declared' => decimal::zero()];
+        $rows = [];
+        foreach ($counts as $deptid => $count) {
+            $row = (object) ['deptid' => (int) $deptid, 'dept' => $names[(int) $deptid] ?? ''];
+            foreach ($keys as $key) {
+                $row->$key = (int) $count->$key;
+                $totals[$key] += $row->$key;
+            }
+            foreach (['initial', 'declared'] as $key) {
+                $value = $sums[$key][$deptid] ?? null;
+                $row->$key = $value === null ? decimal::zero() : decimal::of((string) $value);
+                $totals[$key] = $totals[$key]->add($row->$key);
+            }
+            $rows[] = $row;
+        }
+        return ['rows' => self::sort_departments($rows), 'totals' => (object) $totals];
+    }
+
+    /**
+     * Lignes par département triées par nom selon la langue, les agents sans département en dernier.
+     *
+     * @param \stdClass[] $rows Lignes : dept (nom, vide sans département).
+     * @return \stdClass[]
+     */
+    public static function sort_departments(array $rows): array {
+        $named = array_filter($rows, static function ($row): bool {
+            return $row->dept !== '';
+        });
+        $none = array_filter($rows, static function ($row): bool {
+            return $row->dept === '';
+        });
+        \core_collator::asort_objects_by_property($named, 'dept', \core_collator::SORT_NATURAL);
+        return array_values(array_merge(array_values($named), array_values($none)));
+    }
+
+    /**
+     * Agrège par département des lignes par agent : la vue de l'établissement montre un total par
+     * département plutôt qu'une barre par enseignant.
+     *
+     * @param \stdClass[] $agents Lignes par agent (department()).
+     * @param string $key Répartition agrégée : charges ou natures.
+     * @return \stdClass[] Lignes : dept, retained, values (élément => decimal), triées par département.
+     */
+    public static function by_department(array $agents, string $key): array {
+        $rows = [];
+        foreach ($agents as $agent) {
+            $id = (int) $agent->deptid;
+            if (!isset($rows[$id])) {
+                $rows[$id] = (object) ['dept' => $agent->dept, 'retained' => decimal::zero(), 'values' => []];
+            }
+            $rows[$id]->retained = $rows[$id]->retained->add($agent->retained);
+            foreach ($agent->$key as $item => $value) {
+                $rows[$id]->values[$item] = ($rows[$id]->values[$item] ?? decimal::zero())->add($value);
+            }
+        }
+        return self::sort_departments($rows);
     }
 
     /**
@@ -192,13 +357,16 @@ class dashboard {
      * moyenne par enseignant-chercheur, formations obligatoires réalisées, thèses dirigées.
      *
      * @param \stdClass $campaign Campagne.
-     * @return \stdClass[] Une ligne par département (« – » pour les agents sans département).
+     * @param string $status Statut des agents, vide pour tous.
+     * @return \stdClass[] Une ligne par département (« – » pour les agents sans département), avec
+     *      previous : heures retenues N-1 des mêmes agents (nul sans campagne précédente).
      */
-    public static function direction(\stdClass $campaign): array {
+    public static function direction(\stdClass $campaign, string $status = ''): array {
         $settings = new settings((int) $campaign->id);
-        $agents = bilan::agents((int) $campaign->id);
+        $agents = bilan::agents((int) $campaign->id, ['status' => $status]);
         $values = bilan::values((int) $campaign->id, array_keys($agents));
         $director = $settings->text('these_role_director');
+        $previous = self::previous_retained($campaign, $agents);
         $rows = [];
         individual::preload($campaign, $agents, $settings);
         try {
@@ -208,11 +376,15 @@ class dashboard {
         }
         foreach ($rows as $row) {
             $row->average = $row->ec ? $row->ecretained->div(decimal::of((string) $row->ec)) : null;
+            $row->previous = $previous['campaignid'] ? decimal::zero() : null;
         }
-        uasort($rows, static function ($a, $b): int {
-            return strcmp($a->dept, $b->dept);
-        });
-        return array_values($rows);
+        foreach ($agents as $agent) {
+            if (isset($previous['values'][(int) $agent->id])) {
+                $row = $rows[(int) $agent->deptid];
+                $row->previous = $row->previous->add($previous['values'][(int) $agent->id]);
+            }
+        }
+        return self::sort_departments($rows);
     }
 
     /**
@@ -268,12 +440,13 @@ class dashboard {
      *
      * @param \stdClass $campaign Campagne.
      * @param int $deptid Département, 0 pour tous.
+     * @param string $status Statut des agents, vide pour tous.
      * @return array agents (name, dept, declared, nothal, halonly, expertises), years (année => nombre),
      *      positions (libellé => nombre).
      */
-    public static function research(\stdClass $campaign, int $deptid): array {
+    public static function research(\stdClass $campaign, int $deptid, string $status = ''): array {
         $settings = new settings((int) $campaign->id);
-        $agents = bilan::agents((int) $campaign->id, ['deptid' => $deptid]);
+        $agents = bilan::agents((int) $campaign->id, ['deptid' => $deptid, 'status' => $status]);
         $rows = [];
         $years = [];
         $positions = [];

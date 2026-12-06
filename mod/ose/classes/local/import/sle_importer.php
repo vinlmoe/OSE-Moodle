@@ -102,6 +102,7 @@ class sle_importer extends importer {
 
         $agents = $DB->get_records('ose_agent', ['campaignid' => $campaign->id]);
         $index = teacher_importer::index_agents($agents);
+        $allowed = agent_manager::allowed_values((int) $campaign->id);
         $lines = [];
         $seen = [];
         foreach ($rows as $row) {
@@ -123,6 +124,7 @@ class sle_importer extends importer {
 
             $errors = [];
             $values = self::values($data, $errors);
+            agent_manager::match_lists($allowed, $values, $errors);
             if ($errors) {
                 $line['messages'] = $errors;
                 $lines[] = $line;

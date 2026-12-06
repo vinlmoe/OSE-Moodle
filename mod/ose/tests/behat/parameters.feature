@@ -76,6 +76,23 @@ Feature: Calculation settings
     When I follow "Back to the current settings"
     Then I should see "Version in force: 2"
     And I should see "3" in the "coef_demo" "table_row"
+    # A version can be undone: version 1 goes back through the draft, the simulation and a reason.
+    When I am on the "Service statements" "mod_ose > Parameter versions" page
+    And I click on "Changes" "link" in the "Version 2" "table_row"
+    Then I should see "From version 1 to version 2"
+    And I should see "coef_demo"
+    When I click on "Restore this version" "link" in the "Version 1" "table_row"
+    Then I should see "Version 1 will be copied into your draft (2 difference(s) from version 2 in force)."
+    When I press "Restore this version"
+    Then I should see "Version 1 copied into your draft."
+    And I should see "Simulation on the campaign"
+    When I set the field "Reason" to "Back to the first coefficient"
+    And I press "Save this version"
+    Then I should see "Version 3 of the settings saved"
+    And I should see "Back to the first coefficient" in the "Version 3" "table_row"
+    When I am on the "Service statements" "mod_ose > Parameters" page
+    And I follow "Variables"
+    Then I should see "2" in the "coef_demo" "table_row"
 
   Scenario: A staff member cannot reach the settings but sees their own situation
     Given I am on the "Service statements" "mod_ose > Activity" page logged in as agent1

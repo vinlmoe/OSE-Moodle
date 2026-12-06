@@ -16,10 +16,13 @@
 
 namespace mod_ose;
 
+use mod_ose\local\agent_manager;
 use mod_ose\local\calc\agent_calculator;
 use mod_ose\local\calc\formula_evaluator;
+use mod_ose\local\calc\simulator;
 use mod_ose\local\campaign_manager;
 use mod_ose\local\config\config_manager;
+use mod_ose\local\config\config_usage;
 use mod_ose\local\config\config_validator;
 use mod_ose\local\config\item_codec;
 
@@ -34,6 +37,9 @@ use mod_ose\local\config\item_codec;
  * @covers    \mod_ose\local\config\config_validator
  * @covers    \mod_ose\local\config\item_codec
  * @covers    \mod_ose\local\calc\agent_calculator
+ * @covers    \mod_ose\local\calc\simulator
+ * @covers    \mod_ose\local\config\config_usage
+ * @covers    \mod_ose\form\parameter_item_form
  */
 final class config_test extends \advanced_testcase {
     /** @var \stdClass Instance du module. */
@@ -373,15 +379,248 @@ final class config_test extends \advanced_testcase {
         );
 
         // La base des « EC » passe de 100 à 120 : un seul agent inclus est touché, sur deux indicateurs.
+        $this->generator->create_config($this->campaign, $content);
+        foreach (agent_manager::get_list($this->campaign->id) as $agent) {
+            $this->generator->create_declaration_line(
+                $this->campaign,
+                $agent,
+                ['type_seance' => 'Dirigé', 'heures' => 1],
+                'seances_demo'
+            );
+        }
         $new = $content;
         $new['tables'][0]['rows'][0]['value'] = 120;
-        $report = agent_calculator::simulate($evaluator, $this->campaign->id, $content, $new);
-        $this->assertSame(2, $report->agents);
-        $this->assertSame(1, $report->agentschanged);
-        $this->assertSame(2, $report->valueschanged);
-        $this->assertEqualsWithDelta(30, $report->totaldiff, 0.000001);
+        $report = simulator::run($this->campaign->id, $content, $new);
+        $this->assertSame(2, $report['agents']);
+        $this->assertSame(1, $report['agentschanged']);
+        $this->assertSame(0, $report['lineschanged']);
+        $indicators = array_column($report['indicators'], null, 'item');
+        $this->assertSame(1, $indicators['obligation_demo']['count']);
+        // Obligation : 100 × 50 % → 120 × 50 % ; chaque indicateur garde son propre écart.
+        $this->assertSame('10.0000', $indicators['obligation_demo']['diff']);
+        $this->assertSame('20.0000', $indicators['double_demo']['diff']);
 
-        $same = agent_calculator::simulate($evaluator, $this->campaign->id, $content, $content);
-        $this->assertSame(0, $same->agentschanged);
+        $same = simulator::run($this->campaign->id, $content, $content);
+        $this->assertSame(0, $same['agentschanged']);
+    }
+
+    /**
+     * La simulation compte les lignes de déclaration : un coefficient changé dans la formule d'une
+     * rubrique déplace l'eqTD de chaque ligne, que la page annonce avant l'enregistrement. Rien
+     * n'est écrit, et la simulation annonce ce que le recalcul fera ensuite.
+     */
+    public function test_simulation_counts_declaration_lines(): void {
+        global $DB;
+
+        $content = $this->generator->config_fixture();
+        $this->generator->create_config($this->campaign, $content);
+        $ec = $this->generator->create_agent($this->campaign, ['status' => 'EC', 'lastname' => 'Hébrard']);
+        $prag = $this->generator->create_agent($this->campaign, ['status' => 'PRAG', 'lastname' => 'Vasseur']);
+        $this->generator->create_agent($this->campaign, ['status' => 'EC', 'lastname' => 'Marchand']);
+        foreach ([[$ec, 3], [$ec, 2], [$prag, 1]] as [$agent, $hours]) {
+            $this->generator->create_declaration_line($this->campaign, $agent, ['type_seance' => 'Magistral',
+                'heures' => $hours], 'seances_demo');
+        }
+        $stored = $DB->get_records_menu('ose_line', [], 'id', 'id, eqtd');
+
+        // Le coefficient passe de 2 à 2,5 : toutes les lignes bougent, de 0,5 h par heure.
+        $new = $content;
+        $new['variables'][0]['value'] = 2.5;
+        $report = simulator::run($this->campaign->id, $content, $new);
+        $this->assertSame(3, $report['agents']);
+        $this->assertSame(2, $report['agentschanged']);
+        $this->assertSame(3, $report['lineschanged']);
+        $this->assertSame('3.0000', $report['linediff']);
+        $this->assertGreaterThan(0, $report['resultschanged']);
+        // Le plus fort écart en tête : 5 heures × 0,5.
+        $this->assertSame((int) $ec->id, $report['top'][0]['agentid']);
+        $this->assertSame('2.5000', $report['top'][0]['linediff']);
+        $this->assertSame((int) $prag->id, $report['top'][1]['agentid']);
+        // À blanc : rien n'a changé en base.
+        $this->assertEquals($stored, $DB->get_records_menu('ose_line', [], 'id', 'id, eqtd'));
+
+        // Le recalcul confirme ce que la simulation annonçait.
+        config_manager::save_version($this->campaign, $new, config_manager::current_version($this->campaign->id), 'Coef');
+        $run = \mod_ose\local\calc\recalc_manager::start($this->campaign->id, 0, true);
+        \mod_ose\local\calc\recalc_manager::execute((int) $run->id);
+        $run = $DB->get_record('ose_recalc_run', ['id' => $run->id]);
+        $this->assertSame(3, json_decode($run->report, true)['lineschanged']);
+    }
+
+    /**
+     * Une version mal faite se défait : la version restaurée devient le brouillon, part de la
+     * version en vigueur, et ne s'applique qu'en passant par l'enregistrement (simulation, motif).
+     * Les changements se lisent valeur par valeur.
+     */
+    public function test_restore_version_and_describe_changes(): void {
+        global $USER;
+
+        $content = $this->generator->config_fixture();
+        $this->generator->create_config($this->campaign, $content);
+        $new = $content;
+        $new['variables'][0]['value'] = 2.5;
+        $new['tables'][0]['rows'][0]['value'] = 120;
+        $new['lists'][0]['values'][] = 'Pratique';
+        $this->generator->create_config($this->campaign, $new);
+        $this->assertSame(2, config_manager::current_version($this->campaign->id));
+
+        $details = [];
+        foreach (config_manager::describe_changes($content, $new) as $change) {
+            foreach ($change['details'] as $detail) {
+                $details[$change['id'] . ':' . $detail['field']] = [$detail['old'], $detail['new']];
+            }
+        }
+        $this->assertSame(['2', '2' . get_string('decsep', 'langconfig') . '5'], $details['coef_demo:value']);
+        $this->assertSame(['100', '120'], $details['base_demo:rows[EC].value']);
+        $this->assertSame(['Magistral · Dirigé', 'Magistral · Dirigé · Pratique'], $details['types_demo:values']);
+
+        // Un brouillon en cours est remplacé par la version restaurée.
+        config_manager::save_draft($this->campaign, $USER->id, config_manager::delete_item($new, 'lists', 'presence_demo'));
+        config_manager::restore_to_draft($this->campaign, $USER->id, 1);
+        [$draft, $base, $isdraft] = config_manager::working($this->campaign->id, $USER->id);
+        $this->assertTrue($isdraft);
+        $this->assertSame(2, $base);
+        $this->assertSame(config_manager::content($this->campaign->id, 1), $draft);
+        // Rien n'est appliqué avant l'enregistrement.
+        $this->assertSame(2, config_manager::current_version($this->campaign->id));
+
+        $version = config_manager::save_version($this->campaign, $draft, $base, 'Retour à la version 1');
+        $this->assertEquals(3, $version->version);
+        $this->assertSame(config_manager::content($this->campaign->id, 1), config_manager::content($this->campaign->id));
+        $this->assertFalse(config_manager::working($this->campaign->id, $USER->id)[2]);
+    }
+
+    /**
+     * Avant de supprimer ou de renommer un élément, on sait ce qui l'emploie ; « Renommer
+     * partout » reporte le nouvel identifiant dans les formules et réglages, sans toucher un nom
+     * nu du même texte quand l'élément ne se nomme qu'entre guillemets. Une rubrique qui a des
+     * lignes ne se renomme pas.
+     */
+    public function test_usage_and_rename_everywhere(): void {
+        $content = $this->generator->config_fixture();
+        $this->generator->create_config($this->campaign, $content);
+        $agent = $this->generator->create_agent($this->campaign, ['status' => 'EC']);
+        foreach (['Magistral', 'Magistral', 'Dirigé'] as $type) {
+            $this->generator->create_declaration_line(
+                $this->campaign,
+                $agent,
+                ['type_seance' => $type, 'heures' => 1],
+                'seances_demo'
+            );
+        }
+
+        // La variable est nommée par la formule de la rubrique et par un indicateur.
+        $this->assertSame(['formulas' => 2, 'settings' => 0], config_usage::count_references(
+            $content,
+            'coef_demo',
+            'variables'
+        ));
+        // La liste est nommée par un champ de la rubrique, et trois lignes en emploient les valeurs.
+        $this->assertSame(['formulas' => 0, 'settings' => 1], config_usage::count_references(
+            $content,
+            'types_demo',
+            'lists'
+        ));
+        $this->assertSame(['Magistral' => 2, 'Dirigé' => 1], config_usage::list_value_lines(
+            $this->campaign->id,
+            $content,
+            'types_demo'
+        ));
+        $this->assertSame(3, config_usage::count_lines($this->campaign->id, $content, 'lists', 'types_demo'));
+        $this->assertSame(3, config_usage::count_lines($this->campaign->id, $content, 'rubrics', 'seances_demo'));
+
+        // Renommer partout : les deux formules suivent, le reste est intact.
+        $renamed = config_usage::rename($content, 'coef_demo', 'coefficient', 'variables');
+        $this->assertSame('heures * coefficient', $renamed['rubrics'][0]['formula']);
+        $this->assertSame('obligation_demo * coefficient', config_manager::get_item(
+            $renamed,
+            'synthesis',
+            'double_demo'
+        )['formula']);
+        $this->assertSame('coef_demo', $renamed['variables'][0]['id']);
+
+        // Une liste se nomme entre guillemets : le nom nu « statut » d'une formule n'est pas elle.
+        $this->assertSame([], config_usage::references($content, 'statut', 'lists'));
+        $this->assertCount(2, config_usage::references($content, 'statut', 'variables'));
+
+        // Par le formulaire : l'élément et ce qui le nomme changent ensemble, et le tout reste valide.
+        $form = new \mod_ose\form\parameter_item_form(null, ['section' => 'variables', 'content' => $content,
+            'item' => 'coef_demo', 'campaignid' => $this->campaign->id]);
+        $data = item_codec::to_form('variables', $content['variables'][0]);
+        $data = ['itemid' => 'coefficient', 'item' => 'coef_demo', 'renameeverywhere' => 1] + $data;
+        $new = $form->content_with($data);
+        $this->assertNotNull(config_manager::get_item($new, 'variables', 'coefficient'));
+        $this->assertSame('heures * coefficient', $new['rubrics'][0]['formula']);
+        $this->assertSame('', $this->errors($new));
+        // Sans la case, la formule nomme encore l'ancien identifiant : le contrôle le refuse.
+        $this->assertNotSame('', $this->errors($form->content_with(['renameeverywhere' => 0] + $data)));
+
+        // Une rubrique qui a des lignes garde son identifiant.
+        $form = new \mod_ose\form\parameter_item_form(null, ['section' => 'rubrics', 'content' => $content,
+            'item' => 'seances_demo', 'campaignid' => $this->campaign->id]);
+        $data = ['itemid' => 'seances', 'item' => 'seances_demo', 'renameeverywhere' => 1]
+            + item_codec::to_form('rubrics', $content['rubrics'][0]);
+        $this->assertArrayHasKey('itemid', $form->validation($data, []));
+    }
+
+    /**
+     * L'aide des formules a une fiche par fonction de l'interpréteur, avec ses arguments, sa
+     * description et son exemple ; et chaque exemple est une formule que l'analyseur lit.
+     */
+    public function test_formula_help_covers_every_function(): void {
+        $strings = get_string_manager();
+        $cards = \mod_ose\output\formula_help::functions();
+        $this->assertCount(count(\mod_ose\local\calc\interpreter::FUNCTIONS), $cards);
+        foreach (array_keys(\mod_ose\local\calc\interpreter::FUNCTIONS) as $name) {
+            foreach (['args', 'desc', 'example'] as $part) {
+                $this->assertTrue($strings->string_exists('formulafn_' . $name . '_' . $part, 'mod_ose'), $name . ' ' . $part);
+            }
+        }
+        $this->assertSame(get_string('formulafnarity_exact', 'mod_ose', 3), $cards[0]['arity']);
+        $this->assertSame(get_string('formulafnarity_atleast', 'mod_ose', 1), \mod_ose\output\formula_help::arity(1, null));
+        foreach ($cards as $card) {
+            $trace = (new formula_evaluator())->trace($card['example'], new \mod_ose\local\calc\scope());
+            $this->assertStringNotContainsString('syntax', (string) $trace->error, $card['example']);
+        }
+    }
+
+    /**
+     * Essai sur une ligne réelle : les valeurs de l'agent et de la ligne sont recopiées dans les
+     * valeurs d'exemple, et les agrégats lisent les lignes de l'agent comme le calcul.
+     */
+    public function test_formula_bench_on_real_line(): void {
+        $content = $this->generator->config_fixture();
+        $this->generator->create_config($this->campaign, $content);
+        $agent = $this->generator->create_agent($this->campaign, ['status' => 'EC', 'quota' => 80]);
+        $line = $this->generator->create_declaration_line($this->campaign, $agent, ['type_seance' => 'Magistral',
+            'heures' => 3], 'seances_demo');
+        $this->generator->create_declaration_line(
+            $this->campaign,
+            $agent,
+            ['type_seance' => 'Dirigé', 'heures' => 2],
+            'seances_demo'
+        );
+
+        $examples = \mod_ose\local\config\formula_bench::examples($content, $agent, $line);
+        $values = \mod_ose\local\config\formula_bench::parse_examples($examples);
+        $this->assertSame('EC', $values['statut']);
+        $this->assertEquals(80, $values['quotite']);
+        $this->assertEquals(3, $values['heures']);
+        $this->assertSame('seances_demo', $values['rubrique']);
+        $this->assertEquals(6, $values['eqtd']);
+
+        $evaluator = new formula_evaluator();
+        $scope = \mod_ose\local\config\formula_bench::scope($content, $values, $agent);
+        $this->assertEquals(6, $evaluator->trace('heures * coef_demo', $scope)->value);
+        // Les agrégats voient les deux lignes de l'agent.
+        $this->assertEquals(10, $evaluator->trace('SOMME("eqtd")', $scope)->value);
+        $this->assertEquals(1, $evaluator->trace('NOMBRE("type_seance"; "Dirigé")', $scope)->value);
+        // Une valeur modifiée à la main l'emporte, pour essayer un cas.
+        $scope = \mod_ose\local\config\formula_bench::scope($content, ['heures' => 5] + $values, $agent);
+        $this->assertEquals(10, $evaluator->trace('heures * coef_demo', $scope)->value);
+        $this->assertSame(
+            ['x' => true, 'y' => false, 'z' => 'texte'],
+            \mod_ose\local\config\formula_bench::parse_examples("x = VRAI\ny = faux\nz = texte\nsans signe")
+        );
     }
 }

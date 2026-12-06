@@ -52,6 +52,7 @@ class teacher_importer extends importer {
 
         $agents = $DB->get_records('ose_agent', ['campaignid' => $campaign->id]);
         $index = self::index_agents($agents);
+        $allowed = agent_manager::allowed_values((int) $campaign->id);
         $depts = [];
         foreach ($DB->get_records('ose_dept', ['campaignid' => $campaign->id]) as $dept) {
             $depts[table_reader::normalise_header($dept->name)] = (int) $dept->id;
@@ -81,6 +82,10 @@ class teacher_importer extends importer {
                 if (trim($data[$field]) !== '') {
                     $values[$field] = trim($data[$field]);
                 }
+            }
+            if (!agent_manager::match_lists($allowed, $values, $line['messages'])) {
+                $lines[] = $line;
+                continue;
             }
             if (trim($data['department']) !== '') {
                 $deptkey = table_reader::normalise_header($data['department']);

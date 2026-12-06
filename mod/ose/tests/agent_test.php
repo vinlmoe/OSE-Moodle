@@ -155,6 +155,22 @@ final class agent_test extends \advanced_testcase {
     }
 
     /**
+     * La direction (mod/ose:viewall) lit toutes les fiches, y compris celle d'un agent sans
+     * département, qu'aucun responsable ne couvre ; elle ne lit pas pour autant les dates
+     * d'absence.
+     */
+    public function test_viewall_reads_agent_without_department(): void {
+        $direction = $this->user_with('mod/ose:viewall');
+        $orphan = $this->generator->create_agent($this->campaign, ['lastname' => 'Vasseur', 'onleave' => 1,
+            'leavestart' => make_timestamp(2026, 3, 2)]);
+        $this->assertEmpty($orphan->deptid);
+
+        $this->assertTrue(agent_manager::can_view($this->context, $orphan, $direction->id));
+        $this->assertFalse(agent_manager::can_view_sensitive($this->context, $orphan, $direction->id));
+        $this->assertObjectNotHasProperty('leavestart', agent_manager::for_reader($this->context, $orphan, $direction->id));
+    }
+
+    /**
      * Le journal dit quels champs ont changé, jamais les dates d'absence.
      */
     public function test_log_has_no_sensitive_value(): void {
@@ -204,6 +220,59 @@ final class agent_test extends \advanced_testcase {
         // Réintégrer efface le motif.
         $this->assertSame('', agent_manager::save($this->campaign, (object) ['id' => $agent->id, 'included' => 1])
             ->exclusionreason);
+    }
+
+    /**
+     * Statut et campus se choisissent dans les listes de la campagne, à la saisie comme à
+     * l'import ; une valeur ancienne hors liste survit tant qu'on ne la change pas ; sans liste,
+     * la saisie reste libre.
+     */
+    public function test_status_and_campus_follow_campaign_lists(): void {
+        global $DB;
+
+        // Sans paramétrage, la saisie est libre.
+        $free = agent_manager::save($this->campaign, (object) ['lastname' => 'Tessier', 'status' => 'Autre', 'campus' => 'Ici']);
+        $this->assertSame('Autre', $free->status);
+
+        $content = $this->generator->config_fixture();
+        $content['lists'][] = ['id' => 'statuts_agent', 'label' => 'Statuts', 'values' => ['EC', 'PRAG'], 'realised' => []];
+        $content['lists'][] = ['id' => 'campus', 'label' => 'Campus', 'values' => ['Nord', 'Sud'], 'realised' => []];
+        $this->generator->create_config($this->campaign, $content);
+        $allowed = agent_manager::allowed_values($this->campaign->id);
+        $this->assertSame(['status' => ['EC', 'PRAG'], 'campus' => ['Nord', 'Sud']], $allowed);
+
+        $agent = agent_manager::save($this->campaign, (object) ['lastname' => 'Vasseur', 'status' => 'EC', 'campus' => 'Nord']);
+        $this->assertSame('EC', $agent->status);
+        try {
+            agent_manager::save($this->campaign, (object) ['id' => $agent->id, 'status' => 'Maître']);
+            $this->fail('Statut hors liste accepté.');
+        } catch (\moodle_exception $exception) {
+            $this->assertSame('error:agentinvalid', $exception->errorcode);
+        }
+        // La fiche d'avant la liste s'enregistre encore, sa valeur gardée telle quelle.
+        $kept = agent_manager::save($this->campaign, (object) ['id' => $free->id, 'firstname' => 'Bruno', 'status' => 'Autre']);
+        $this->assertSame('Autre', $kept->status);
+        $this->assertArrayHasKey('status', agent_manager::check_lists($allowed, (object) ['status' => 'Autre']));
+
+        // À l'import, la casse et les accents ne comptent pas ; une valeur inconnue refuse la ligne.
+        $values = ['status' => 'prag', 'campus' => 'SUD'];
+        $messages = [];
+        $this->assertTrue(agent_manager::match_lists($allowed, $values, $messages));
+        $this->assertSame(['status' => 'PRAG', 'campus' => 'Sud'], $values);
+        $values = ['campus' => 'Est'];
+        $this->assertFalse(agent_manager::match_lists($allowed, $values, $messages));
+        $this->assertStringContainsString('Est', $messages[0]);
+
+        // Le campus d'un département suit la même liste.
+        $dept = department_manager::save($this->campaign, (object) ['name' => 'Alpha', 'campus' => 'Sud'], []);
+        $this->assertSame('Sud', $dept->campus);
+        try {
+            department_manager::save($this->campaign, (object) ['id' => $dept->id, 'name' => 'Alpha', 'campus' => 'Est'], []);
+            $this->fail('Campus hors liste accepté.');
+        } catch (\moodle_exception $exception) {
+            $this->assertSame('error:deptinvalid', $exception->errorcode);
+        }
+        $this->assertSame('Sud', $DB->get_field('ose_dept', 'campus', ['id' => $dept->id]));
     }
 
     /**

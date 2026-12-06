@@ -268,6 +268,67 @@ final class hal_connector_test extends \advanced_testcase {
     }
 
     /**
+     * Une décision relit les réglages sous verrou au moment de les écrire : ce qu'un autre
+     * gestionnaire a enregistré entre l'affichage et la décision (une autre décision, la liste
+     * des agents contrôlés) n'est pas effacé. Une ligne tranchée entre-temps est refusée.
+     */
+    public function test_decision_keeps_concurrent_options(): void {
+        global $DB;
+
+        sync_manager::run('hal', $this->campaign, 2);
+        [$first, $second] = array_values($DB->get_records('ose_source_line', ['status' => analyser::STATUS_TOCHECK], 'id ASC'));
+        $firstdata = json_decode($first->data, true);
+        $seconddata = json_decode($second->data, true);
+
+        // Un autre gestionnaire a tranché la première ligne et réglé les agents contrôlés pendant
+        // que la page du premier était ouverte.
+        hal_connector::decide($this->campaign, (int) $first->id, hal_connector::DECISION_CONFIRMED);
+        sync_manager::update_options((int) $this->campaign->id, 'hal', function (array $options): array {
+            $options['alwaysagents'] = [(int) $this->agents['vasseur']->id];
+            return $options;
+        });
+        hal_connector::decide($this->campaign, (int) $second->id, hal_connector::DECISION_DISMISSED);
+
+        $options = sync_manager::options((int) $this->campaign->id, 'hal');
+        $this->assertSame([(int) $this->agents['vasseur']->id], $options['alwaysagents']);
+        $this->assertSame(hal_connector::DECISION_CONFIRMED, $options['decisions'][$first->agentid][$firstdata['halid']]);
+        $this->assertSame(hal_connector::DECISION_DISMISSED, $options['decisions'][$second->agentid][$seconddata['halid']]);
+
+        // Une décision refusée n'écrit rien : ni réglage, ni journal.
+        $logs = $DB->count_records('ose_log');
+        try {
+            hal_connector::decide($this->campaign, (int) $second->id, hal_connector::DECISION_CONFIRMED);
+            $this->fail('La ligne a déjà été tranchée.');
+        } catch (\moodle_exception $error) {
+            $this->assertSame($options, sync_manager::options((int) $this->campaign->id, 'hal'));
+            $this->assertSame($logs, $DB->count_records('ose_log'));
+        }
+    }
+
+    /**
+     * La campagne suivante reprend les réglages HAL : les agents et les décisions suivent les
+     * agents repris, la date de début se décale d'un an.
+     */
+    public function test_options_carried_to_next_campaign(): void {
+        $start = gmmktime(0, 0, 0, 6, 1, 2020);
+        $hebrard = (int) $this->agents['hebrard']->id;
+        $vasseur = (int) $this->agents['vasseur']->id;
+        sync_manager::set_options((int) $this->campaign->id, 'hal', ['startdate' => $start,
+            'alwaysagents' => [$hebrard, $vasseur], 'decisions' => [$hebrard => ['hal-0020' => 'dismissed']]]);
+        $next = (object) ['id' => 0, 'startdate' => $this->campaign->startdate + YEARSECS];
+
+        $carried = (new hal_connector(new fake_hal_client()))->carry_options(
+            sync_manager::options((int) $this->campaign->id, 'hal'),
+            $next,
+            $this->campaign,
+            [$hebrard => 901]
+        );
+        $this->assertSame($start + YEARSECS, $carried['startdate']);
+        $this->assertSame([901], $carried['alwaysagents']);
+        $this->assertSame([901 => ['hal-0020' => 'dismissed']], $carried['decisions']);
+    }
+
+    /**
      * Service indisponible : la dernière réponse valide est reprise, et cela se voit.
      */
     public function test_falls_back_on_cache(): void {

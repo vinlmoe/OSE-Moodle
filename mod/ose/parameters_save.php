@@ -28,10 +28,11 @@ require(__DIR__ . '/../../config.php');
 require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\form\config_save_form;
-use mod_ose\local\calc\agent_calculator;
-use mod_ose\local\calc\formula_evaluator;
+use mod_ose\local\calc\simulator;
 use mod_ose\local\campaign_manager;
 use mod_ose\local\config\config_manager;
+use mod_ose\output\config_changes;
+use mod_ose\output\simulation_report;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = required_param('campaignid', PARAM_INT);
@@ -88,24 +89,13 @@ if (config_manager::current_version($campaign->id) !== $baseversion) {
 }
 
 echo $OUTPUT->heading(get_string('configchanges', 'mod_ose', count($changes)), 3);
-if ($changes) {
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('configsection', 'mod_ose'), get_string('configid', 'mod_ose'),
-        get_string('configchange', 'mod_ose')];
-    foreach ($changes as $change) {
-        $sectionname = in_array($change['section'], config_manager::SECTIONS, true)
-            ? get_string('configsection_' . $change['section'], 'mod_ose') : s($change['section']);
-        $table->data[] = [$sectionname, html_writer::tag('code', s($change['id'])),
-            get_string('configchange_' . $change['change'], 'mod_ose')];
-    }
-    echo html_writer::table($table);
-}
+echo $OUTPUT->render(new config_changes(config_manager::describe_changes($current, $content)));
 
+// Simulation à blanc : la version envisagée passe par le moteur du recalcul, sur les lignes et
+// les résultats de chaque agent, sans rien écrire, et se compare à la version en vigueur.
 echo $OUTPUT->heading(get_string('configsimulation', 'mod_ose'), 3);
-$report = agent_calculator::simulate(new formula_evaluator(), $campaign->id, $current, $content);
-$report->totaldiff = format_float($report->totaldiff, 4, true, true);
-echo html_writer::tag('p', get_string('configsimulationresult', 'mod_ose', $report));
+$report = simulator::run((int) $campaign->id, $current, $content);
+echo $OUTPUT->render(new simulation_report($report, [$current, $content]));
 if ($declaring) {
     echo $OUTPUT->notification(get_string('configrecalculation', 'mod_ose'), 'warning');
 }

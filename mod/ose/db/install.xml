@@ -1026,6 +1026,7 @@
         <FIELD NAME="agents" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Nombre d agents."/>
         <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timestarted" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Debut de la preparation : un export en cours trop longtemps est declare echoue."/>
         <FIELD NAME="timefinished" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="error" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
       </FIELDS>
@@ -1035,6 +1036,7 @@
       </KEYS>
       <INDEXES>
         <INDEX NAME="campaignid-timecreated" UNIQUE="false" FIELDS="campaignid, timecreated"/>
+        <INDEX NAME="state-timecreated" UNIQUE="false" FIELDS="state, timecreated"/>
       </INDEXES>
     </TABLE>
     <TABLE NAME="ose_individual" COMMENT="Mise a disposition d un OSE individuel valide : une par agent et par version des chiffres.">

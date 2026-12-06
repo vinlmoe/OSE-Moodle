@@ -16,10 +16,12 @@
 
 namespace mod_ose;
 
+use mod_ose\local\agent_manager;
 use mod_ose\local\import\importer;
 use mod_ose\local\import\preview;
 use mod_ose\local\import\sle_importer;
 use mod_ose\local\import\table_reader;
+use mod_ose\output\import_changes;
 
 /**
  * Tests du parcours d'import commun, de la liste des enseignants et du SLE.
@@ -33,6 +35,9 @@ use mod_ose\local\import\table_reader;
  * @covers    \mod_ose\local\import\teacher_importer
  * @covers    \mod_ose\local\import\sle_importer
  * @covers    \mod_ose\local\import\table_reader
+ * @covers    \mod_ose\output\import_changes
+ * @covers    \mod_ose\form\import_upload_form
+ * @covers    \mod_ose\form\config_import_form
  */
 final class import_test extends \advanced_testcase {
     /** @var string SLE de test, colonnes dans l'ordre attendu. */
@@ -321,5 +326,70 @@ final class import_test extends \advanced_testcase {
         $this->assertNull($hebrard->deptid);
         $this->assertSame(5, $DB->count_records('ose_agent', ['campaignid' => $this->campaign->id]));
         $this->assertTrue($DB->record_exists('ose_log', ['campaignid' => $this->campaign->id, 'action' => 'import_completed']));
+    }
+
+    /**
+     * L'aperçu dit ce qui sera écrasé : valeur actuelle puis valeur importée, et la valeur seule
+     * pour une création.
+     */
+    public function test_preview_shows_old_and_new_values(): void {
+        global $PAGE;
+
+        $text = "Nom;Prénom;Statut;Identifiant RH\n"
+            . "HEBRARD;Elodie;PRAG;A001\n"
+            . "Lenoir;Agathe;EC;A009\n";
+        [, , $lines] = $this->upload('teachers', $text);
+        $this->assertSame(['update', 'create'], array_column($lines, 'action'));
+        $output = $PAGE->get_renderer('core');
+        $cm = get_coursemodule_from_instance('ose', $this->campaign->oseid, 0, false, MUST_EXIST);
+        $context = \context_module::instance($cm->id);
+        $agent = agent_manager::for_reader($context, $this->agents['hebrard'], get_admin()->id);
+
+        $update = (new import_changes($lines[0]['data'], $agent, []))->export_for_template($output);
+        $old = $this->agents['hebrard']->status === '' ? get_string('configvalueabsent', 'mod_ose')
+            : $this->agents['hebrard']->status;
+        $this->assertContains(get_string('importchangeupdate', 'mod_ose', (object) ['field' => get_string('agentstatus', 'mod_ose'),
+            'old' => $old, 'new' => 'PRAG']), array_column($update->items, 'text'));
+        $create = (new import_changes($lines[1]['data'], null, []))->export_for_template($output);
+        $this->assertContains(get_string('importchangeset', 'mod_ose', (object) ['field' => get_string('agentstatus', 'mod_ose'),
+            'new' => 'EC']), array_column($create->items, 'text'));
+    }
+
+    /**
+     * Un fichier illisible ou un JSON invalide est signalé sous son champ, le formulaire restant
+     * à l'écran, au lieu d'une page d'erreur.
+     */
+    public function test_unreadable_file_is_reported_on_the_form(): void {
+        global $USER;
+
+        $draftid = file_get_unused_draft_itemid();
+        get_file_storage()->create_file_from_string(['contextid' => \context_user::instance($USER->id)->id,
+            'component' => 'user', 'filearea' => 'draft', 'itemid' => $draftid, 'filepath' => '/',
+            'filename' => 'agents.xlsx'], 'pas un classeur');
+        $form = new \mod_ose\form\import_upload_form(new \moodle_url('/mod/ose/agents_import.php'));
+        $errors = $form->validation(['importfile' => $draftid, 'pasted' => ''], []);
+        $this->assertSame(get_string('error:importunreadable', 'mod_ose', 'agents.xlsx'), $errors['importfile']);
+
+        $form = new \mod_ose\form\config_import_form(new \moodle_url('/mod/ose/parameters_versions.php'));
+        $this->assertArrayHasKey('pasted', $form->validation(['importfile' => 0, 'pasted' => '{"autre": 1}'], []));
+        $this->assertArrayHasKey('pasted', $form->validation(['importfile' => 0, 'pasted' => 'pas du JSON'], []));
+    }
+
+    /**
+     * Quand la campagne a une liste des statuts, l'import la suit comme la fiche : une valeur
+     * inconnue refuse la ligne, une variante de casse est ramenée à la valeur de la liste.
+     */
+    public function test_teacher_import_checks_status_list(): void {
+        $content = $this->generator->config_fixture();
+        $content['lists'][] = ['id' => 'statuts_agent', 'label' => 'Statuts', 'values' => ['EC', 'PRAG'], 'realised' => []];
+        $this->generator->create_config($this->campaign, $content);
+        $text = "Nom;Prénom;Statut\n"
+            . "Lenoir;Agathe;prag\n"
+            . "Morel;Basile;Maître\n";
+        [, , $lines] = $this->upload('teachers', $text);
+
+        $this->assertSame(['create', 'error'], array_column($lines, 'action'));
+        $this->assertSame('PRAG', $lines[0]['data']['status']);
+        $this->assertStringContainsString('Maître', implode(' ', $lines[1]['messages']));
     }
 }

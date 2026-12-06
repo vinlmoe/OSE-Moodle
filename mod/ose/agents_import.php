@@ -28,10 +28,13 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\form\import_mapping_form;
 use mod_ose\form\import_upload_form;
+use mod_ose\local\agent_manager;
 use mod_ose\local\campaign_manager;
+use mod_ose\local\department_manager;
 use mod_ose\local\import\importer;
 use mod_ose\local\import\preview;
 use mod_ose\local\import\table_reader;
+use mod_ose\output\import_changes;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = required_param('campaignid', PARAM_INT);
@@ -78,14 +81,23 @@ if (!$importid) {
     }
     if ($data = $form->get_data()) {
         $filename = (string) $form->get_new_filename('importfile');
-        if ($filename !== '') {
-            $path = $form->save_temp_file('importfile');
-            $table = table_reader::read_file($path, $filename);
-            @unlink($path);
-        } else {
-            $table = table_reader::read_text((string) $data->pasted);
+        // Le formulaire a déjà lu le fichier ; une lecture qui échoue encore ramène au formulaire
+        // avec le message, jamais à une page d'erreur.
+        try {
+            if ($filename !== '') {
+                $path = $form->save_temp_file('importfile');
+                try {
+                    $table = table_reader::read_file($path, $filename);
+                } finally {
+                    @unlink($path);
+                }
+            } else {
+                $table = table_reader::read_text((string) $data->pasted);
+            }
+            $record = preview::start($campaign, $importer, $filename, $table);
+        } catch (moodle_exception $error) {
+            redirect($pageurl, $error->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
         }
-        $record = preview::start($campaign, $importer, $filename, $table);
         redirect(new moodle_url($pageurl, ['importid' => $record->id]));
     }
     echo ose_page_header($cm, $context, $title);
@@ -162,16 +174,23 @@ $table = new html_table();
 $table->attributes['class'] = 'generaltable';
 $table->head = [get_string('importline', 'mod_ose'), get_string('importsubject', 'mod_ose'), get_string('importaction', 'mod_ose'),
     get_string('importchanges', 'mod_ose'), get_string('importmessages', 'mod_ose')];
+// Fiches que l'import modifiera, telles que la personne peut les lire : l'aperçu montre la valeur
+// actuelle à côté de la valeur importée.
+$targets = array_filter(array_column($lines, 'targetid'));
+$current = $targets ? $DB->get_records_list('ose_agent', 'id', array_unique($targets)) : [];
+$departments = department_manager::menu($campaign->id);
 foreach ($lines as $line) {
     // Les lignes sans effet ne sont que comptées : l'aperçu montre ce qui va changer.
     if ($line['action'] === importer::ACTION_UNCHANGED) {
         continue;
     }
+    $agent = isset($current[$line['targetid']]) ? agent_manager::for_reader($context, $current[$line['targetid']], $USER->id)
+        : null;
     $table->data[] = [
         $line['line'],
         s($line['label']),
         ose_render_status_badge(get_string('importaction_' . $line['action'], 'mod_ose'), $classes[$line['action']]),
-        s(implode(', ', array_keys($line['data']))),
+        $OUTPUT->render(new import_changes($line['data'], $agent, $departments)),
         s(implode(' ', $line['messages'])),
     ];
 }

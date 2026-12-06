@@ -68,5 +68,7 @@ if ($data = $form->get_data()) {
 }
 
 echo ose_page_header($cm, $context, get_string('editcampaignnamed', 'mod_ose', format_string($campaign->label)));
+// Les dates saisies ici sont des jours : le rappel vaut tant que le fuseau du site n'est pas imposé.
+echo \mod_ose\local\timezone_check::warning();
 $form->display();
 echo $OUTPUT->footer();

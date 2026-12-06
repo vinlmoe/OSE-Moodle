@@ -34,7 +34,7 @@ class formula_test_form extends \moodleform {
     protected function definition() {
         $mform = $this->_form;
 
-        foreach (['id', 'campaignid'] as $hidden) {
+        foreach (['id', 'campaignid', 'agentid', 'lineid'] as $hidden) {
             $mform->addElement('hidden', $hidden);
             $mform->setType($hidden, PARAM_INT);
         }

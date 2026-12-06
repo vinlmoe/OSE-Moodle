@@ -55,6 +55,28 @@ Feature: Activity referentials kept in the module
     When I press "Feed into prefilling"
     Then I should see "Synchronisation done: nothing changed since the current batch, no batch was created."
 
+  Scenario: Deleting a mission first says how many assignments go with it
+    Given I am on the "Service statements" "mod_ose > Missions" page logged in as manager1
+    When I set the field "id_missionlabel" to "Tutoring"
+    And I set the field "id_missioneqtd" to "4,5"
+    And I press "Add mission"
+    Then I should see "4.5" in the ".ose-missions" "css_element"
+    When I set the field "id_missionlabel" to "Second"
+    And I set the field "id_missioneqtd" to "lots"
+    And I press "Add mission"
+    Then I should see "eqTD must be a positive number."
+    When I am on the "Service statements" "mod_ose > Missions" page
+    And I set the field "id_assignagent" to "Bernard Luc"
+    And I press "Assign"
+    And I click on "Delete" "link" in the "Tutoring" "table_row"
+    Then I should see "Delete the mission « Tutoring »? Its 1 assignment(s) will be deleted with it."
+    When I press "Cancel"
+    Then I should see "Tutoring" in the ".ose-missions" "css_element"
+    When I click on "Delete" "link" in the "Tutoring" "table_row"
+    And I press "Delete"
+    Then I should see "Mission deleted, with its assignments."
+    And I should see "No mission in the catalogue."
+
   Scenario: A mission held by two staff members is shared and gives RIPEC C2 points capped by the group ceiling
     Given I am on the "Service statements" "mod_ose > Missions" page logged in as manager1
     When I set the field "id_missionlabel" to "International relations"
