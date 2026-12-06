@@ -190,7 +190,7 @@ class publisher {
                 'userid' => $USER->id,
                 'other' => ['label' => $campaign->label, 'agents' => $result->published, 'scope' => $scope],
             ])->trigger();
-            mailer::send_pending((int) $campaign->id);
+            mailer::send_queued((int) $campaign->id);
         }
         return $result;
     }

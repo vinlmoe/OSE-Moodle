@@ -247,7 +247,7 @@ class declaration_manager {
             }
             $transaction->allow_commit();
             self::trigger(declaration_submitted::class, $campaign, $agent, $declaration);
-            mailer::send_pending((int) $campaign->id);
+            mailer::send_queued((int) $campaign->id);
             if ($campaign->state === \mod_ose\local\campaign_manager::STATE_VERIFICATION) {
                 // Déclaration rouverte puis soumise pendant la vérification : elle y revient.
                 \mod_ose\local\verification\verification_manager::queue((int) $campaign->id, (int) $agent->id);
@@ -328,6 +328,9 @@ class declaration_manager {
         $declaration->timemodified = time();
         $declaration->usermodified = $byuserid;
         $DB->update_record('ose_declaration', $declaration);
+        // L'agent l'apprend par courriel, avec le motif et sa nouvelle échéance ; l'instant de la
+        // réouverture identifie l'envoi. Il part avec la file (tâche planifiée), après la transaction.
+        mailer::queue($campaign, mailer::TYPE_REOPENED, 0, $userid, (int) $declaration->timemodified);
     }
 
     /**
@@ -399,23 +402,67 @@ class declaration_manager {
         );
     }
 
+    /** @var bool[] Agents dont ce processus tient déjà le verrou : un appel imbriqué le réutilise. */
+    private static $held = [];
+
     /**
      * Exécute une action sous le verrou de la déclaration d'un agent.
+     *
+     * Le verrou est réentrant dans un même processus : la vérification, le calcul des résultats
+     * et les décisions s'appellent les uns les autres, et toutes les fabriques de verrous de
+     * Moodle ne le sont pas (un appel imbriqué attendrait alors son propre verrou).
      *
      * @param int $agentid Agent.
      * @param callable $action Action.
      * @return mixed Ce que rend l'action.
      */
     public static function locked(int $agentid, callable $action) {
+        if (isset(self::$held[$agentid])) {
+            return $action();
+        }
         $lock = \core\lock\lock_config::get_lock_factory('mod_ose_declaration')->get_lock('ose_declaration_' . $agentid, 10);
         if (!$lock) {
             throw new \moodle_exception('error:declarationlocked', 'mod_ose');
         }
+        self::$held[$agentid] = true;
         try {
             return $action();
         } finally {
+            unset(self::$held[$agentid]);
             $lock->release();
         }
+    }
+
+    /**
+     * Exécute une action sous les verrous de plusieurs agents, pris dans l'ordre croissant des
+     * identifiants : deux décisions en lot qui se recouvrent ne s'attendent pas l'une l'autre.
+     * Les verrous ne sont rendus qu'après l'action, transaction comprise : un concurrent ne lit
+     * jamais un état que la transaction n'a pas encore validé.
+     *
+     * @param int[] $agentids Agents.
+     * @param callable $action Action.
+     * @return mixed Ce que rend l'action.
+     */
+    public static function locked_many(array $agentids, callable $action) {
+        $agentids = array_values(array_unique(array_map('intval', $agentids)));
+        sort($agentids);
+        if (!$agentids) {
+            return $action();
+        }
+        $first = array_shift($agentids);
+        return self::locked($first, function () use ($agentids, $action) {
+            return self::locked_many($agentids, $action);
+        });
+    }
+
+    /**
+     * Le verrou de cet agent est-il tenu par ce processus ?
+     *
+     * @param int $agentid Agent.
+     * @return bool
+     */
+    public static function is_locked(int $agentid): bool {
+        return isset(self::$held[$agentid]);
     }
 
     /**

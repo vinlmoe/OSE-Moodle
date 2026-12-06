@@ -41,6 +41,11 @@ use mod_ose\local\prefill\settings;
  * @covers    \mod_ose\local\declaration\line_rules
  * @covers    \mod_ose\local\declaration\declaration_manager
  * @covers    \mod_ose\external\save_line
+ * @covers    \mod_ose\local\declaration\declaration_view
+ * @covers    \mod_ose\local\declaration\synthesis
+ * @covers    \mod_ose\local\declaration\line_store
+ * @covers    \mod_ose\local\declaration\line_presenter
+ * @covers    \mod_ose\local\declaration\declaration_xlsx
  */
 final class declaration_test extends \advanced_testcase {
     /** @var \stdClass Instance. */
@@ -284,7 +289,18 @@ final class declaration_test extends \advanced_testcase {
         $this->assertSame('Oui', $data['previsionnel']);
 
         $added = $this->reload($result->line);
+        // Les pièces versées sur une ligne supprimée partent avec elle (audit A5).
+        $modulecontext = \mod_ose\local\campaign_manager::context((int) $this->campaign->oseid);
+        get_file_storage()->create_file_from_string(['contextid' => $modulecontext->id, 'component' => 'mod_ose',
+            'filearea' => \mod_ose\local\activity\proof::AREA, 'itemid' => $added->id, 'filepath' => '/',
+            'filename' => 'lettre.pdf'], '%PDF-1.4');
         $editor->delete((int) $added->id, (int) $added->version, (int) $this->users['A']->id);
+        $this->assertTrue(get_file_storage()->is_area_empty(
+            $modulecontext->id,
+            'mod_ose',
+            \mod_ose\local\activity\proof::AREA,
+            (int) $added->id
+        ));
         try {
             $editor->delete((int) $this->lines['done']->id, 1, (int) $this->users['A']->id);
             $this->fail('A pre-filled line cannot be deleted.');
@@ -380,6 +396,56 @@ final class declaration_test extends \advanced_testcase {
         $access = declaration_view::access($context, $this->campaign, (int) $this->users['A']->id, 0);
         $this->assertTrue($access->own);
         $this->assertSame((int) $this->agents['A']->id, (int) $access->agent->id);
+    }
+
+    /**
+     * Réouverture individuelle (régression : l'agent n'en était pas averti) : un courriel avec
+     * le motif et la nouvelle échéance, et le motif rappelé en tête de sa déclaration.
+     */
+    public function test_individual_reopening_notifies(): void {
+        global $DB;
+
+        $DB->set_field('ose_campaign', 'state', campaign_manager::STATE_VERIFICATION, ['id' => $this->campaign->id]);
+        $campaign = $DB->get_record('ose_campaign', ['id' => $this->campaign->id]);
+        $sink = $this->redirectMessages();
+        campaign_manager::reopen_declaration(
+            (int) $campaign->id,
+            (int) $this->users['A']->id,
+            time() + 5 * DAYSECS,
+            'Ligne de TP oubliée'
+        );
+        $this->assertTrue($DB->record_exists('ose_notification', ['type' => mailer::TYPE_REOPENED,
+            'userid' => $this->users['A']->id]));
+        mailer::send_pending((int) $campaign->id);
+        $messages = array_values(array_filter($sink->get_messages(), function ($message): bool {
+            return (int) $message->useridto === (int) $this->users['A']->id;
+        }));
+        $this->assertCount(1, $messages);
+        $this->assertStringContainsString('Ligne de TP oubliée', $messages[0]->fullmessage);
+        $this->assertStringNotContainsString('{', $messages[0]->fullmessage);
+
+        $declaration = declaration_manager::get((int) $campaign->id, (int) $this->agents['A']->id);
+        $this->assertSame(declaration_manager::STATE_REOPENED, $declaration->state);
+        $this->assertSame('Ligne de TP oubliée', declaration_view::reopen_reason($campaign, $this->agents['A'], $declaration));
+        $other = declaration_manager::get((int) $campaign->id, (int) $this->agents['B']->id);
+        $this->assertSame('', declaration_view::reopen_reason($campaign, $this->agents['B'], $other));
+    }
+
+    /**
+     * Filtre « ajoutées par l'établissement » : seules les lignes venues après la publication.
+     */
+    public function test_establishment_filter(): void {
+        $lines = [
+            (object) ['ref' => 'A1', 'origin' => 'prefill', 'status' => 'ok', 'data' => '{}', 'eqtd' => 1, 'changed' => 0],
+            (object) ['ref' => 'A2', 'origin' => 'establishment', 'status' => 'ok', 'data' => '{}', 'eqtd' => 1, 'changed' => 0],
+            (object) ['ref' => 'A3', 'origin' => line_rules::ORIGIN_AGENT, 'status' => 'ok', 'data' => '{}', 'eqtd' => 1,
+                'changed' => 0],
+        ];
+        $this->assertArrayHasKey('establishment', declaration_view::filters());
+        $kept = declaration_view::filter_lines($lines, 'establishment', '', 'ref', 'ASC');
+        $this->assertSame(['A2'], array_column($kept, 'ref'));
+        $kept = declaration_view::filter_lines($lines, line_rules::ORIGIN_AGENT, '', 'ref', 'ASC');
+        $this->assertSame(['A3'], array_column($kept, 'ref'));
     }
 
     /**

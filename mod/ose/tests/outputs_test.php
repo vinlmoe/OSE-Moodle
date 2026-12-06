@@ -23,6 +23,7 @@ require_once($CFG->dirroot . '/mod/ose/lib.php');
 
 use mod_ose\local\calc\decimal;
 use mod_ose\local\campaign_manager;
+use mod_ose\local\output\bilan;
 use mod_ose\local\output\claim_manager;
 use mod_ose\local\output\cneca;
 use mod_ose\local\output\cneca_export;
@@ -48,9 +49,13 @@ use mod_ose\local\verification\verification_manager;
  * @covers    \mod_ose\local\output\individual_view
  * @covers    \mod_ose\local\output\claim_manager
  * @covers    \mod_ose\local\output\export_manager
+ * @covers    \mod_ose\task\purge_exports
  * @covers    \mod_ose\local\output\dashboard
  * @covers    \mod_ose\pdf\ose_pdf
  * @covers    \mod_ose\pdf\cneca_pdf
+ * @covers    \mod_ose\task\generate_export
+ * @covers    \mod_ose\local\output\bilan_xlsx
+ * @covers    \mod_ose\local\output\xlsx_stream
  */
 final class outputs_test extends \advanced_testcase {
     /** @var \mod_ose_generator Générateur. */
@@ -312,9 +317,11 @@ final class outputs_test extends \advanced_testcase {
         $this->assertSame($this->campaign->label, $check->campaign);
         $this->assertTrue($check->conform);
 
-        // Deux éditions n'ont jamais le même code.
-        $second = cneca::issue($this->campaign, $agent, 2);
-        $this->assertNotSame($edition->token, $second->token);
+        // Régression : chaque export émettait une édition. Mêmes chiffres, même édition, même code.
+        $again = cneca::issue($this->campaign, $agent, 2);
+        $this->assertSame((int) $edition->id, (int) $again->id);
+        $this->assertSame($edition->token, $again->token);
+        $this->assertSame(1, $DB->count_records('ose_cneca_edition', ['agentid' => $agent->id]));
 
         // Une ligne validée de plus : les chiffres ne sont plus ceux de l'édition.
         $DB->set_field('ose_verif_agent', 'state', 'pending', ['agentid' => $agent->id]);
@@ -322,6 +329,10 @@ final class outputs_test extends \advanced_testcase {
             'renouveler' => 'Non', 'commentaire' => ''], 'ssp');
         $this->generator->validate_agent($this->campaign, $agent);
         $this->assertFalse(cneca::check($edition->token)->conform);
+        // Nouveaux chiffres : nouvelle édition, avec son propre code.
+        $second = cneca::issue($this->campaign, $agent, 2);
+        $this->assertNotSame($edition->token, $second->token);
+        $this->assertTrue(cneca::check($second->token)->conform);
 
         // Le PDF dit ce que dit la page.
         $table = cneca::for_agent($agent);
@@ -380,6 +391,159 @@ final class outputs_test extends \advanced_testcase {
     }
 
     /**
+     * Responsable de département (régressions) : il ne lit l'OSE d'un agent qu'après la mise à
+     * disposition, sans les rubriques confidentielles ; il n'édite pas le tableau CNECA et
+     * n'écrit pas dans l'appel d'un agent.
+     */
+    public function test_department_head_rights(): void {
+        global $DB;
+
+        $user = $this->getDataGenerator()->create_user();
+        $head = $this->getDataGenerator()->create_user();
+        foreach ([$user, $head] as $person) {
+            $this->getDataGenerator()->enrol_user($person->id, $this->course->id, 'student');
+        }
+        $dept = $this->generator->create_dept($this->campaign);
+        $this->generator->create_dept_head($dept, (int) $head->id);
+        [$agent] = $this->cneca_agent(['userid' => $user->id, 'deptid' => $dept->id]);
+
+        $this->assertFalse(individual::can_view($this->context, $agent, (int) $head->id), 'Pas avant la mise à disposition.');
+        $this->assertTrue(individual::can_view($this->context, $agent, 2), 'La direction lit tout.');
+        individual::publish($this->campaign, [$agent], 2);
+        $this->assertTrue(individual::can_view($this->context, $agent, (int) $head->id));
+
+        // Rubriques confidentielles : masquées au seul responsable, sur la page comme dans le PDF.
+        $hidden = individual::hidden($this->context, $agent, (int) $head->id);
+        $this->assertNotEmpty($hidden);
+        $this->assertSame([], individual::hidden($this->context, $agent, (int) $user->id));
+        $this->assertSame([], individual::hidden($this->context, $agent, 2));
+        $view = individual_view::build($this->campaign, $agent, $hidden);
+        $this->assertTrue($view->masked);
+        $this->assertTrue($view->hidden['publications']);
+        $this->assertSame([], $view->publications['all']);
+        $this->assertFalse(individual_view::build($this->campaign, $agent)->masked);
+        $pdf = new \mod_ose\pdf\ose_pdf($view);
+        $this->assertStringStartsWith('%PDF', $pdf->render_string());
+
+        // Édition CNECA : l'agent et la direction, pas le responsable.
+        $this->assertFalse(individual::can_issue($this->context, $agent, (int) $head->id));
+        $this->assertTrue(individual::can_issue($this->context, $agent, (int) $user->id));
+        $this->assertTrue(individual::can_issue($this->context, $agent, 2));
+
+        // Appel : le responsable n'y écrit pas, même en appelant directement la classe.
+        $claim = claim_manager::open($this->campaign, $agent, 'Il manque une mission.', (int) $user->id);
+        $this->assertFalse(claim_manager::can_write($this->context, $agent, (int) $head->id));
+        $this->assertTrue(claim_manager::can_write($this->context, $agent, (int) $user->id));
+        try {
+            claim_manager::reply($claim, (int) $head->id, 'Je réponds à sa place.');
+            $this->fail('Réponse du responsable dans l\'appel d\'un agent.');
+        } catch (\required_capability_exception $e) {
+            $this->assertCount(1, claim_manager::messages((int) $claim->id));
+        }
+    }
+
+    /**
+     * Appel : la réponse et la décision de la direction partent par courriel, avec leur texte ;
+     * deux décisions croisées sur le même appel : la seconde est refusée explicitement.
+     */
+    public function test_claim_notifications_and_concurrency(): void {
+        global $DB;
+
+        $user = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($user->id, $this->course->id, 'student');
+        [$agent] = $this->cneca_agent(['userid' => $user->id]);
+        individual::publish($this->campaign, [$agent], 2);
+        $sink = $this->redirectMessages();
+        $claim = claim_manager::open($this->campaign, $agent, 'Il manque une mission.', (int) $user->id);
+        // La mise à disposition a son propre courriel : il part ici, hors du décompte qui suit.
+        \mod_ose\local\notification\mailer::send_pending((int) $this->campaign->id);
+        $sink->clear();
+
+        // La réponse de l'agent ne lui est pas renvoyée ; celle de la direction, si.
+        claim_manager::reply($claim, (int) $user->id, 'Mission du 3 mars.');
+        $this->assertFalse($DB->record_exists('ose_notification', ['type' => 'claimreply']));
+        claim_manager::reply($claim, 2, 'Pouvez-vous joindre la lettre de mission ?');
+        $this->assertTrue($DB->record_exists('ose_notification', ['type' => 'claimreply', 'userid' => $user->id]));
+        $messages = array_values(array_filter($sink->get_messages(), static function ($message) use ($user): bool {
+            return (int) $message->useridto === (int) $user->id;
+        }));
+        $this->assertCount(1, $messages);
+        $this->assertStringContainsString('lettre de mission', $messages[0]->fullmessage);
+
+        // Deux onglets ouverts sur le même appel : la première décision passe, la seconde est refusée.
+        $displayed = $DB->get_record('ose_claim', ['id' => $claim->id]);
+        $sink->clear();
+        claim_manager::decide($this->campaign, $displayed, false, 'Non fondé.', 2);
+        try {
+            claim_manager::decide($this->campaign, $displayed, true, 'Fondé.', 2);
+            $this->fail('Seconde décision sur un appel déjà tranché.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:claimstatechanged', $e->errorcode);
+        }
+        $this->assertSame(claim_manager::STATE_REJECTED, $DB->get_field('ose_claim', 'state', ['id' => $claim->id]));
+        $this->assertSame(1, $DB->count_records('ose_notification', ['type' => 'claimdecided', 'userid' => $user->id]));
+        $messages = $sink->get_messages();
+        $this->assertCount(1, $messages);
+        $this->assertStringContainsString('Non fondé.', $messages[0]->fullmessage);
+        $this->assertStringContainsString(get_string('claimstate_rejected', 'mod_ose'), $messages[0]->fullmessage);
+    }
+
+    /**
+     * Corrections de l'audit (D2 à D4, A1, A9) : bilans, tableaux et extraits ne portent que les
+     * agents validés et disent combien manquent ; aucune édition CNECA avant la validation de la
+     * campagne ; les résultats calculés sur un paramétrage dépassé sont signalés ; les arbitrages
+     * de congé et de surcharge ne sont lus que par qui lit les données sensibles ; un second appel
+     * sur la même mise à disposition est refusé.
+     */
+    public function test_audit_corrections(): void {
+        global $DB;
+
+        $user = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($user->id, $this->course->id, 'student');
+        [$validated] = $this->cneca_agent(['lastname' => 'Valide', 'firstname' => 'Anne', 'userid' => $user->id]);
+        $pending = $this->generator->create_agent($this->campaign, ['lastname' => 'Attente', 'firstname' => 'Paul']);
+        $this->generator->create_validated_line($this->campaign, $pending, 'missions', ['mission' => 'Mission',
+            'eqtd' => '4', 'renouveler' => 'Non', 'commentaire' => ''], 'ssp');
+        $ids = array_map('intval', array_keys(bilan::agents((int) $this->campaign->id)));
+        $this->assertSame([(int) $validated->id], $ids, 'Un agent encore en vérification n\'entre pas au bilan.');
+        $this->assertSame(1, bilan::unvalidated((int) $this->campaign->id));
+
+        // CNECA : pas d'édition certifiée tant que la campagne n'est pas validée.
+        $earlier = clone $this->campaign;
+        $earlier->state = campaign_manager::STATE_VERIFICATION;
+        try {
+            cneca::issue($earlier, $validated, 2);
+            $this->fail('Aucune édition CNECA avant la validation.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:cnecanotyet', $e->errorcode);
+        }
+        $this->assertFalse($DB->record_exists('ose_cneca_edition', ['agentid' => $validated->id]));
+
+        // Résultats en retard : une nouvelle version du paramétrage, sans recalcul appliqué.
+        $this->assertFalse(\mod_ose\local\calc\recalc_manager::stale((int) $this->campaign->id));
+        $DB->set_field('ose_result', 'configversion', 0, ['campaignid' => $this->campaign->id]);
+        $this->assertTrue(\mod_ose\local\calc\recalc_manager::stale((int) $this->campaign->id));
+
+        // Arbitrage de congé : lu par le gestionnaire, pas par un lecteur sans accès aux données sensibles.
+        $DB->insert_record('ose_arbitration', (object) ['campaignid' => $this->campaign->id, 'agentid' => $validated->id,
+            'type' => \mod_ose\local\verification\vocabulary::ARBITRATION_LEAVE, 'ref' => 'ARB-1', 'rubric' => '',
+            'circuit' => '', 'seal' => '', 'reason' => 'Arrêt maladie', 'eqtd' => '6', 'timecreated' => time()]);
+        $this->assertCount(1, individual_view::build($this->campaign, $validated)->arbitrations);
+        $this->assertCount(0, individual_view::build($this->campaign, $validated, [], false)->arbitrations);
+
+        // Un seul appel par mise à disposition, même envoyé deux fois.
+        individual::publish($this->campaign, [$validated], 2);
+        claim_manager::open($this->campaign, $validated, 'Il manque une mission.', (int) $user->id);
+        try {
+            claim_manager::open($this->campaign, $validated, 'Il manque une mission.', (int) $user->id);
+            $this->fail('Un second appel sur la même mise à disposition est refusé.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:claimclosed', $e->errorcode);
+        }
+        $this->assertSame(1, $DB->count_records('ose_claim', ['agentid' => $validated->id]));
+    }
+
+    /**
      * Le PDF de l'OSE individuel imprime les chiffres de la page : indicateurs, barre et calcul.
      */
     public function test_individual_pdf_matches_page(): void {
@@ -406,6 +570,7 @@ final class outputs_test extends \advanced_testcase {
         global $DB;
 
         $user = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($user->id, $this->course->id, 'student');
         [$agent] = $this->cneca_agent(['userid' => $user->id]);
         $campaignid = (int) $this->campaign->id;
         $this->assertSame(claim_manager::STATUS_UNPUBLISHED, claim_manager::status($agent));
@@ -431,6 +596,7 @@ final class outputs_test extends \advanced_testcase {
         $this->assertTrue($DB->record_exists('ose_log', ['action' => 'appeal_opened', 'objectid' => $agent->id]));
         // Hors de ce cas, nul ne dépose pour un autre.
         $other = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($other->id, $this->course->id, 'student');
         [$second] = $this->cneca_agent(['userid' => $other->id]);
         individual::publish($this->campaign, [$second], 2);
         try {
@@ -526,7 +692,9 @@ final class outputs_test extends \advanced_testcase {
         global $DB;
 
         $user = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($user->id, $this->course->id, 'student');
         $head = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($head->id, $this->course->id, 'student');
         $dept = $this->generator->create_dept($this->campaign);
         $this->generator->create_dept_head($dept, (int) $head->id);
         [$agent] = $this->cneca_agent(['userid' => $user->id, 'deptid' => $dept->id]);
@@ -567,7 +735,7 @@ final class outputs_test extends \advanced_testcase {
      * cellule non nulle ; l'archive réunit leurs tableaux édités.
      */
     public function test_cneca_exports(): void {
-        global $CFG;
+        global $CFG, $DB;
 
         $this->cneca_agent();
         $this->cneca_agent();
@@ -588,6 +756,15 @@ final class outputs_test extends \advanced_testcase {
         $this->assertSame(2, cneca_export::archive($this->campaign, 0, $dir . '/tableaux.zip', 2));
         $zip = new \ZipArchive();
         $this->assertTrue($zip->open($dir . '/tableaux.zip'));
+        $this->assertSame(2, $zip->numFiles);
+        $zip->close();
+
+        // Relancer l'archive sans que les chiffres aient changé reprend les éditions existantes.
+        $editions = $DB->count_records('ose_cneca_edition', ['campaignid' => $this->campaign->id]);
+        $this->assertSame(2, $editions);
+        $this->assertSame(2, cneca_export::archive($this->campaign, 0, $dir . '/tableaux2.zip', 2));
+        $this->assertSame($editions, $DB->count_records('ose_cneca_edition', ['campaignid' => $this->campaign->id]));
+        $this->assertTrue($zip->open($dir . '/tableaux2.zip'));
         $this->assertSame(2, $zip->numFiles);
         $zip->close();
     }
@@ -633,6 +810,64 @@ final class outputs_test extends \advanced_testcase {
     }
 
     /**
+     * Exports bloqués, relance et purge : un export resté en cours après l'arrêt de sa tâche est
+     * déclaré échoué passé le délai réglé ; un export échoué se relance sous le même numéro ;
+     * la purge supprime les exports anciens et leur fichier, et rejouée ne fait plus rien.
+     */
+    public function test_export_timeout_retry_and_purge(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->cneca_agent();
+        $now = time();
+        set_config('exporttimeout', 60, 'mod_ose');
+        $base = ['campaignid' => $this->campaign->id, 'kind' => export_manager::KIND_CNECA, 'deptid' => 0, 'filename' => '',
+            'filesize' => 0, 'agents' => 0, 'userid' => 2, 'timefinished' => 0];
+        $stuck = $DB->insert_record('ose_export', (object) ($base + ['state' => export_manager::STATE_RUNNING,
+            'timecreated' => $now - 3 * HOURSECS, 'timestarted' => $now - 2 * HOURSECS]));
+        $recent = $DB->insert_record('ose_export', (object) ($base + ['state' => export_manager::STATE_RUNNING,
+            'timecreated' => $now - 3 * HOURSECS, 'timestarted' => $now - 10 * MINSECS]));
+        $this->assertSame(1, export_manager::fail_stale($now));
+        $this->assertSame(export_manager::STATE_FAILED, $DB->get_field('ose_export', 'state', ['id' => $stuck]));
+        $this->assertNotEmpty($DB->get_field('ose_export', 'error', ['id' => $stuck]));
+        $this->assertSame(export_manager::STATE_RUNNING, $DB->get_field('ose_export', 'state', ['id' => $recent]));
+        $this->assertSame(0, export_manager::fail_stale($now), 'Rejouée, la tâche ne refait rien.');
+
+        // Relance : même numéro, export prêt ; un export qui n'est plus échoué ne se relance pas.
+        $export = export_manager::retry((int) $stuck, 2);
+        $this->assertSame((int) $stuck, (int) $export->id);
+        $this->assertSame(export_manager::STATE_DONE, $export->state, (string) $export->error);
+        $this->assertNull($export->error);
+        $this->assertGreaterThan(0, (int) $export->timestarted);
+        try {
+            export_manager::retry((int) $stuck, 2);
+            $this->fail('Un export prêt ne se relance pas.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:exportnotfailed', $e->errorcode);
+        }
+
+        // Purge : seuls les exports terminés plus anciens que la durée de conservation partent.
+        set_config('exportretentiondays', 0, 'mod_ose');
+        $this->assertSame(0, export_manager::purge($now + 400 * DAYSECS), '0 conserve tout.');
+        set_config('exportretentiondays', 30, 'mod_ose');
+        $this->assertSame(0, export_manager::purge($now));
+        $storage = get_file_storage();
+        $this->assertCount(1, $storage->get_area_files($this->context->id, 'mod_ose', export_manager::AREA, $stuck, 'id', false));
+        $this->assertSame(1, export_manager::purge($now + 31 * DAYSECS), 'L\'export en cours reste.');
+        $this->assertFalse($DB->record_exists('ose_export', ['id' => $stuck]));
+        $this->assertTrue($DB->record_exists('ose_export', ['id' => $recent]));
+        $this->assertCount(0, $storage->get_area_files($this->context->id, 'mod_ose', export_manager::AREA, $stuck, 'id', false));
+        $this->assertSame(0, export_manager::purge($now + 31 * DAYSECS), 'Rejouée, la purge ne refait rien.');
+
+        // La tâche planifiée enchaîne les deux.
+        $task = new \mod_ose\task\purge_exports();
+        ob_start();
+        $task->execute();
+        ob_end_clean();
+        $this->assertSame(export_manager::STATE_RUNNING, $DB->get_field('ose_export', 'state', ['id' => $recent]));
+    }
+
+    /**
      * Tableaux de bord : la charge par type et par nature d'un enseignant somme ses heures
      * retenues ; la synthèse par département compte ses enseignants.
      */
@@ -664,6 +899,70 @@ final class outputs_test extends \advanced_testcase {
         $this->assertCount(2, $research['agents']);
         $this->assertSame('50.0', dashboard::percent(decimal::of('5'), decimal::of('10'))->to_string(1));
         $this->assertNull(dashboard::percent(decimal::of('5'), decimal::zero()));
+    }
+
+    /**
+     * Avancement par département, avant la validation : publiées, déposées, vérifiées, validées,
+     * total réalisé désigné par le paramétrage ; filtre par statut ; départements triés selon la langue ; comparaison N-1 ;
+     * agrégat par département pour l'établissement.
+     */
+    public function test_dashboard_progress_status_and_previous(): void {
+        global $DB;
+
+        $zebra = $this->generator->create_dept($this->campaign, ['name' => 'Zoologie']);
+        $abeille = $this->generator->create_dept($this->campaign, ['name' => 'Écologie']);
+        $first = $this->generator->create_agent($this->campaign, ['deptid' => $zebra->id, 'status' => 'EC',
+            'hrid' => 'R100']);
+        $second = $this->generator->create_agent($this->campaign, ['deptid' => $abeille->id, 'status' => 'PRAG']);
+        $initial = $this->generator->create_initial_line($this->campaign, $first, ['heures' => '2']);
+        $DB->set_field('ose_line_initial', 'eqtd', '3.0000', ['id' => $initial->id]);
+        $line = $this->generator->create_declaration_line($this->campaign, $first, ['heures' => '2']);
+        $DB->set_field('ose_line', 'eqtd', '4.5000', ['id' => $line->id]);
+        $DB->set_field('ose_declaration', 'timesubmitted', time(), ['agentid' => $first->id]);
+        // Les eqTD de l'avancement sont l'indicateur « total réalisé » désigné par le paramétrage, pas
+        // la somme brute des lignes (ici 3 et 4,5) : prévisionnel et lignes non décomptées n'y entrent pas.
+        foreach (['initial' => '2.5000', 'declared' => '4.0000'] as $kind => $value) {
+            $DB->delete_records('ose_result', ['agentid' => $first->id, 'kind' => $kind, 'mode' => 'realised',
+                'item' => 'total_realise']);
+            $DB->insert_record('ose_result', (object) ['campaignid' => $this->campaign->id, 'agentid' => $first->id,
+                'kind' => $kind, 'mode' => 'realised', 'item' => 'total_realise', 'value' => $value, 'configversion' => 1,
+                'timemodified' => time()]);
+        }
+
+        $progress = dashboard::progress($this->campaign);
+        // « Écologie » avant « Zoologie » : l'accent ne renvoie pas le département en fin de liste.
+        $this->assertSame(['Écologie', 'Zoologie'], array_column($progress['rows'], 'dept'));
+        $zoo = $progress['rows'][1];
+        $this->assertSame([1, 1, 1, 0], [$zoo->agents, $zoo->published, $zoo->submitted, $zoo->validated]);
+        $this->assertSame('2.5000', $zoo->initial->stored());
+        $this->assertSame('4.0000', $zoo->declared->stored());
+        $this->assertSame(2, $progress['totals']->agents);
+        $this->assertSame([(int) $abeille->id], array_column(dashboard::progress($this->campaign, 'PRAG')['rows'], 'deptid'));
+        $this->assertSame(['EC' => 'EC', 'PRAG' => 'PRAG'], dashboard::statuses((int) $this->campaign->id));
+
+        // N-1 : les heures retenues de l'an passé, retrouvées par l'identifiant RH.
+        [$old] = $this->cneca_agent(['hrid' => 'R200']);
+        $oldvalues = bilan::values((int) $this->campaign->id, [(int) $old->id])[(int) $old->id];
+        $retained = $oldvalues[vocabulary::RESULT_BILAN . vocabulary::BILAN_RETAINED];
+        $next = $this->generator->create_campaign($this->ose, ['previousid' => $this->campaign->id]);
+        $again = $this->generator->create_agent($next, ['hrid' => 'R200']);
+        $previous = dashboard::previous_retained($next, [(int) $again->id => $again]);
+        $this->assertSame((int) $this->campaign->id, $previous['campaignid']);
+        $this->assertSame(decimal::of((string) $retained)->stored(), $previous['values'][(int) $again->id]->stored());
+        $this->assertSame(0, dashboard::previous_retained($this->campaign, [])['campaignid']);
+
+        // L'établissement : une ligne par département, qui somme ses enseignants.
+        $rows = [
+            (object) ['deptid' => (int) $zebra->id, 'dept' => 'Zoologie', 'retained' => decimal::of('10'),
+                'charges' => ['service' => decimal::of('6')]],
+            (object) ['deptid' => (int) $zebra->id, 'dept' => 'Zoologie', 'retained' => decimal::of('5'),
+                'charges' => ['service' => decimal::of('1')]],
+            (object) ['deptid' => 0, 'dept' => '', 'retained' => decimal::of('2'), 'charges' => []],
+        ];
+        $grouped = dashboard::by_department($rows, 'charges');
+        $this->assertSame(['Zoologie', ''], array_column($grouped, 'dept'));
+        $this->assertSame('15.0000', $grouped[0]->retained->stored());
+        $this->assertSame('7.0000', $grouped[0]->values['service']->stored());
     }
 
     /**
@@ -736,7 +1035,7 @@ final class outputs_test extends \advanced_testcase {
 
         require_once($CFG->dirroot . '/mod/ose/locallib.php');
         $values = [];
-        foreach (ose_cneca_template($table)['rows'] as $row) {
+        foreach (\mod_ose\local\output\cneca::template($table)['rows'] as $row) {
             foreach ($row['cells'] as $cell) {
                 $values[$cell['key']] = $cell['value'];
             }

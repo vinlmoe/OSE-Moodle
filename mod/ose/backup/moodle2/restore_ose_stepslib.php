@@ -72,6 +72,7 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
                 'ose_declaration' => 'declarations/declaration',
                 'ose_verif_agent' => 'verifagents/verifagent',
                 'ose_arbitration' => 'arbitrations/arbitration',
+                'ose_arbitration_piece' => 'arbitrations/arbitration/arbitrationpieces/arbitrationpiece',
                 'ose_verif_line' => 'veriflines/verifline',
                 'ose_verif_decision' => 'verifdecisions/verifdecision',
                 'ose_confirm_request' => 'confirmrequests/confirmrequest',
@@ -140,6 +141,9 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $data->oseid = $this->get_new_parentid('ose');
         $data->previousid = $data->previousid ? ($this->get_mappingid('ose_campaign', $data->previousid, null) ?: null) : null;
         $data->planstate = $data->planstate ?? 'ferme';
+        // Sauvegarde antérieure à la 0.23.0 : la version figée est fixée après la restauration du
+        // paramétrage (after_execute()).
+        $data->frozenversion = (int) ($data->frozenversion ?? 0);
         foreach (['stateuser', 'forecastuser', 'planuser', 'usermodified'] as $field) {
             $data->$field = $this->mapped_user($data->$field ?? 0);
         }
@@ -750,8 +754,32 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
             $data->verifids = $data->lines;
         }
         unset($data->lines);
+        // Sauvegarde antérieure à la 0.18.0 : ni aides figées, ni sceau ; l'arbitrage reste non scellé.
+        $data->seal = (string) ($data->seal ?? '');
+        // Sauvegarde antérieure à la 0.22.0 : contenu scellé de la version 1, annulation non scellée.
+        $data->sealversion = (int) ($data->sealversion ?? 1);
+        $data->revokeseal = (string) ($data->revokeseal ?? '');
         if ($data->agentid) {
-            $this->set_mapping('ose_arbitration', $oldid, $DB->insert_record('ose_arbitration', $data));
+            $this->set_mapping('ose_arbitration', $oldid, $DB->insert_record('ose_arbitration', $data), true);
+        }
+    }
+
+    /**
+     * Pièce justificative d'un arbitrage, avec son empreinte et sa place dans la chaîne : rien n'est
+     * recalculé, la restauration se vérifie comme l'original.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_arbitration_piece($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->arbitrationid = (int) $this->get_new_parentid('ose_arbitration');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->userid = $this->mapped_user($data->userid);
+        if ($data->arbitrationid) {
+            $DB->insert_record('ose_arbitration_piece', $data);
         }
     }
 
@@ -925,6 +953,8 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $oldid = $data->id;
         $data->campaignid = $this->get_new_parentid('ose_campaign');
         $data->usermodified = $this->mapped_user($data->usermodified);
+        // Une sauvegarde antérieure au justificatif de mission n'en demande aucun.
+        $data->proofmode = (string) ($data->proofmode ?? '');
         $this->set_mapping('ose_mission', $oldid, $DB->insert_record('ose_mission', $data));
     }
 
@@ -1076,11 +1106,31 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
     protected function after_execute() {
         global $DB;
 
+        // Campagne validée ou clôturée venue d'une sauvegarde sans version figée : la dernière
+        // version de son paramétrage, sur laquelle ses sorties ont été établies.
+        $oseid = (int) $this->task->get_activityid();
+        [$insql, $params] = $DB->get_in_or_equal(['validee', 'cloturee'], SQL_PARAMS_NAMED);
+        $campaigns = $DB->get_records_select(
+            'ose_campaign',
+            "oseid = :oseid AND frozenversion = 0 AND state $insql",
+            $params + ['oseid' => $oseid],
+            '',
+            'id'
+        );
+        foreach ($campaigns as $campaign) {
+            $version = (int) $DB->get_field_sql(
+                'SELECT MAX(version) FROM {ose_config} WHERE campaignid = :campaignid',
+                ['campaignid' => $campaign->id]
+            );
+            $DB->set_field('ose_campaign', 'frozenversion', $version, ['id' => $campaign->id]);
+        }
+
         $this->add_related_files('mod_ose', 'intro', null);
         $this->add_related_files('mod_ose', 'batchfile', 'ose_source_batch');
         $this->add_related_files('mod_ose', 'attachment', 'ose_source_batch');
         $this->add_related_files('mod_ose', 'cneca', 'ose_cneca_edition');
         $this->add_related_files('mod_ose', \mod_ose\local\activity\proof::AREA, 'ose_line');
+        $this->add_related_files('mod_ose', \mod_ose\local\verification\arbitration_evidence::AREA, 'ose_arbitration');
 
         $sql = "SELECT b.id, b.replacedby
                   FROM {ose_source_batch} b
@@ -1110,6 +1160,15 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
                 return (int) $this->get_mappingid('ose_verif_line', $id, 0);
             }, (array) json_decode((string) $row->verifids, true))));
             $DB->set_field('ose_arbitration', 'verifids', json_encode($lines), ['id' => $row->id]);
+        }
+        // Les identifiants scellés (agent, auteur, lignes) ont changé : la chaîne de chaque campagne
+        // restaurée est rescellée sur les nouveaux.
+        $sql = "SELECT DISTINCT r.campaignid
+                  FROM {ose_arbitration} r
+                  JOIN {ose_campaign} c ON c.id = r.campaignid
+                 WHERE c.oseid = :oseid";
+        foreach ($DB->get_fieldset_sql($sql, ['oseid' => $this->task->get_activityid()]) as $campaignid) {
+            \mod_ose\local\verification\arbitration_evidence::reseal_campaign((int) $campaignid);
         }
 
         // Les résultats calculés ne sont pas sauvegardés : un recalcul les reconstitue.

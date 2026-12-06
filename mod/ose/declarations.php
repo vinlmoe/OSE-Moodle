@@ -15,8 +15,10 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Déclarations d'une campagne, pour le gestionnaire : état de chacune, et traitement des
- * déclarations non déposées (sur la base de l'initiale, ou réouverture).
+ * Déclarations d'une campagne : liste filtrée (nom, département, état), triée et paginée, avec
+ * pour chaque agent l'état de sa déclaration et de sa vérification. Le gestionnaire y traite les
+ * déclarations non déposées (sur la base de l'initiale, ou réouverture) ; la direction (viewall)
+ * la lit sans ces actions.
  *
  * @package   mod_ose
  * @copyright 2026 Sébastien Lefebvre
@@ -26,16 +28,21 @@
 require(__DIR__ . '/../../config.php');
 require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
-use mod_ose\local\agent_manager;
 use mod_ose\local\campaign_manager;
+use mod_ose\local\declaration\declaration_list;
 use mod_ose\local\declaration\declaration_manager;
 use mod_ose\local\declaration\declaration_view;
+use mod_ose\local\department_manager;
 use mod_ose\output\list_filters;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
 $search = trim(optional_param('search', '', PARAM_TEXT));
 $state = optional_param('state', '', PARAM_ALPHA);
+$deptid = optional_param('deptid', 0, PARAM_INT);
+$sort = optional_param('tsort', 'name', PARAM_ALPHA);
+$dir = optional_param('tdir', 'ASC', PARAM_ALPHA) === 'DESC' ? 'DESC' : 'ASC';
+$page = optional_param('page', 0, PARAM_INT);
 $treat = optional_param('treat', 0, PARAM_INT);
 $confirm = optional_param('confirm', 0, PARAM_BOOL);
 
@@ -43,14 +50,19 @@ $confirm = optional_param('confirm', 0, PARAM_BOOL);
 require_login($course, true, $cm);
 $context = context_module::instance($cm->id);
 require_capability('mod/ose:view', $context);
-ose_require_any_capability(['mod/ose:managecampaign', 'mod/ose:verify'], $context);
+ose_require_any_capability(['mod/ose:managecampaign', 'mod/ose:verify', 'mod/ose:viewall'], $context);
 
 $campaign = ose_require_campaign($ose, $cm, $campaignid);
 if (!array_key_exists($state, declaration_view::state_menu())) {
     $state = '';
 }
+$depts = department_manager::menu((int) $campaign->id);
+$deptid = isset($depts[$deptid]) ? $deptid : 0;
+$sort = array_key_exists($sort, declaration_list::SORTS) ? $sort : 'name';
 $base = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$pageurl = new moodle_url('/mod/ose/declarations.php', $base + ['search' => $search, 'state' => $state]);
+$filters = ['search' => $search, 'deptid' => $deptid, 'state' => $state];
+$listurl = new moodle_url('/mod/ose/declarations.php', $base + array_filter($filters));
+$pageurl = new moodle_url($listurl, ['tsort' => $sort, 'tdir' => $dir, 'page' => $page]);
 $PAGE->set_url($pageurl);
 $PAGE->set_context($context);
 $PAGE->set_heading(format_string($course->fullname));
@@ -80,32 +92,77 @@ if ($treat) {
 }
 
 echo ose_page_header($cm, $context, get_string('declarationsof', 'mod_ose', format_string($campaign->label)));
-echo $OUTPUT->render(new list_filters($pageurl, ['state'], $search, get_string('agentsearch', 'mod_ose'), [
-    'state' => ['label' => get_string('declarationstate', 'mod_ose'), 'options' => declaration_view::state_menu(),
-        'selected' => $state],
-]));
+echo $OUTPUT->render(new list_filters(
+    $listurl,
+    ['state', 'deptid', 'tsort', 'tdir'],
+    $search,
+    get_string('agentsearch', 'mod_ose'),
+    [
+        'deptid' => ['label' => get_string('department', 'mod_ose'), 'options' => [0 => get_string('all')] + $depts,
+            'selected' => $deptid],
+        'state' => ['label' => get_string('declarationstate', 'mod_ose'), 'options' => declaration_view::state_menu(),
+            'selected' => $state],
+    ]
+));
+
+[$total, $rows] = declaration_list::page((int) $campaign->id, $filters, $sort, $dir, $page, OSE_LIST_PERPAGE);
+if (!$rows) {
+    echo $OUTPUT->notification(get_string('declarationsnone', 'mod_ose'), 'info');
+    echo $OUTPUT->footer();
+    die();
+}
 
 $manages = has_capability('mod/ose:managecampaign', $context);
+$verifies = has_capability('mod/ose:verify', $context);
 $verification = $campaign->state === campaign_manager::STATE_VERIFICATION;
 $returnurl = $pageurl->out_as_local_url(false);
-$table = declaration_view::list_table(
-    $cm,
-    $campaign,
-    agent_manager::get_list((int) $campaign->id, ['search' => $search]),
-    $state,
-    static function (stdClass $agent, ?stdClass $declaration) use ($manages, $verification, $pageurl, $base, $returnurl): array {
-        if (!$manages || declaration_manager::state($declaration) !== declaration_manager::STATE_NOTSUBMITTED) {
-            return [];
-        }
-        $links = [get_string('declarationtreat', 'mod_ose') => new moodle_url($pageurl, ['treat' => $agent->id])];
-        if ($verification && $agent->userid) {
+$header = static function (string $column, string $label) use ($listurl, $sort, $dir): string {
+    return ose_sort_header($listurl, $column, $label, $sort, $dir);
+};
+$table = new html_table();
+$table->attributes['class'] = 'generaltable ose-declarations';
+$table->head = [
+    $header('name', get_string('agent', 'mod_ose')),
+    $header('department', get_string('department', 'mod_ose')),
+    $header('state', get_string('declarationstate', 'mod_ose')),
+    get_string('gridfilter_toconfirm', 'mod_ose'),
+    get_string('gridfilter_incomplete', 'mod_ose'),
+    get_string('verification', 'mod_ose'),
+    get_string('actions'),
+];
+foreach ($rows as $row) {
+    $links = [];
+    if ($row->declarationid) {
+        $links[get_string('declarationview', 'mod_ose')] = new moodle_url('/mod/ose/declaration.php', $base
+            + ['agentid' => $row->id]);
+    }
+    if ($verifies && $row->verifstate !== null) {
+        $links[get_string('verifagentpage', 'mod_ose')] = new moodle_url('/mod/ose/verify_agent.php', $base
+            + ['agentid' => $row->id, 'returnurl' => $returnurl]);
+    }
+    if ($manages && $row->declstate === declaration_manager::STATE_NOTSUBMITTED) {
+        $links[get_string('declarationtreat', 'mod_ose')] = new moodle_url($pageurl, ['treat' => $row->id]);
+        if ($verification && $row->userid) {
             $links[get_string('reopendeclaration', 'mod_ose')] = new moodle_url(
                 '/mod/ose/campaign_reopen.php',
-                $base + ['userid' => $agent->userid, 'returnurl' => $returnurl]
+                $base + ['userid' => $row->userid, 'returnurl' => $returnurl]
             );
         }
-        return $links;
     }
-);
-echo $table ? html_writer::table($table) : $OUTPUT->notification(get_string('declarationsnone', 'mod_ose'), 'info');
+    $table->data[] = [
+        s(trim($row->lastname . ' ' . $row->firstname)),
+        s((string) $row->deptname),
+        declaration_view::state_badge((string) $row->declstate),
+        (string) $row->toconfirm,
+        (string) $row->incomplete,
+        $row->verifstate !== null ? ose_render_status_badge(
+            get_string('verifagentstate_' . $row->verifstate, 'mod_ose'),
+            $row->verifstate === \mod_ose\local\verification\vocabulary::AGENT_VALIDATED ? 'badge-success' : 'badge-warning'
+        ) : '–',
+        ose_render_actions($links),
+    ];
+}
+echo html_writer::tag('p', get_string('declarationscount', 'mod_ose', $total));
+echo html_writer::table($table);
+echo $OUTPUT->paging_bar($total, $page, OSE_LIST_PERPAGE, $pageurl);
 echo $OUTPUT->footer();

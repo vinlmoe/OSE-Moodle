@@ -46,9 +46,13 @@ class arbitration_form extends \moodleform {
         $custom = $this->_customdata;
 
         $types = [];
-        foreach (vocabulary::ARBITRATIONS as $type) {
+        foreach (array_diff(vocabulary::ARBITRATIONS, vocabulary::ARBITRATIONS_RETIRED) as $type) {
             $types[$type] = get_string('arbitrationtype_' . $type, 'mod_ose');
         }
+        // Jeton d'envoi : un formulaire renvoyé deux fois (double clic, retour du navigateur)
+        // n'enregistre pas deux arbitrages.
+        $mform->addElement('hidden', 'token');
+        $mform->setType('token', PARAM_ALPHANUM);
         $mform->addElement('select', 'type', get_string('arbitrationtype', 'mod_ose'), $types);
         $mform->addHelpButton('type', 'arbitrationtype', 'mod_ose');
 
@@ -85,6 +89,11 @@ class arbitration_form extends \moodleform {
         $mform->addRule('reason', null, 'required', null, 'client');
         $mform->addElement('advcheckbox', 'model', get_string('arbitrationmodel', 'mod_ose'));
         $mform->addHelpButton('model', 'arbitrationmodel', 'mod_ose');
+
+        // Pièces justificatives : versées avec l'arbitrage, elles ne pourront plus être retirées.
+        $mform->addElement('header', 'evidencehdr', get_string('arbitrationevidence', 'mod_ose'));
+        $mform->setExpanded('evidencehdr');
+        arbitration_evidence_form::add_fields($mform);
 
         $this->add_action_buttons(true, get_string('arbitrationrecord', 'mod_ose'));
     }
@@ -123,7 +132,7 @@ class arbitration_form extends \moodleform {
         }
         $base = trim((string) ($data['base'] ?? ''));
         $needsbase = [vocabulary::ARBITRATION_MANUAL, vocabulary::ARBITRATION_REPLACE, vocabulary::ARBITRATION_LEAVE,
-            vocabulary::ARBITRATION_SURCHARGE, vocabulary::ARBITRATION_ADJUST];
+            vocabulary::ARBITRATION_SURCHARGE];
         if (in_array($type, $needsbase, true) && ($base === '' || decimal::of($base) === null)) {
             $errors['base'] = get_string('verifbasenumber', 'mod_ose');
         }

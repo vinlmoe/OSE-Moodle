@@ -1,0 +1,92 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_ose/arbitration_dossier
+
+    Dossier d'un arbitrage : intégrité du sceau, contenu de l'arbitrage, pièces justificatives avec
+    leur empreinte SHA-256 et leur intégrité.
+
+    Context variables required for this template:
+    * statelabel, stateclass, stateexplain - Intégrité de l'arbitrage, en clair.
+    * hasseal, seal - Sceau de l'arbitrage.
+    * fields - Liste de {label, value}.
+    * haspieces, pieces - Pièces : {filename, url, description, size, sha256, author, date, statelabel, stateclass}.
+
+    Example context (json):
+    {
+        "statelabel": "Intact",
+        "stateclass": "badge-success",
+        "stateexplain": "The arbitration has not changed since it was recorded.",
+        "hasseal": true,
+        "seal": "9f2c4e0b3f8a7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a392817060f5e",
+        "fields": [{"label": "Type", "value": "Leave"}, {"label": "Reason", "value": "Sick leave"}],
+        "haspieces": true,
+        "pieces": [{"filename": "certificate.pdf", "url": "#", "description": "Medical certificate", "size": "120 KB",
+            "sha256": "0b3f8a7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a392817060f5e9f2c4e", "author": "Anne Durand",
+            "date": "1 December 2026, 10:00", "statelabel": "Intact", "stateclass": "badge-success"}]
+    }
+}}
+<div class="ose-arbitration-dossier mb-3">
+    <p>
+        <span class="badge {{stateclass}}">{{statelabel}}</span>
+        {{stateexplain}}
+    </p>
+    {{#hasseal}}
+    <p class="small">{{#str}} evidenceseal, mod_ose {{/str}} <code class="ose-hash">{{seal}}</code></p>
+    {{/hasseal}}
+    <table class="generaltable ose-arbitration-fields">
+        <caption>{{#str}} evidencecontent, mod_ose {{/str}}</caption>
+        <tbody>
+            {{#fields}}
+            <tr>
+                <th scope="row">{{label}}</th>
+                <td>{{value}}</td>
+            </tr>
+            {{/fields}}
+        </tbody>
+    </table>
+    {{#haspieces}}
+    <table class="generaltable ose-arbitration-pieces">
+        <caption>{{#str}} arbitrationevidence, mod_ose {{/str}}</caption>
+        <thead>
+            <tr>
+                <th scope="col">{{#str}} evidencefile, mod_ose {{/str}}</th>
+                <th scope="col">{{#str}} arbitrationevidencenote, mod_ose {{/str}}</th>
+                <th scope="col">{{#str}} size {{/str}}</th>
+                <th scope="col">{{#str}} evidencehash, mod_ose {{/str}}</th>
+                <th scope="col">{{#str}} evidenceaddedby, mod_ose {{/str}}</th>
+                <th scope="col">{{#str}} evidenceintegrity, mod_ose {{/str}}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{#pieces}}
+            <tr>
+                <td><a href="{{url}}">{{filename}}</a></td>
+                <td>{{description}}</td>
+                <td>{{size}}</td>
+                <td><code class="ose-hash">{{sha256}}</code></td>
+                <td>{{author}}<br>{{date}}</td>
+                <td><span class="badge {{stateclass}}">{{statelabel}}</span></td>
+            </tr>
+            {{/pieces}}
+        </tbody>
+    </table>
+    {{/haspieces}}
+    {{^haspieces}}
+    <p>{{#str}} evidencenone, mod_ose {{/str}}</p>
+    {{/haspieces}}
+</div>

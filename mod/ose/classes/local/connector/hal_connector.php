@@ -32,7 +32,7 @@ use mod_ose\local\source\c2;
  * @copyright 2026 Sébastien Lefebvre
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-class hal_connector implements connector {
+class hal_connector implements carries_options, connector {
     /** @var string Champs demandés au service. */
     const FIELDS = 'docid,halId_s,doiId_s,title_s,authFullName_s,journalTitle_s,producedDateY_i,docType_s';
 
@@ -321,20 +321,69 @@ class hal_connector implements connector {
         if (!in_array($decision, [self::DECISION_CONFIRMED, self::DECISION_DISMISSED], true)) {
             throw new \coding_exception('Unknown decision.');
         }
-        $line = $DB->get_record('ose_source_line', ['id' => $lineid, 'campaignid' => $campaign->id, 'sourcetype' => c2::CODE,
-            'status' => analyser::STATUS_TOCHECK], '*', MUST_EXIST);
-        $data = (array) json_decode((string) $line->data, true);
-        $options = sync_manager::options((int) $campaign->id, 'hal');
-        $options['decisions'][(int) $line->agentid][$data['halid']] = $decision;
+        $params = ['id' => $lineid, 'campaignid' => $campaign->id, 'sourcetype' => c2::CODE,
+            'status' => analyser::STATUS_TOCHECK];
+        $DB->get_record('ose_source_line', $params, 'id', MUST_EXIST);
+        // Les décisions sont gardées dans les réglages du connecteur, un seul texte JSON : elles
+        // sont relues et réécrites sous verrou, dans la transaction, pour que deux décisions
+        // prises en même temps s'ajoutent. La ligne est relue sous le même verrou : tranchée
+        // entre-temps par un autre gestionnaire, elle n'est plus « à vérifier » et rien n'est écrit.
+        $written = sync_manager::update_options((int) $campaign->id, 'hal', static function (array $options) use (
+            $campaign,
+            $params,
+            $decision
+        ): ?array {
+            global $DB;
 
-        $transaction = $DB->start_delegated_transaction();
-        sync_manager::set_options((int) $campaign->id, 'hal', $options);
-        $confirmed = $decision === self::DECISION_CONFIRMED;
-        $data['tocheck'] = '0';
-        $DB->update_record('ose_source_line', (object) ['id' => $line->id, 'data' => json_encode($data, JSON_UNESCAPED_UNICODE),
-            'status' => $confirmed ? analyser::STATUS_OK : analyser::STATUS_IGNORED]);
-        journal::add($campaign->oseid, $campaign->id, 'hal_publication_' . $decision, 'source_line', $line->id, [
-            'halid' => $data['halid'], 'agentid' => (int) $line->agentid]);
-        $transaction->allow_commit();
+            $line = $DB->get_record('ose_source_line', $params);
+            if (!$line) {
+                return null;
+            }
+            $data = (array) json_decode((string) $line->data, true);
+            $options['decisions'][(int) $line->agentid][$data['halid']] = $decision;
+            $data['tocheck'] = '0';
+            $DB->update_record('ose_source_line', (object) ['id' => $line->id, 'data' => json_encode($data, JSON_UNESCAPED_UNICODE),
+                'status' => $decision === self::DECISION_CONFIRMED ? analyser::STATUS_OK : analyser::STATUS_IGNORED]);
+            journal::add($campaign->oseid, $campaign->id, 'hal_publication_' . $decision, 'source_line', $line->id, [
+                'halid' => $data['halid'], 'agentid' => (int) $line->agentid]);
+            return $options;
+        });
+        if ($written === null) {
+            throw new \moodle_exception('error:haldecided', 'mod_ose');
+        }
+    }
+
+    /**
+     * Réglages repris dans la campagne suivante : les agents toujours interrogés et les décisions
+     * sur les publications suivent les agents repris (une publication jugée l'an passé ne se
+     * rejuge pas) ; la date de début se décale de l'écart entre les deux campagnes.
+     *
+     * @param array $options Réglages de la campagne reprise.
+     * @param \stdClass $campaign Nouvelle campagne.
+     * @param \stdClass $previous Campagne reprise.
+     * @param int[] $agentmap Ancien identifiant d'agent => nouvel identifiant.
+     * @return array
+     */
+    public function carry_options(array $options, \stdClass $campaign, \stdClass $previous, array $agentmap): array {
+        $carried = [];
+        if (!empty($options['startdate'])) {
+            $carried['startdate'] = (int) $options['startdate'] + (int) $campaign->startdate - (int) $previous->startdate;
+        }
+        $always = [];
+        foreach ((array) ($options['alwaysagents'] ?? []) as $agentid) {
+            if (isset($agentmap[(int) $agentid])) {
+                $always[] = $agentmap[(int) $agentid];
+            }
+        }
+        if ($always) {
+            $carried['alwaysagents'] = $always;
+        }
+        foreach ((array) ($options['decisions'] ?? []) as $agentid => $decisions) {
+            if (isset($agentmap[(int) $agentid])) {
+                $carried['decisions'][$agentmap[(int) $agentid]] = $decisions;
+            }
+        }
+        // Les autres réglages ne désignent ni agent ni date : ils passent tels quels.
+        return $carried + array_diff_key($options, array_flip(['startdate', 'alwaysagents', 'decisions']));
     }
 }

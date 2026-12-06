@@ -16,6 +16,8 @@
 
 namespace mod_ose;
 
+use mod_ose\local\activity\mission_manager;
+use mod_ose\local\activity\proof;
 use mod_ose\local\calc\campaign_calculator;
 use mod_ose\local\campaign_manager;
 use mod_ose\local\declaration\declaration_manager;
@@ -42,6 +44,7 @@ use mod_ose\local\verification\vocabulary;
  * @covers    \mod_ose\local\verification\classifier
  * @covers    \mod_ose\local\verification\line_matcher
  * @covers    \mod_ose\task\auto_validate
+ * @covers    \mod_ose\local\activity\proof
  */
 final class verification_test extends \advanced_testcase {
     /** @var \stdClass Campagne. */
@@ -393,6 +396,106 @@ final class verification_test extends \advanced_testcase {
     }
 
     /**
+     * Mission à justifier : sans lettre ni description de l'activité, la ligne n'est validée ni
+     * d'office ni par le validateur, seule ou en groupe ; le refus reste possible. Une fois le
+     * justificatif versé, elle se valide comme les autres. Une mission sans justificatif exigé
+     * n'est pas concernée.
+     */
+    public function test_mission_justification(): void {
+        global $DB;
+
+        $context = \context_module::instance(get_coursemodule_from_instance('ose', $this->campaign->oseid)->id);
+        $letter = mission_manager::save_mission($this->campaign, ['label' => 'Référent',
+            'proofmode' => proof::MISSION_LETTER], 2);
+        mission_manager::save_mission($this->campaign, ['label' => 'Tutorat', 'proofmode' => proof::MISSION_ACTIVITY], 2);
+        mission_manager::save_mission($this->campaign, ['label' => 'Jury', 'proofmode' => proof::MISSION_EITHER], 2);
+        mission_manager::save_mission($this->campaign, ['label' => 'Forfait'], 2);
+        $this->assertSame(proof::MISSION_LETTER, $DB->get_field('ose_mission', 'proofmode', ['id' => $letter]));
+        try {
+            mission_manager::save_mission($this->campaign, ['label' => 'Autre', 'proofmode' => 'photo'], 2);
+            $this->fail('Justificatif inconnu accepté.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:missionproofmode', $e->errorcode);
+        }
+
+        $referent = $this->pair($this->activity('missions'), $this->activity('missions'), 'missions');
+        $tutorat = $this->pair(
+            $this->activity('missions', ['mission' => 'tutorat']),
+            $this->activity('missions', ['mission' => 'tutorat']),
+            'missions'
+        );
+        $jury = $this->pair(
+            $this->activity('missions', ['mission' => 'Jury']),
+            $this->activity('missions', ['mission' => 'Jury']),
+            'missions'
+        );
+        $forfait = $this->pair(
+            $this->activity('missions', ['mission' => 'Forfait']),
+            $this->activity('missions', ['mission' => 'Forfait']),
+            'missions'
+        );
+        $this->submit();
+
+        // Le libellé est rapproché sans tenir compte de la casse.
+        $this->assertSame(proof::MISSION_ACTIVITY, proof::mission_mode($tutorat));
+        $this->assertSame(vocabulary::STATUS_TOCHECK, $this->row($referent)->status);
+        $this->assertSame(vocabulary::STATUS_TOCHECK, $this->row($tutorat)->status);
+        $this->assertSame(vocabulary::STATUS_TOCHECK, $this->row($jury)->status);
+        $this->assertSame(vocabulary::STATUS_VALIDATED, $this->row($forfait)->status);
+        $this->assertEqualsCanonicalizing([(int) $referent->id => $referent->ref, (int) $tutorat->id => $tutorat->ref,
+            (int) $jury->id => $jury->ref], proof::missions_missing(
+                (int) $this->campaign->id,
+                [$referent->id, $tutorat->id, $jury->id, $forfait->id]
+            ));
+
+        try {
+            $this->decide($referent, vocabulary::ACTION_VALIDATE, 'ssp');
+            $this->fail('Mission validée sans sa lettre.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:missionproofmissing', $e->errorcode);
+            $this->assertStringContainsString($referent->ref, $e->getMessage());
+        }
+        try {
+            $rows = $DB->get_records('ose_verif_line', ['agentid' => $this->agent->id, 'rubric' => 'missions']);
+            decision_manager::decide_group($this->campaign, (int) $this->agent->id, 'missions', array_map(static function ($row) {
+                return (int) $row->version;
+            }, $rows), vocabulary::ACTION_VALIDATE, 'ssp', '', (int) get_admin()->id);
+            $this->fail('Groupe validé avec des missions sans justificatif.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:missionproofmissing', $e->errorcode);
+        }
+        $this->decide($jury, vocabulary::ACTION_REFUSE, '', [], 'Mission non reconduite');
+        $this->assertSame(vocabulary::STATUS_REFUSED, $this->row($jury)->status);
+
+        // Une description ne vaut pas lettre ; la lettre lève le blocage, et la validation d'office
+        // rejouée valide la ligne.
+        $DB->set_field('ose_line', 'proofnote', 'Accueil des étudiants', ['id' => $referent->id]);
+        $DB->set_field('ose_line', 'proofnote', '   ', ['id' => $tutorat->id]);
+        verification_manager::refresh_agent((int) $this->campaign->id, (int) $this->agent->id);
+        $this->assertSame(vocabulary::STATUS_TOCHECK, $this->row($referent)->status);
+        $this->assertSame(vocabulary::STATUS_TOCHECK, $this->row($tutorat)->status);
+        get_file_storage()->create_file_from_string(['contextid' => $context->id, 'component' => 'mod_ose',
+            'filearea' => proof::AREA, 'itemid' => $referent->id, 'filepath' => '/', 'filename' => 'lettre.pdf'], '%PDF');
+        $DB->set_field('ose_line', 'proofnote', 'Suivi de six étudiants', ['id' => $tutorat->id]);
+        verification_manager::refresh_agent((int) $this->campaign->id, (int) $this->agent->id);
+        $this->assertSame(vocabulary::STATUS_VALIDATED, $this->row($referent)->status);
+        $this->assertSame(vocabulary::STATUS_VALIDATED, $this->row($tutorat)->status);
+        $this->assertSame([], proof::missions_missing((int) $this->campaign->id, [$referent->id, $tutorat->id]));
+        $record = $DB->get_record('ose_line', ['id' => $tutorat->id]);
+        $html = proof::html(
+            $context,
+            verification_manager::tools((int) $this->campaign->id)->settings,
+            $record,
+            proof::lines_with_files((int) $context->id)
+        );
+        $this->assertStringContainsString('Suivi de six étudiants', $html);
+
+        // Le justificatif exigé se retire du catalogue : la ligne n'en attend plus.
+        mission_manager::save_mission($this->campaign, ['id' => $letter, 'label' => 'Référent'], 2);
+        $this->assertSame(proof::MISSION_NONE, proof::mission_mode($referent));
+    }
+
+    /**
      * Innovation : comparaison sur le total plafonné de l'agent.
      */
     public function test_innovation_rule(): void {
@@ -581,6 +684,20 @@ final class verification_test extends \advanced_testcase {
         foreach ([$auto, $other] as $line) {
             $versions[$this->row($line)->id] = $this->row($line)->version;
         }
+        // Une ligne du groupe que la page n'a pas montrée fait refuser la décision groupée (audit G10).
+        $partial = decision_manager::decide_group(
+            $this->campaign,
+            (int) $this->agent->id,
+            'enseignement',
+            array_slice($versions, 0, 1, true),
+            vocabulary::ACTION_REFUSE,
+            '',
+            'Service non fait',
+            (int) get_admin()->id
+        );
+        $this->assertSame([(int) $this->row($other)->id], array_keys($partial['refused']));
+        $this->assertSame(vocabulary::STATUS_VALIDATED, $this->row($auto)->status, 'Rien n\'est décidé.');
+
         $group = decision_manager::decide_group(
             $this->campaign,
             (int) $this->agent->id,
@@ -891,18 +1008,22 @@ final class verification_test extends \advanced_testcase {
             'lines' => [$this->row($c)->id], 'action' => vocabulary::ACTION_REFUSE], 'Doublon', $admin);
         $this->assertSame(vocabulary::STATUS_REFUSED, $this->row($c)->status);
 
-        // Ajustement négatif.
-        $adjust = arbitration_manager::record($this->campaign, $agentid, vocabulary::ARBITRATION_ADJUST, [
-            'eqtd' => '-3.5', 'label' => 'Ajustement', 'circuit' => 'ssp'], 'Total arbitré', $admin);
-        $this->assertEquals(-3.5, (float) $DB->get_field('ose_verif_line', 'eqtd', ['arbitrationid' => $adjust->id]));
+        // Plus d'ajustement global : chaque ligne doit être prévue.
+        try {
+            arbitration_manager::record($this->campaign, $agentid, vocabulary::ARBITRATION_ADJUST, [
+                'eqtd' => '-3.5', 'label' => 'Ajustement', 'circuit' => 'ssp'], 'Total arbitré', $admin);
+            $this->fail('Un ajustement global ne doit plus s\'enregistrer.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:verifarbitration', $e->errorcode);
+        }
 
         // Registre, puis annulation du remplacement : les lignes d'origine reviennent.
         $register = arbitration_manager::register((int) $this->campaign->id, $agentid);
-        $this->assertCount(5, $register);
+        $this->assertCount(4, $register);
         $this->assertSame('Forfait de service', $register[$manual->id]->title);
         arbitration_manager::revoke($this->campaign, (int) $replace->id, 'Erreur', $admin);
         $this->assertNotSame(vocabulary::STATUS_REPLACED, $this->row($a)->status);
-        $this->assertCount(5, arbitration_manager::register((int) $this->campaign->id, $agentid));
+        $this->assertCount(4, arbitration_manager::register((int) $this->campaign->id, $agentid));
 
         // L'année suivante, le modèle est proposé, pas rejoué.
         $next = $this->generator->create_campaign($DB->get_record('ose', ['id' => $this->campaign->oseid]), [

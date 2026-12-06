@@ -215,6 +215,13 @@ class line_editor {
             $now = time();
             $transaction = $DB->start_delegated_transaction();
             $DB->delete_records('ose_line', ['id' => $line->id]);
+            // Les pièces versées sur la ligne disparaissent avec elle : rien ne les rattacherait plus.
+            get_file_storage()->delete_area_files(
+                (int) \mod_ose\local\campaign_manager::context((int) $this->campaign->oseid)->id,
+                'mod_ose',
+                \mod_ose\local\activity\proof::AREA,
+                (int) $line->id
+            );
             line_store::history($line, null, 'delete', $userid, $now);
             \mod_ose\local\calc\result_store::refresh_agent(
                 (int) $this->campaign->id,

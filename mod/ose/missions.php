@@ -32,6 +32,7 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 use core\output\notification;
 use mod_ose\local\activity\mission_manager;
 use mod_ose\local\activity\ripec_c2;
+use mod_ose\local\calc\decimal;
 use mod_ose\local\connector\sync_manager;
 
 $id = required_param('id', PARAM_INT);
@@ -68,51 +69,70 @@ if ($download !== '') {
     die();
 }
 
-if ($action !== '' && confirm_sesskey()) {
+$missions = mission_manager::missions((int) $campaign->id);
+$returnurl = new moodle_url($pageurl, array_filter(['mission' => $filtermission]));
+
+// Une suppression passe par une page qui dit ce qui va partir : la mission et ses affectations,
+// ou une affectation. Seul l'envoi de cette page (POST et sesskey) supprime.
+if (in_array($action, ['deletemission', 'unassign'], true) && !$closed) {
+    if ($action === 'deletemission') {
+        $missionid = required_param('missionid', PARAM_INT);
+        if (!isset($missions[$missionid])) {
+            throw new moodle_exception('invalidrecord', 'error', $returnurl, 'ose_mission');
+        }
+        $target = ['missionid' => $missionid];
+        $question = get_string('missiondeleteconfirm', 'mod_ose', (object) [
+            'label' => format_string($missions[$missionid]->label),
+            'count' => mission_manager::count_assignments((int) $campaign->id, $missionid)]);
+    } else {
+        $assignmentid = required_param('assignmentid', PARAM_INT);
+        $assignment = mission_manager::assignments((int) $campaign->id)[$assignmentid] ?? null;
+        if (!$assignment) {
+            throw new moodle_exception('invalidrecord', 'error', $returnurl, 'ose_mission_agent');
+        }
+        $target = ['assignmentid' => $assignmentid];
+        $question = get_string('missionunassignconfirm', 'mod_ose', (object) ['label' => format_string($assignment->label),
+            'agent' => s(trim($assignment->lastname . ' ' . $assignment->firstname))]);
+    }
+    if (optional_param('confirm', 0, PARAM_BOOL) && data_submitted() && confirm_sesskey()) {
+        try {
+            if ($action === 'deletemission') {
+                mission_manager::delete_mission($campaign, $missionid);
+                $message = get_string('missiondeleted', 'mod_ose');
+            } else {
+                mission_manager::unassign($campaign, $assignmentid);
+                $message = get_string('missionunassigned', 'mod_ose');
+            }
+        } catch (moodle_exception $error) {
+            redirect($returnurl, $error->getMessage(), null, notification::NOTIFY_ERROR);
+        }
+        redirect($returnurl, $message, null, notification::NOTIFY_SUCCESS);
+    }
+    echo ose_page_header($cm, $context, get_string('missionsof', 'mod_ose', format_string($campaign->label)));
+    echo $OUTPUT->confirm(
+        $question,
+        new single_button(
+            new moodle_url($returnurl, $target + ['action' => $action, 'confirm' => 1]),
+            $action === 'deletemission' ? get_string('delete') : get_string('missionremove', 'mod_ose'),
+            'post',
+            single_button::BUTTON_DANGER
+        ),
+        $returnurl
+    );
+    echo $OUTPUT->footer();
+    die();
+}
+
+if (in_array($action, ['copyprevious', 'sync'], true) && data_submitted() && confirm_sesskey()) {
     $message = '';
     try {
-        switch ($action) {
-            case 'savemission':
-                mission_manager::save_mission($campaign, [
-                    'id' => optional_param('missionid', 0, PARAM_INT),
-                    'label' => required_param('label', PARAM_TEXT),
-                    'eqtd' => optional_param('eqtd', '', PARAM_RAW_TRIMMED),
-                    'description' => optional_param('description', '', PARAM_TEXT),
-                    'c2points' => optional_param('c2points', '', PARAM_RAW_TRIMMED),
-                    'c2group' => optional_param('c2group', '', PARAM_TEXT),
-                ], (int) $USER->id);
-                $message = get_string('missionsaved', 'mod_ose');
-                break;
-            case 'deletemission':
-                mission_manager::delete_mission($campaign, required_param('missionid', PARAM_INT));
-                $message = get_string('missiondeleted', 'mod_ose');
-                break;
-            case 'assign':
-                mission_manager::assign(
-                    $campaign,
-                    required_param('missionid', PARAM_INT),
-                    required_param('agentid', PARAM_INT),
-                    optional_param('eqtd', '', PARAM_RAW_TRIMMED),
-                    optional_param('comment', '', PARAM_TEXT),
-                    (int) $USER->id,
-                    optional_param('share', '', PARAM_RAW_TRIMMED),
-                    optional_param('c2points', '', PARAM_RAW_TRIMMED)
-                );
-                $message = get_string('missionassigned', 'mod_ose');
-                break;
-            case 'unassign':
-                mission_manager::unassign($campaign, required_param('assignmentid', PARAM_INT));
-                $message = get_string('missionunassigned', 'mod_ose');
-                break;
-            case 'copyprevious':
-                [$missions, $assigned, $lost] = mission_manager::copy_from_previous($campaign, (int) $USER->id);
-                $message = get_string('missioncopied', 'mod_ose', (object) ['missions' => $missions, 'assigned' => $assigned,
-                    'lost' => $lost]);
-                break;
-            case 'sync':
-                $result = sync_manager::run('missions', $campaign, (int) $USER->id);
-                $message = get_string('connectorsync:' . $result->result, 'mod_ose', $result->message);
-                break;
+        if ($action === 'copyprevious') {
+            [$copied, $assigned, $lost] = mission_manager::copy_from_previous($campaign, (int) $USER->id);
+            $message = get_string('missioncopied', 'mod_ose', (object) ['missions' => $copied, 'assigned' => $assigned,
+                'lost' => $lost]);
+        } else {
+            $result = sync_manager::run('missions', $campaign, (int) $USER->id);
+            $message = get_string('connectorsync:' . $result->result, 'mod_ose', $result->message);
         }
     } catch (moodle_exception $error) {
         redirect($pageurl, $error->getMessage(), null, notification::NOTIFY_ERROR);
@@ -120,7 +140,76 @@ if ($action !== '' && confirm_sesskey()) {
     redirect($pageurl, $message, null, notification::NOTIFY_SUCCESS);
 }
 
-$missions = mission_manager::missions((int) $campaign->id);
+// Catalogue : ajout, ou modification de la mission choisie.
+$editing = !$closed && $edit && isset($missions[$edit]) ? $missions[$edit] : null;
+$missionform = new \mod_ose\form\mission_form(
+    new moodle_url($pageurl, array_filter(['edit' => $editing->id ?? 0])),
+    ['groups' => $ripec->groups(), 'editing' => (bool) $editing],
+    'post',
+    '',
+    ['class' => 'ose-mission-form']
+);
+$missionform->set_data($params + ['missionid' => $editing->id ?? 0] + ($editing ? [
+    'missionlabel' => $editing->label,
+    'missioneqtd' => decimal::format($editing->eqtd, 4),
+    'missiondescription' => $editing->description,
+    'missionc2points' => decimal::format($editing->c2points, 4),
+    'missionc2group' => (string) $editing->c2group,
+    'missionproofmode' => (string) $editing->proofmode,
+] : []));
+if (!$closed && $missionform->is_cancelled()) {
+    redirect($pageurl);
+}
+if (!$closed && ($data = $missionform->get_data())) {
+    try {
+        mission_manager::save_mission($campaign, ['id' => (int) $data->missionid, 'label' => $data->missionlabel,
+            'eqtd' => $data->missioneqtd, 'description' => $data->missiondescription, 'c2points' => $data->missionc2points,
+            'c2group' => $data->missionc2group, 'proofmode' => $data->missionproofmode], (int) $USER->id);
+    } catch (moodle_exception $error) {
+        redirect($pageurl, $error->getMessage(), null, notification::NOTIFY_ERROR);
+    }
+    redirect($pageurl, get_string('missionsaved', 'mod_ose'), null, notification::NOTIFY_SUCCESS);
+}
+
+// Affectation d'une mission à un agent.
+$missionmenu = [];
+foreach ($missions as $mission) {
+    $missionmenu[$mission->id] = format_string($mission->label);
+}
+$agentmenu = [];
+$agents = $DB->get_records('ose_agent', ['campaignid' => $campaign->id], 'lastname, firstname, id', 'id, lastname, firstname');
+foreach ($agents as $agent) {
+    $agentmenu[$agent->id] = trim($agent->lastname . ' ' . $agent->firstname);
+}
+$assignform = null;
+if (!$closed && $missions) {
+    $assignform = new \mod_ose\form\mission_assign_form(
+        $returnurl,
+        ['missions' => $missionmenu, 'agents' => $agentmenu],
+        'post',
+        '',
+        ['class' => 'ose-assign-form']
+    );
+    $assignform->set_data($params + ['assignmission' => isset($missions[$filtermission]) ? $filtermission : key($missionmenu)]);
+    if ($data = $assignform->get_data()) {
+        try {
+            mission_manager::assign(
+                $campaign,
+                (int) $data->assignmission,
+                (int) $data->assignagent,
+                (string) $data->assigneqtd,
+                (string) $data->assigncomment,
+                (int) $USER->id,
+                (string) $data->assignshare,
+                (string) $data->assignc2points
+            );
+        } catch (moodle_exception $error) {
+            redirect($returnurl, $error->getMessage(), null, notification::NOTIFY_ERROR);
+        }
+        redirect($returnurl, get_string('missionassigned', 'mod_ose'), null, notification::NOTIFY_SUCCESS);
+    }
+}
+
 $hidden = static function (array $values): string {
     $html = '';
     foreach ($values as $name => $value) {
@@ -168,14 +257,13 @@ echo html_writer::div($buttons, 'mb-3');
 
 // Catalogue.
 echo $OUTPUT->heading(get_string('missioncatalogue', 'mod_ose'), 3);
-$editing = $edit && isset($missions[$edit]) ? $missions[$edit] : null;
 if ($missions) {
     $table = new html_table();
     $table->attributes['class'] = 'generaltable ose-missions';
     $table->head = [get_string('missionlabel', 'mod_ose'), get_string('missioneqtd', 'mod_ose'),
         get_string('missionc2points', 'mod_ose'), get_string('missionc2group', 'mod_ose'),
-        get_string('missiondescription', 'mod_ose'), get_string('missionagents', 'mod_ose'),
-        get_string('missionshares', 'mod_ose'), get_string('actions')];
+        get_string('missiondescription', 'mod_ose'), get_string('missionproofmode', 'mod_ose'),
+        get_string('missionagents', 'mod_ose'), get_string('missionshares', 'mod_ose'), get_string('actions')];
     $counts = [];
     foreach (mission_manager::assignments((int) $campaign->id) as $assignment) {
         $counts[$assignment->missionid] = ($counts[$assignment->missionid] ?? 0) + 1;
@@ -193,23 +281,20 @@ if ($missions) {
         ) : $text;
     };
     foreach ($missions as $mission) {
-        $actions = '';
+        $actions = '–';
         if (!$closed) {
-            $actions = html_writer::link(
-                new moodle_url($pageurl, ['edit' => $mission->id]),
-                get_string('edit'),
-                ['class' => 'btn btn-sm btn-secondary mr-1']
-            ) . $post(
-                ['action' => 'deletemission', 'missionid' => $mission->id],
-                get_string('delete')
-            );
+            $actions = ose_render_actions([
+                get_string('edit') => new moodle_url($returnurl, ['edit' => $mission->id]),
+                get_string('delete') => new moodle_url($returnurl, ['action' => 'deletemission', 'missionid' => $mission->id]),
+            ]);
         }
         $table->data[] = [
             html_writer::link(new moodle_url($pageurl, ['mission' => $mission->id]), format_string($mission->label)),
-            $mission->eqtd === null ? '–' : format_float((float) $mission->eqtd, -1),
-            $mission->c2points === null ? '–' : format_float((float) $mission->c2points, -1),
+            $mission->eqtd === null ? '–' : decimal::format($mission->eqtd, 4),
+            $mission->c2points === null ? '–' : decimal::format($mission->c2points, 4),
             s((string) $mission->c2group),
             s($mission->description),
+            get_string('missionproofmode_' . ($mission->proofmode !== '' ? $mission->proofmode : 'none'), 'mod_ose'),
             (int) ($counts[$mission->id] ?? 0),
             $sharecell($shares[$mission->id] ?? null),
             $actions,
@@ -220,47 +305,7 @@ if ($missions) {
     echo $OUTPUT->notification(get_string('missionnone', 'mod_ose'), 'info', false);
 }
 if (!$closed) {
-    $form = $hidden($base + ['action' => 'savemission', 'missionid' => $editing ? $editing->id : 0])
-        . html_writer::div(
-            html_writer::label(get_string('missionlabel', 'mod_ose'), 'id_missionlabel', true, ['class' => 'mr-2'])
-            . html_writer::empty_tag('input', ['type' => 'text', 'name' => 'label', 'id' => 'id_missionlabel', 'size' => 40,
-                'required' => 'required', 'class' => 'form-control d-inline-block w-auto mr-3',
-                'value' => $editing ? $editing->label : ''])
-            . html_writer::label(get_string('missioneqtd', 'mod_ose'), 'id_missioneqtd', true, ['class' => 'mr-2'])
-            . html_writer::empty_tag('input', ['type' => 'text', 'name' => 'eqtd', 'id' => 'id_missioneqtd', 'size' => 6,
-                'class' => 'form-control d-inline-block w-auto mr-3',
-                'value' => $editing && $editing->eqtd !== null ? format_float((float) $editing->eqtd, -1) : '']),
-            'mb-2'
-        )
-        . html_writer::div(
-            html_writer::label(get_string('missiondescription', 'mod_ose'), 'id_missiondescription', true, ['class' => 'mr-2'])
-            . html_writer::empty_tag('input', ['type' => 'text', 'name' => 'description', 'id' => 'id_missiondescription',
-                'size' => 70, 'class' => 'form-control d-inline-block w-auto mr-3',
-                'value' => $editing ? $editing->description : '']),
-            'mb-2'
-        )
-        . html_writer::div(
-            html_writer::label(get_string('missionc2points', 'mod_ose'), 'id_missionc2points', true, ['class' => 'mr-2'])
-            . html_writer::empty_tag('input', ['type' => 'text', 'name' => 'c2points', 'id' => 'id_missionc2points', 'size' => 6,
-                'class' => 'form-control d-inline-block w-auto mr-3',
-                'value' => $editing && $editing->c2points !== null ? format_float((float) $editing->c2points, -1) : ''])
-            . html_writer::label(get_string('missionc2group', 'mod_ose'), 'id_missionc2group', true, ['class' => 'mr-2'])
-            . html_writer::select(
-                array_combine(array_keys($ripec->groups()), array_keys($ripec->groups())),
-                'c2group',
-                $editing ? (string) $editing->c2group : '',
-                ['' => get_string('missionc2nogroup', 'mod_ose')],
-                ['id' => 'id_missionc2group', 'class' => 'custom-select mr-3']
-            ),
-            'mb-2'
-        )
-        . html_writer::tag(
-            'button',
-            get_string($editing ? 'missionupdate' : 'missionadd', 'mod_ose'),
-            ['type' => 'submit', 'class' => 'btn btn-primary']
-        );
-    echo html_writer::tag('form', $form, ['method' => 'post', 'action' => $pageurl->out_omit_querystring(),
-        'class' => 'mb-4 ose-mission-form']);
+    $missionform->display();
 }
 
 // Tableau missions × agents.
@@ -289,54 +334,18 @@ if ($assignments) {
             s(mission_manager::eqtd($assignment)) . $fromshare($assignment->eqtd, $assignment->missioneqtd),
             ($points === null ? '' : ripec_c2::format($points)) . $fromshare($assignment->c2points, $assignment->missionc2points),
             s($assignment->comment),
-            $closed ? '' : $post(['action' => 'unassign', 'assignmentid' => $assignment->id], get_string(
-                'missionremove',
-                'mod_ose'
-            )),
+            $closed ? '–' : ose_render_actions([get_string('missionremove', 'mod_ose') => new moodle_url(
+                $returnurl,
+                ['action' => 'unassign', 'assignmentid' => $assignment->id]
+            )]),
         ];
     }
     echo html_writer::table($table);
 } else {
     echo $OUTPUT->notification(get_string('missionnoassignment', 'mod_ose'), 'info', false);
 }
-if (!$closed && $missions) {
-    $missionmenu = [];
-    foreach ($missions as $mission) {
-        $missionmenu[$mission->id] = format_string($mission->label);
-    }
-    $agentmenu = [];
-    foreach (
-        $DB->get_records(
-            'ose_agent',
-            ['campaignid' => $campaign->id],
-            'lastname, firstname, id',
-            'id, lastname, firstname'
-        ) as $agent
-    ) {
-        $agentmenu[$agent->id] = trim($agent->lastname . ' ' . $agent->firstname);
-    }
-    $form = $hidden($base + ['action' => 'assign'])
-        . html_writer::label(get_string('missionlabel', 'mod_ose'), 'id_assignmission', true, ['class' => 'mr-2'])
-        . html_writer::select($missionmenu, 'missionid', $filtermission ?: '', false, ['id' => 'id_assignmission',
-            'class' => 'custom-select mr-3'])
-        . html_writer::label(get_string('agent', 'mod_ose'), 'id_assignagent', true, ['class' => 'mr-2'])
-        . html_writer::select($agentmenu, 'agentid', '', ['' => 'choosedots'], ['id' => 'id_assignagent',
-            'class' => 'custom-select mr-3', 'required' => 'required'])
-        . html_writer::label(get_string('missionshare', 'mod_ose'), 'id_assignshare', true, ['class' => 'mr-2'])
-        . html_writer::empty_tag('input', ['type' => 'text', 'name' => 'share', 'id' => 'id_assignshare', 'size' => 5,
-            'class' => 'form-control d-inline-block w-auto mr-3', 'placeholder' => '100'])
-        . html_writer::label(get_string('missioneqtdgranted', 'mod_ose'), 'id_assigneqtd', true, ['class' => 'mr-2'])
-        . html_writer::empty_tag('input', ['type' => 'text', 'name' => 'eqtd', 'id' => 'id_assigneqtd', 'size' => 6,
-            'class' => 'form-control d-inline-block w-auto mr-3', 'placeholder' => get_string('missiondefault', 'mod_ose')])
-        . html_writer::label(get_string('missionc2pointsgranted', 'mod_ose'), 'id_assignc2points', true, ['class' => 'mr-2'])
-        . html_writer::empty_tag('input', ['type' => 'text', 'name' => 'c2points', 'id' => 'id_assignc2points', 'size' => 6,
-            'class' => 'form-control d-inline-block w-auto mr-3', 'placeholder' => get_string('missiondefault', 'mod_ose')])
-        . html_writer::label(get_string('missioncomment', 'mod_ose'), 'id_assigncomment', true, ['class' => 'mr-2'])
-        . html_writer::empty_tag('input', ['type' => 'text', 'name' => 'comment', 'id' => 'id_assigncomment', 'size' => 30,
-            'class' => 'form-control d-inline-block w-auto mr-3'])
-        . html_writer::tag('button', get_string('missionassign', 'mod_ose'), ['type' => 'submit', 'class' => 'btn btn-primary']);
-    echo html_writer::tag('form', $form, ['method' => 'post', 'action' => $pageurl->out_omit_querystring(),
-        'class' => 'form-inline mb-3 ose-assign-form']);
+if ($assignform) {
+    $assignform->display();
 }
 
 // RIPEC C2 : points par agent et par groupe, valeur du point, montant plafonné.

@@ -140,6 +140,32 @@ class recalc_manager {
     }
 
     /**
+     * Les résultats enregistrés sont-ils en retard sur le paramétrage en vigueur ? Oui quand une
+     * partie a été calculée sur une version antérieure et qu'aucun recalcul n'a été appliqué depuis
+     * sur la version en vigueur : tableaux, bilans et exports le disent et mènent au recalcul.
+     *
+     * @param int $campaignid Campagne.
+     * @return bool
+     */
+    public static function stale(int $campaignid): bool {
+        global $DB;
+
+        $current = \mod_ose\local\config\config_manager::current_version($campaignid);
+        // Une fois la campagne validée, les jeux validé et initial restent sur la version figée :
+        // seul le jeu déclaré peut être en retard.
+        $select = 'campaignid = :campaignid AND configversion < :version';
+        $params = ['campaignid' => $campaignid, 'version' => $current];
+        if (settings::frozen_version($campaignid)) {
+            [$notin, $kindparams] = $DB->get_in_or_equal(campaign_calculator::FROZEN_KINDS, SQL_PARAMS_NAMED, 'kind', false);
+            $select .= " AND kind $notin";
+            $params += $kindparams;
+        }
+        $older = $DB->record_exists_select('ose_result', $select, $params);
+        return $older && !$DB->record_exists('ose_recalc_run', ['campaignid' => $campaignid, 'configversion' => $current,
+            'status' => self::STATUS_APPLIED]);
+    }
+
+    /**
      * Dernier recalcul d'une campagne.
      *
      * @param int $campaignid Campagne.
@@ -178,6 +204,10 @@ class recalc_manager {
 
         $run = $DB->get_record('ose_recalc_run', ['id' => $runid]);
         if (!$run || !in_array($run->status, [self::STATUS_QUEUED, self::STATUS_COMPUTING, self::STATUS_APPLYING], true)) {
+            return;
+        }
+        if (self::closed((int) $run->campaignid)) {
+            self::close($run, self::STATUS_DISCARDED);
             return;
         }
         if ($run->status !== self::STATUS_APPLYING) {
@@ -279,7 +309,7 @@ class recalc_manager {
                     'origdata' => $line->origdata, 'version' => (int) $line->version])];
         }
         $lines->close();
-        $kinds = campaign_calculator::KINDS;
+        $kinds = self::kinds((int) $agent->campaignid);
         $computed = result_store::compute($calculator, $agent, $kinds);
         $stored = result_store::stored((int) $agent->campaignid, (int) $agent->id, $kinds);
         foreach (result_store::diff($computed, $stored, $kinds) as $change) {
@@ -305,6 +335,14 @@ class recalc_manager {
         $agents = (int) $DB->get_field_sql(
             'SELECT COUNT(DISTINCT agentid) FROM {ose_recalc_item} WHERE runid = :runid',
             ['runid' => $run->id]
+        );
+        // OSE déjà mis à disposition dont le jeu validé changerait : annoncés avant la confirmation.
+        $published = (int) $DB->get_field_sql(
+            'SELECT COUNT(DISTINCT i.agentid)
+               FROM {ose_recalc_item} i
+               JOIN {ose_individual} p ON p.agentid = i.agentid AND p.campaignid = :campaignid
+              WHERE i.runid = :runid AND i.kind = :validated',
+            ['runid' => $run->id, 'campaignid' => $run->campaignid, 'validated' => campaign_calculator::KIND_VALIDATED]
         );
         $total = decimal::zero();
         $byagent = [];
@@ -352,7 +390,7 @@ class recalc_manager {
         }
         unset($indicator);
         return ['agents' => (int) $run->agents, 'agentschanged' => $agents, 'lineschanged' => $lines,
-            'resultschanged' => $results, 'totaldiff' => $total->stored(), 'top' => $top,
+            'resultschanged' => $results, 'published' => $published, 'totaldiff' => $total->stored(), 'top' => $top,
             'indicators' => array_values($indicators)];
     }
 
@@ -368,6 +406,11 @@ class recalc_manager {
 
         if ($DB->get_field('ose_recalc_run', 'status', ['id' => $run->id]) !== self::STATUS_READY) {
             return false;
+        }
+        if (self::closed((int) $run->campaignid)) {
+            // Une campagne clôturée est en lecture seule, barèmes et totaux compris.
+            self::close($run, self::STATUS_DISCARDED);
+            throw new \moodle_exception('error:campaignclosed', 'mod_ose');
         }
         $updated = $DB->execute('UPDATE {ose_recalc_run} SET status = :applying, confirmedby = :userid, position = 0,
                 timemodified = :now WHERE id = :id AND status = :ready', ['applying' => self::STATUS_APPLYING,
@@ -413,8 +456,12 @@ class recalc_manager {
         if (!$items) {
             return false;
         }
+        if (self::closed((int) $run->campaignid)) {
+            throw new \moodle_exception('error:campaignclosed', 'mod_ose');
+        }
         $transaction = $DB->start_delegated_transaction();
         $now = time();
+        $refresh = [];
         foreach ($items as $item) {
             $payload = json_decode((string) $item->payload, true);
             if ($item->kind === 'line') {
@@ -424,21 +471,47 @@ class recalc_manager {
                     'origdata' => $payload['origdata'], 'id' => $item->lineid, 'version' => $payload['version']]);
                 continue;
             }
-            result_store::write(
-                (int) $run->campaignid,
-                (int) $item->agentid,
-                $item->kind,
-                $item->mode,
-                $item->item,
-                is_array($payload) ? $payload : null,
-                (int) $run->configversion,
-                $now
-            );
+            // Les totaux ne sont pas recopiés de l'instantané du calcul : une ligne enregistrée depuis a
+            // déjà recalculé ceux de son agent, et l'instantané les écraserait. Ils sont recalculés.
+            $refresh[(int) $item->agentid] = true;
+        }
+        if ($refresh) {
+            $calculator = new campaign_calculator(new settings((int) $run->campaignid));
+            foreach (array_keys($refresh) as $agentid) {
+                result_store::refresh_agent((int) $run->campaignid, $agentid, self::kinds((int) $run->campaignid), $calculator);
+            }
         }
         $last = end($items);
         $DB->update_record('ose_recalc_run', (object) ['id' => $run->id, 'position' => $last->id, 'timemodified' => $now]);
         $transaction->allow_commit();
         return count($items) === self::APPLY_BATCH;
+    }
+
+    /**
+     * Jeux qu'un recalcul touche : les trois tant que la campagne n'est pas validée, le seul jeu
+     * déclaré ensuite. Les OSE mis à disposition, les tableaux CNECA certifiés et le bilan transmis à
+     * la paie reposent sur les jeux validé et initial, figés à la validation (audit R5, option A) ;
+     * une erreur à corriger après la validation passe par la réouverture de l'agent.
+     *
+     * @param int $campaignid Campagne.
+     * @return string[]
+     */
+    public static function kinds(int $campaignid): array {
+        if (!settings::frozen_version($campaignid)) {
+            return campaign_calculator::KINDS;
+        }
+        return array_values(array_diff(campaign_calculator::KINDS, campaign_calculator::FROZEN_KINDS));
+    }
+
+    /**
+     * La campagne est-elle clôturée ?
+     *
+     * @param int $campaignid Campagne.
+     * @return bool
+     */
+    private static function closed(int $campaignid): bool {
+        global $DB;
+        return $DB->get_field('ose_campaign', 'state', ['id' => $campaignid]) === campaign_manager::STATE_CLOTUREE;
     }
 
     /**

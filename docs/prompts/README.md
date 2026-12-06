@@ -88,6 +88,16 @@ Deux écarts volontaires avec `mod_stage` : la logique vit dans des classes plut
 > Le prompt 9 retient la formule du script, qui a servi au paiement ; la synthèse B8 n'est
 > qu'indicative pour l'agent.
 >
+> **[TRANCHÉ] B8, HC dérogatoires** — le jeu livré (0.23.0) calcule l'indicateur
+> `hc_derogatoires` avec un plancher à zéro, que la règle B8 n'écrit pas, et compte les congés
+> spéciaux (Cg) dans la couverture du service, comme le bilan de paiement :
+> `MAX(0; eqtd_derogatoires - MAX(0; obligation_service - total_sous_plafond - eqtd_conges))`.
+> La synthèse de l'agent donne ainsi le même chiffre que le paiement. Le TC été reste un
+> indicateur à part (`tc_ete_hc`). Tout autre choix se règle dans le paramétrage de la campagne.
+>
+> **[TRANCHÉ] R5, barème après validation** — option A : la validation de la campagne fige les
+> jeux validé et initial sur la version du paramétrage en vigueur (`ose_campaign.frozenversion`).
+>
 > **[À CONFIRMER] PRAG** — le script crédite d'office aux PRAG une ligne « service de base » de
 > 484 eqTD et écarte leurs heures d'enseignement de la vérification. Le prompt 8 en fait un
 > arbitrage manuel de type « forfait ».

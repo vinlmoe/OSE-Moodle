@@ -375,5 +375,150 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026122000, 'ose');
     }
 
+    if ($oldversion < 2026122001) {
+        // Mises à disposition des OSE individuels en tâche de fond, avec leur avancement.
+        $table = new xmldb_table('ose_publish_run');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('campaignid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('deptid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('state', XMLDB_TYPE_CHAR, '10', null, XMLDB_NOTNULL, null, 'queued');
+        $table->add_field('total', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('position', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('published', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('message', XMLDB_TYPE_TEXT, null, null, null, null, null);
+        $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('timestarted', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('timefinished', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('campaignid', XMLDB_KEY_FOREIGN, ['campaignid'], 'ose_campaign', ['id']);
+        $table->add_index('campaignid-state', XMLDB_INDEX_NOTUNIQUE, ['campaignid', 'state']);
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+
+        // Un export resté « en cours » après la panne de sa tâche est déclaré échoué au-delà
+        // d'un délai compté depuis son début ; les exports anciens sont purgés par état et date.
+        $table = new xmldb_table('ose_export');
+        $field = new xmldb_field('timestarted', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'timecreated');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $index = new xmldb_index('state-timecreated', XMLDB_INDEX_NOTUNIQUE, ['state', 'timecreated']);
+        if (!$dbman->index_exists($table, $index)) {
+            $dbman->add_index($table, $index);
+        }
+        upgrade_mod_savepoint(true, 2026122001, 'ose');
+    }
+
+    if ($oldversion < 2026122002) {
+        // Conservation des preuves d'arbitrage : aides figées et sceau de chaque arbitrage, pièces
+        // justificatives ajoutées sans jamais être retirées. Les arbitrages antérieurs restent sans
+        // sceau : ils sont affichés comme tels, rien n'est scellé après coup.
+        $table = new xmldb_table('ose_arbitration');
+        $field = new xmldb_field('aids', XMLDB_TYPE_TEXT, null, null, null, null, null, 'revokereason');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $field = new xmldb_field('seal', XMLDB_TYPE_CHAR, '64', null, XMLDB_NOTNULL, null, '', 'aids');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        $table = new xmldb_table('ose_arbitration_piece');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('campaignid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('arbitrationid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('agentid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('filename', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('filesize', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('mimetype', XMLDB_TYPE_CHAR, '100', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('description', XMLDB_TYPE_TEXT, null, null, null, null, null);
+        $table->add_field('sha256', XMLDB_TYPE_CHAR, '64', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('chain', XMLDB_TYPE_CHAR, '64', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('campaignid', XMLDB_KEY_FOREIGN, ['campaignid'], 'ose_campaign', ['id']);
+        $table->add_key('arbitrationid', XMLDB_KEY_FOREIGN, ['arbitrationid'], 'ose_arbitration', ['id']);
+        $table->add_key('agentid', XMLDB_KEY_FOREIGN, ['agentid'], 'ose_agent', ['id']);
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+        upgrade_mod_savepoint(true, 2026122002, 'ose');
+    }
+
+    if ($oldversion < 2026122005) {
+        // Justificatif de mission : attendu par la mission du catalogue, versé sur la ligne de l'agent.
+        $table = new xmldb_table('ose_mission');
+        $field = new xmldb_field('proofmode', XMLDB_TYPE_CHAR, '20', null, XMLDB_NOTNULL, null, null, 'c2group');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $table = new xmldb_table('ose_line');
+        $field = new xmldb_field('proofnote', XMLDB_TYPE_TEXT, null, null, null, null, null, 'changed');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026122005, 'ose');
+    }
+
+    if ($oldversion < 2026122006) {
+        // Sceau des arbitrages : version du contenu scellé et sceau de l'annulation.
+        $table = new xmldb_table('ose_arbitration');
+        $field = new xmldb_field('sealversion', XMLDB_TYPE_INTEGER, '2', null, XMLDB_NOTNULL, null, '1', 'seal');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $field = new xmldb_field('revokeseal', XMLDB_TYPE_CHAR, '64', null, XMLDB_NOTNULL, null, null, 'sealversion');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        // Pièces versées sur des lignes de déclaration supprimées avant la 0.22.0 : plus rien ne les
+        // rattache, elles sont retirées.
+        $sql = "SELECT f.id
+                  FROM {files} f
+             LEFT JOIN {ose_line} l ON l.id = f.itemid
+                 WHERE f.component = :component AND f.filearea = :filearea AND l.id IS NULL";
+        $fs = get_file_storage();
+        $rs = $DB->get_recordset_sql($sql, ['component' => 'mod_ose', 'filearea' => 'proof']);
+        foreach ($rs as $row) {
+            $fs->get_file_by_id($row->id)->delete();
+        }
+        $rs->close();
+        upgrade_mod_savepoint(true, 2026122006, 'ose');
+    }
+
+    if ($oldversion < 2026122007) {
+        // Version du paramétrage figée à la validation (audit R5, option A).
+        $table = new xmldb_table('ose_campaign');
+        $field = new xmldb_field('frozenversion', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'planoptions');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        // Campagnes déjà validées ou clôturées : la version en vigueur au moment de leur validation,
+        // lue au journal ; à défaut, la dernière version.
+        [$insql, $params] = $DB->get_in_or_equal(['validee', 'cloturee'], SQL_PARAMS_NAMED);
+        foreach ($DB->get_records_select('ose_campaign', "state $insql", $params, 'id', 'id, statetime') as $campaign) {
+            $validated = (int) $DB->get_field_sql(
+                "SELECT MAX(timecreated) FROM {ose_log}
+                  WHERE campaignid = :campaignid AND action = :action AND " . $DB->sql_like('detail', ':to'),
+                ['campaignid' => $campaign->id, 'action' => 'campaign_state_changed', 'to' => '%"to":"validee"%']
+            );
+            $version = $validated ? (int) $DB->get_field_sql(
+                'SELECT MAX(version) FROM {ose_config} WHERE campaignid = :campaignid AND timecreated <= :time',
+                ['campaignid' => $campaign->id, 'time' => $validated]
+            ) : 0;
+            if (!$version) {
+                $version = (int) $DB->get_field_sql(
+                    'SELECT MAX(version) FROM {ose_config} WHERE campaignid = :campaignid',
+                    ['campaignid' => $campaign->id]
+                );
+            }
+            $DB->set_field('ose_campaign', 'frozenversion', $version, ['id' => $campaign->id]);
+        }
+        upgrade_mod_savepoint(true, 2026122007, 'ose');
+    }
+
     return true;
 }

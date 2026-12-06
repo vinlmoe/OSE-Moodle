@@ -45,6 +45,9 @@ class campaign_calculator {
     /** Les trois jeux, jamais confondus. */
     const KINDS = [self::KIND_INITIAL, self::KIND_DECLARED, self::KIND_VALIDATED];
 
+    /** Jeux figés à la validation de la campagne, sur la version de paramétrage de ce moment. */
+    const FROZEN_KINDS = [self::KIND_INITIAL, self::KIND_VALIDATED];
+
     /** Réalisé de l'année. */
     const MODE_REALISED = 'realised';
 
@@ -131,6 +134,28 @@ class campaign_calculator {
      * @return array
      */
     private function period($agent, array $lines, string $mode): array {
+        $rows = $this->rows($agent, $lines, $mode);
+        $caps = $this->caps($agent, $lines, $rows);
+        $indicators = agent_calculator::synthesis_traces(
+            $this->evaluator,
+            $this->settings->content,
+            $agent,
+            new array_line_source($rows)
+        );
+        return ['caps' => $caps, 'indicators' => $indicators, 'lines' => $rows];
+    }
+
+    /**
+     * Lignes telles que les agrégats les lisent pour une période : champs de la ligne et attributs
+     * (rubrique, eqTD, compte, à confirmer, circuit). Le banc d'essai des formules les lit aussi,
+     * pour qu'un essai sur une ligne réelle voie ce que voit le calcul.
+     *
+     * @param \stdClass|array $agent Agent.
+     * @param array[] $lines Lignes préparées (prepare()).
+     * @param string $mode Période.
+     * @return array[]
+     */
+    public function rows($agent, array $lines, string $mode): array {
         $rows = [];
         foreach ($lines as $line) {
             $realised = $mode === self::MODE_REALISED;
@@ -151,14 +176,7 @@ class campaign_calculator {
                 : $this->circuit($line, $agent);
             $rows[] = $row;
         }
-        $caps = $this->caps($agent, $lines, $rows);
-        $indicators = agent_calculator::synthesis_traces(
-            $this->evaluator,
-            $this->settings->content,
-            $agent,
-            new array_line_source($rows)
-        );
-        return ['caps' => $caps, 'indicators' => $indicators, 'lines' => $rows];
+        return $rows;
     }
 
     /**

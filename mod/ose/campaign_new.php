@@ -15,8 +15,8 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Assistant de création d'une campagne, en quatre pages : libellé et dates ; campagne reprise,
- * barèmes et listes ; référentiels ; données d'amorçage. Les réponses de chaque étape sont gardées
+ * Assistant de création d'une campagne, en cinq pages : libellé et dates ; campagne reprise,
+ * barèmes et listes ; référentiels ; données d'amorçage ; récapitulatif. Les réponses de chaque étape sont gardées
  * en session : revenir en arrière ne perd rien, et rien n'est écrit avant la dernière page.
  *
  * @package   mod_ose
@@ -89,19 +89,21 @@ if ($form->no_submit_button_pressed()) {
     ose_wizard_keep($cm->id, $answers, $form->get_submitted_data());
     redirect(new moodle_url('/mod/ose/campaign_new.php', ['id' => $cm->id, 'step' => $step - 1]));
 }
+// Reprises cochées : seulement avec une campagne reprise, et seulement celles qui existent.
+$selected = [];
+$previouscampaign = !empty($answers['previousid']) ? ($campaigns[$answers['previousid']] ?? null) : null;
+if ($previouscampaign) {
+    foreach (campaign_seeder::options() as $key => $option) {
+        if ($option['available'] && !empty($answers['seed_' . $key])) {
+            $selected[] = $key;
+        }
+    }
+}
+
 if ($data = $form->get_data()) {
     $answers = ose_wizard_keep($cm->id, $answers, $data);
     if ($step < campaign_wizard_form::STEPS) {
         redirect(new moodle_url('/mod/ose/campaign_new.php', ['id' => $cm->id, 'step' => $step + 1]));
-    }
-
-    $selected = [];
-    if (!empty($answers['previousid'])) {
-        foreach (array_keys(campaign_seeder::options()) as $key) {
-            if (!empty($answers['seed_' . $key])) {
-                $selected[] = $key;
-            }
-        }
     }
     $campaign = campaign_manager::create($ose, (object) $answers, $selected);
     unset($SESSION->mod_ose_newcampaign[$cm->id]);
@@ -115,5 +117,37 @@ if ($data = $form->get_data()) {
 
 echo ose_page_header($cm, $context, get_string('newcampaign', 'mod_ose'));
 echo html_writer::tag('p', get_string('wizardprogress', 'mod_ose', ['step' => $step, 'total' => campaign_wizard_form::STEPS]));
+if ($step === 1) {
+    // Les dates saisies ici sont des jours : le rappel vaut tant que le fuseau du site n'est pas imposé.
+    echo \mod_ose\local\timezone_check::warning();
+}
+if ($step === campaign_wizard_form::STEP_RECAP) {
+    $counts = $previouscampaign ? campaign_seeder::preview($previouscampaign, $selected) : [];
+    echo $OUTPUT->render(new \mod_ose\output\wizard_recap(
+        $answers,
+        $previouscampaign ? format_string($previouscampaign->label) : '',
+        $counts
+    ));
+}
 $form->display();
 echo $OUTPUT->footer();
+
+/**
+ * Garde en session les réponses d'une étape.
+ *
+ * @param int $cmid Module de cours.
+ * @param array $answers Réponses déjà gardées.
+ * @param stdClass|null $data Données de l'étape.
+ * @return array Réponses à jour.
+ */
+function ose_wizard_keep(int $cmid, array $answers, ?stdClass $data): array {
+    global $SESSION;
+
+    foreach ((array) $data as $name => $value) {
+        if (!in_array($name, ['id', 'step', 'submitbutton', 'previousstep', 'sesskey'], true) && strpos($name, '_qf__') !== 0) {
+            $answers[$name] = $value;
+        }
+    }
+    $SESSION->mod_ose_newcampaign[$cmid] = $answers;
+    return $answers;
+}

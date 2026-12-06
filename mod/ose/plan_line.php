@@ -76,15 +76,19 @@ $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
 
 $form = new plan_line_form($pageurl, ['rules' => $rules, 'rubric' => $rubricid]);
-$form->set_data($params + ['lineid' => $lineid, 'rubric' => $rubricid]
+$form->set_data($params + ['lineid' => $lineid, 'rubric' => $rubricid, 'stamp' => $line ? plan_manager::stamp($line) : '']
     + ($line ? plan_line_form::defaults((array) json_decode((string) $line->data, true)) : []));
 if ($form->is_cancelled()) {
     redirect($returnurl);
 }
 if ($data = $form->get_data()) {
     $values = plan_line_form::values($data);
-    [$saved, $errors] = $line ? plan_manager::update($campaign, $line, $rules, $values)
-        : plan_manager::add($campaign, $agent, $rules, $rubricid, $values);
+    try {
+        [$saved, $errors] = $line ? plan_manager::update($campaign, $line, $rules, $values, (string) $data->stamp)
+            : plan_manager::add($campaign, $agent, $rules, $rubricid, $values);
+    } catch (moodle_exception $e) {
+        redirect($returnurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+    }
     if ($saved) {
         redirect($returnurl, get_string('planlinesaved', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
     }

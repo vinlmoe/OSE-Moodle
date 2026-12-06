@@ -74,7 +74,8 @@ $PAGE->set_heading(format_string($course->fullname));
 $title = get_string($forecastonly ? 'lineaddforecasttitle' : 'lineaddtitle', 'mod_ose', format_string($rubric['label']));
 $PAGE->set_title(format_string($ose->name) . ' - ' . $title);
 
-$stub = (object) ['rubric' => $rubricid, 'origin' => line_rules::ORIGIN_AGENT, 'data' => '', 'origdata' => ''];
+$stub = (object) ['campaignid' => $campaign->id, 'rubric' => $rubricid, 'origin' => line_rules::ORIGIN_AGENT, 'data' => '',
+    'origdata' => ''];
 $forced = $forecastonly ? $rules->forecast_only_values($rubricid) : [];
 $editable = array_values(array_diff($rules->editable_fields(
     $rubricid,
@@ -100,7 +101,8 @@ if ($data = $form->get_data()) {
             $incomplete ? \core\output\notification::NOTIFY_WARNING : \core\output\notification::NOTIFY_SUCCESS
         );
     }
-    \core\notification::error(implode(' ', $result->errors));
+    // Chaque erreur sous le champ fautif, comme celles du contrôle du formulaire.
+    $form->set_errors($result->errors);
 }
 
 echo ose_page_header($cm, $context, $title);

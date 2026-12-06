@@ -40,6 +40,7 @@ $PAGE->set_heading(get_string('cnecacheck', 'mod_ose'));
 
 $result = $code !== '' ? cneca::check($code) : null;
 
+$PAGE->add_body_class('ose-page');
 echo $OUTPUT->header();
 echo $OUTPUT->heading(get_string('cnecacheck', 'mod_ose'));
 $form = html_writer::start_tag('form', ['method' => 'get', 'action' => $PAGE->url->out_omit_querystring(),

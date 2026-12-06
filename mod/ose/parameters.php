@@ -31,6 +31,7 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\local\campaign_manager;
 use mod_ose\local\config\config_manager;
+use mod_ose\local\config\config_usage;
 use mod_ose\local\verification\vocabulary;
 
 $id = required_param('id', PARAM_INT);
@@ -69,9 +70,31 @@ $readonly = $closed || $version;
 $heading = get_string('parametersof', 'mod_ose', format_string($campaign->label));
 
 // Chargement d'un jeu livré, dans une campagne qui n'a encore aucun paramétrage.
-if ($preset !== '' && !$readonly && confirm_sesskey()) {
-    config_manager::apply_preset($campaign, $preset);
-    redirect($pageurl, get_string('configpresetloaded', 'mod_ose', $preset), null, \core\output\notification::NOTIFY_SUCCESS);
+// La page de confirmation dit ce qui va être créé : la première version et, s'il n'y en a pas,
+// les départements du jeu.
+if ($preset !== '' && !$readonly && isset(config_manager::presets()[$preset])) {
+    if ($confirm && confirm_sesskey()) {
+        try {
+            config_manager::apply_preset($campaign, $preset);
+        } catch (moodle_exception $e) {
+            redirect($pageurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+        }
+        redirect(
+            $pageurl,
+            get_string('configpresetloaded', 'mod_ose', $preset),
+            null,
+            \core\output\notification::NOTIFY_SUCCESS
+        );
+    }
+    $summary = config_manager::preset_summary($campaign, $preset);
+    echo ose_page_header($cm, $context, $heading);
+    echo $OUTPUT->confirm(
+        get_string('configpresetconfirm', 'mod_ose', (object) $summary),
+        new moodle_url($pageurl, ['preset' => $preset, 'confirm' => 1]),
+        $pageurl
+    );
+    echo $OUTPUT->footer();
+    die();
 }
 
 // Abandon du brouillon.
@@ -106,9 +129,14 @@ if ($delete !== '' && !$readonly && config_manager::get_item($content, $section,
         config_manager::save_draft($campaign, $USER->id, $new);
         redirect($pageurl, get_string('configitemdeleted', 'mod_ose', $delete), null, \core\output\notification::NOTIFY_SUCCESS);
     }
+    // L'administrateur sait ce qu'il touche avant de confirmer : formules et réglages qui nomment
+    // l'élément, lignes de déclaration qui en dépendent.
+    $usage = config_usage::count_references($content, $delete, $section);
+    $usage['lines'] = config_usage::count_lines($campaign->id, $content, $section, $delete);
+    $usage['id'] = $delete;
     echo ose_page_header($cm, $context, $heading);
     echo $OUTPUT->confirm(
-        get_string('configitemdeleteconfirm', 'mod_ose', $delete),
+        get_string('configitemdeleteconfirm', 'mod_ose', $delete) . ' ' . get_string('configusage', 'mod_ose', (object) $usage),
         new moodle_url($pageurl, ['delete' => $delete, 'confirm' => 1]),
         $pageurl
     );
@@ -139,12 +167,16 @@ if ($version) {
         echo $OUTPUT->single_button(
             new moodle_url($pageurl, ['preset' => $name]),
             get_string('configpresetload', 'mod_ose', $name),
-            'post',
+            'get',
             ['type' => single_button::BUTTON_PRIMARY]
         );
     }
 } else {
     echo html_writer::tag('p', get_string('configcurrentversion', 'mod_ose', $current), ['class' => 'text-muted']);
+    $frozen = \mod_ose\local\prefill\settings::frozen_version((int) $campaign->id);
+    if ($frozen) {
+        echo $OUTPUT->notification(get_string('configfrozennotice', 'mod_ose', $frozen), 'info', false);
+    }
 }
 
 echo html_writer::tag('p', get_string('configsection_' . $section . '_desc', 'mod_ose'));

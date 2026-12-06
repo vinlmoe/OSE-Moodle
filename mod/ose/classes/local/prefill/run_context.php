@@ -28,6 +28,9 @@ use mod_ose\local\source\batch_manager;
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class run_context {
+    /** @var int[] Lignes écartées depuis le dernier compte rendu, par rubrique absente du paramétrage. */
+    public $skipped = [];
+
     /** @var \stdClass Campagne. */
     public $campaign;
 
@@ -135,6 +138,9 @@ class run_context {
 
         $fields = $this->settings->fields($rubric, $data);
         if ($fields === null) {
+            // Rubrique absente du paramétrage : la ligne n'est pas écrite, mais elle est comptée et
+            // annoncée sur la page du préremplissage.
+            $this->skipped[$rubric] = ($this->skipped[$rubric] ?? 0) + 1;
             return null;
         }
         $eqtd = $this->settings->eqtd($rubric, $fields, $agent);

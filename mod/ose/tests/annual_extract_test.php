@@ -235,7 +235,12 @@ final class annual_extract_test extends \advanced_testcase {
         $this->assertStringContainsString('<!DOCTYPE html>', (string) $zip->getFromIndex(0));
         $zip->close();
 
+        // Une archive part toujours en tâche de fond, même sous le seuil (audit D6).
         $export = export_manager::request($this->campaign, export_manager::KIND_EXTRACTS, 0, 2);
+        $this->assertSame(export_manager::STATE_PENDING, $export->state);
+        $this->assertCount(1, \core\task\manager::get_adhoc_tasks(\mod_ose\task\generate_export::class));
+        $this->runAdhocTasks(\mod_ose\task\generate_export::class);
+        $export = $DB->get_record('ose_export', ['id' => $export->id]);
         $this->assertSame(export_manager::STATE_DONE, $export->state);
         $this->assertSame(2, (int) $export->agents);
         $this->assertStringEndsWith('.zip', $export->filename);

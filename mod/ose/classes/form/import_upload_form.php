@@ -20,6 +20,8 @@ defined('MOODLE_INTERNAL') || die();
 
 require_once($CFG->libdir . '/formslib.php');
 
+use mod_ose\local\import\table_reader;
+
 /**
  * Dépôt d'un fichier à importer, ou collage de son contenu.
  *
@@ -60,8 +62,26 @@ class import_upload_form extends \moodleform {
      */
     public function validation($data, $files) {
         $errors = parent::validation($data, $files);
-        if (trim($data['pasted'] ?? '') === '' && !$this->draft_file((int) ($data['importfile'] ?? 0))) {
+        $file = $this->draft_file((int) ($data['importfile'] ?? 0));
+        if (trim($data['pasted'] ?? '') === '' && !$file) {
             $errors['pasted'] = get_string('error:importnofile', 'mod_ose');
+            return $errors;
+        }
+        // Un fichier illisible ou vide est signalé sous son champ, le formulaire restant à l'écran :
+        // pas de page d'erreur, et l'utilisateur dépose aussitôt le bon fichier.
+        try {
+            if ($file) {
+                $path = $file->copy_content_to_temp('mod_ose');
+                try {
+                    table_reader::read_file($path, $file->get_filename());
+                } finally {
+                    @unlink($path);
+                }
+            } else {
+                table_reader::read_text((string) $data['pasted']);
+            }
+        } catch (\moodle_exception $error) {
+            $errors[$file ? 'importfile' : 'pasted'] = $error->getMessage();
         }
         return $errors;
     }

@@ -52,9 +52,6 @@ class record_manager {
     /** Rubriques du dossier permanent quand le paramétrage ne les nomme pas. */
     const DEFAULT_RUBRICS = ['formations', 'expertises'];
 
-    /** @var array Campagnes lues, par identifiant. */
-    private static $campaigns = [];
-
     /**
      * Rubriques du dossier permanent : variable « rubriques_permanentes » (« aucune » le
      * désactive), formations et expertises si le paramétrage ne la définit pas ; seules les
@@ -184,17 +181,21 @@ class record_manager {
     public static function campaign(int $campaignid): ?\stdClass {
         global $DB;
 
-        if (!array_key_exists($campaignid, self::$campaigns)) {
-            self::$campaigns[$campaignid] = $DB->get_record('ose_campaign', ['id' => $campaignid]) ?: null;
+        // Cache de la requête, et non propriété statique : une tâche longue relit les dates changées.
+        $cache = \cache::make_from_params(\cache_store::MODE_REQUEST, 'mod_ose', 'recordcampaigns');
+        $campaign = $cache->get($campaignid);
+        if ($campaign === false) {
+            $campaign = $DB->get_record('ose_campaign', ['id' => $campaignid]) ?: 0;
+            $cache->set($campaignid, $campaign);
         }
-        return self::$campaigns[$campaignid];
+        return $campaign ?: null;
     }
 
     /**
      * Oublie les campagnes lues (tests, changement de dates).
      */
     public static function reset_cache(): void {
-        self::$campaigns = [];
+        \cache::make_from_params(\cache_store::MODE_REQUEST, 'mod_ose', 'recordcampaigns')->purge();
     }
 
     /**
@@ -324,6 +325,7 @@ class record_manager {
      * @param int $userid Auteur.
      * @param bool $direction Saisie par la direction.
      * @param \stdClass|null $record Entrée modifiée, nulle pour un ajout.
+     * @param int|null $stamp Date de dernière modification lue à l'affichage (nul : non contrôlée).
      * @return \stdClass Entrée enregistrée.
      */
     public static function save(
@@ -335,7 +337,98 @@ class record_manager {
         int $enddate,
         int $userid,
         bool $direction,
-        ?\stdClass $record = null
+        ?\stdClass $record = null,
+        ?int $stamp = null
+    ): \stdClass {
+        if ($record) {
+            return self::locked((int) $record->id, function () use (
+                $campaign,
+                $agent,
+                $rubricid,
+                $data,
+                $startdate,
+                $enddate,
+                $userid,
+                $direction,
+                $record,
+                $stamp
+): \stdClass {
+                return self::write(
+                    $campaign,
+                    $agent,
+                    $rubricid,
+                    $data,
+                    $startdate,
+                    $enddate,
+                    $userid,
+                    $direction,
+                    self::fresh($record, $stamp)
+                );
+            });
+        }
+        return self::write($campaign, $agent, $rubricid, $data, $startdate, $enddate, $userid, $direction, null);
+    }
+
+    /**
+     * Exécute une action sous le verrou d'une entrée : deux mises à jour simultanées ne s'écrasent pas.
+     *
+     * @param int $recordid Entrée.
+     * @param callable $action Action.
+     * @return mixed Ce que rend l'action.
+     */
+    private static function locked(int $recordid, callable $action) {
+        $lock = \core\lock\lock_config::get_lock_factory('mod_ose_record')->get_lock('ose_record_' . $recordid, 10);
+        if (!$lock) {
+            throw new \moodle_exception('error:recordstale', 'mod_ose');
+        }
+        try {
+            return $action();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Entrée relue sous le verrou ; refusée si elle a changé depuis l'affichage.
+     *
+     * @param \stdClass $record Entrée lue à l'affichage ou à la requête.
+     * @param int|null $stamp Date de dernière modification lue à l'affichage (nul : celle de $record).
+     * @return \stdClass
+     */
+    private static function fresh(\stdClass $record, ?int $stamp = null): \stdClass {
+        global $DB;
+
+        $current = $DB->get_record('ose_record', ['id' => $record->id], '*', MUST_EXIST);
+        if ((int) $current->timemodified !== ($stamp ?? (int) $record->timemodified)) {
+            throw new \moodle_exception('error:recordstale', 'mod_ose');
+        }
+        return $current;
+    }
+
+    /**
+     * Écrit une entrée (voir save()).
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass $agent Personne.
+     * @param string $rubricid Rubrique.
+     * @param array $data Données.
+     * @param int $startdate Début.
+     * @param int $enddate Fin.
+     * @param int $userid Auteur.
+     * @param bool $direction Saisie par la direction.
+     * @param \stdClass|null $record Entrée relue, nulle pour un ajout.
+     * @return \stdClass
+     */
+    private static function write(
+        \stdClass $campaign,
+        \stdClass $agent,
+        string $rubricid,
+        array $data,
+        int $startdate,
+        int $enddate,
+        int $userid,
+        bool $direction,
+        ?\stdClass $record
     ): \stdClass {
         global $DB;
 
@@ -406,21 +499,24 @@ class record_manager {
      * @param int $userid Auteur.
      */
     public static function validate(\stdClass $campaign, \stdClass $record, int $userid): void {
-        global $DB;
+        self::locked((int) $record->id, function () use ($campaign, $record, $userid): void {
+            global $DB;
 
-        if ($record->state !== self::STATE_ACTIVE || !empty($record->validated)) {
-            throw new \moodle_exception('error:recordlocked', 'mod_ose');
-        }
-        $now = time();
-        $before = self::snapshot($record);
-        $transaction = $DB->start_delegated_transaction();
-        $record->validated = $now;
-        $record->validatedby = $userid;
-        $record->timemodified = $now;
-        $record->usermodified = $userid;
-        $DB->update_record('ose_record', $record);
-        self::trace($campaign, $record, 'validate', $before, $userid, $now);
-        $transaction->allow_commit();
+            $record = self::fresh($record);
+            if ($record->state !== self::STATE_ACTIVE || !empty($record->validated)) {
+                throw new \moodle_exception('error:recordlocked', 'mod_ose');
+            }
+            $now = time();
+            $before = self::snapshot($record);
+            $transaction = $DB->start_delegated_transaction();
+            $record->validated = $now;
+            $record->validatedby = $userid;
+            $record->timemodified = $now;
+            $record->usermodified = $userid;
+            $DB->update_record('ose_record', $record);
+            self::trace($campaign, $record, 'validate', $before, $userid, $now);
+            $transaction->allow_commit();
+        });
     }
 
     /**
@@ -470,20 +566,24 @@ class record_manager {
         int $userid,
         bool $direction
     ): void {
-        global $DB;
+        self::locked((int) $record->id, function () use ($campaign, $record, $state, $action, $userid, $direction): void {
+            global $DB;
 
-        if (!self::can_edit($record, $direction) || $record->state === $state) {
-            throw new \moodle_exception('error:recordlocked', 'mod_ose');
-        }
-        $now = time();
-        $before = self::snapshot($record);
-        $transaction = $DB->start_delegated_transaction();
-        $record->state = $state;
-        $record->timemodified = $now;
-        $record->usermodified = $userid;
-        $DB->update_record('ose_record', $record);
-        self::trace($campaign, $record, $action, $before, $userid, $now);
-        $transaction->allow_commit();
+            // Relue sous le verrou : l'état a pu changer depuis la page de confirmation.
+            $record = self::fresh($record);
+            if (!self::can_edit($record, $direction) || $record->state === $state) {
+                throw new \moodle_exception('error:recordlocked', 'mod_ose');
+            }
+            $now = time();
+            $before = self::snapshot($record);
+            $transaction = $DB->start_delegated_transaction();
+            $record->state = $state;
+            $record->timemodified = $now;
+            $record->usermodified = $userid;
+            $DB->update_record('ose_record', $record);
+            self::trace($campaign, $record, $action, $before, $userid, $now);
+            $transaction->allow_commit();
+        });
     }
 
     /**
@@ -538,6 +638,14 @@ class record_manager {
         journal::add((int) $campaign->oseid, (int) $campaign->id, 'record_' . $action, 'record', (int) $record->id, [
             'rubric' => $record->rubric, 'person' => trim($record->lastname . ' ' . $record->firstname),
             'origin' => $record->origin, 'before' => $before, 'after' => $after], $userid);
+        \mod_ose\event\referential_changed::fire(
+            (int) $campaign->oseid,
+            $campaign,
+            'records',
+            $action,
+            1,
+            (string) $record->rubric
+        );
     }
 
     /**

@@ -318,13 +318,16 @@ class source_changes {
         if (!$agent->userid || (int) $agent->userid !== $userid) {
             throw new \moodle_exception('error:linenotyours', 'mod_ose');
         }
-        if ($change->state !== self::STATE_PENDING) {
-            throw new \moodle_exception('error:changedecided', 'mod_ose');
-        }
         $apply = $apply && $change->kind === self::KIND_CHANGED;
         return declaration_manager::locked((int) $agent->id, function () use ($campaign, $change, $agent, $apply, $userid) {
             global $DB;
 
+            // Relu sous le verrou : un second envoi (double clic, autre onglet) trouve le changement
+            // déjà décidé et est refusé, au lieu de rejouer la reprise des valeurs.
+            $change = $DB->get_record('ose_line_change', ['id' => $change->id], '*', MUST_EXIST);
+            if ($change->state !== self::STATE_PENDING) {
+                throw new \moodle_exception('error:changedecided', 'mod_ose');
+            }
             if ($apply) {
                 $declaration = declaration_manager::get((int) $campaign->id, (int) $agent->id);
                 if (declaration_manager::mode($campaign, $declaration) !== declaration_manager::MODE_FULL) {
@@ -364,6 +367,17 @@ class source_changes {
             journal::add($campaign->oseid, $campaign->id, 'line_source_' . $state, 'line_change', $change->id, [
                 'agentid' => (int) $agent->id, 'ref' => $change->ref]);
             $transaction->allow_commit();
+            $declaration = declaration_manager::get((int) $campaign->id, (int) $agent->id);
+            if ($declaration) {
+                // La décision de l'agent sur un changement de source se lit dans les journaux standard.
+                declaration_manager::trigger(
+                    \mod_ose\event\line_source_decided::class,
+                    $campaign,
+                    $agent,
+                    $declaration,
+                    ['ref' => $change->ref, 'decision' => $state]
+                );
+            }
             return $DB->get_record('ose_line_change', ['id' => $change->id], '*', MUST_EXIST);
         });
     }

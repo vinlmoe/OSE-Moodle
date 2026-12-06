@@ -231,6 +231,36 @@ class cneca {
     }
 
     /**
+     * Données du gabarit mod_ose/cneca_table : en-têtes, lignes (sous-totaux en gras), valeurs à une
+     * décimale, « – » pour zéro ; la ligne « Non classé » est masquée si elle est nulle.
+     *
+     * @param array $table Tableau (table()).
+     * @param string $caption Légende.
+     * @return array
+     */
+    public static function template(array $table, string $caption = ''): array {
+        $vocabulary = vocabulary::class;
+        $columns = [];
+        foreach ($table['columns'] as $label) {
+            $columns[] = ['label' => $label];
+        }
+        $rows = [];
+        foreach ($table['rows'] as $row => [$label, $axis]) {
+            if ($row === $vocabulary::CNECA_UNCLASSIFIED && $table['cells'][$row][$vocabulary::CNECA_TOTAL]->is_zero()) {
+                continue;
+            }
+            $cells = [];
+            foreach (array_keys($table['columns']) as $column) {
+                $cells[] = ['value' => self::format($table['cells'][$row][$column]),
+                    'key' => $row . '|' . $column];
+            }
+            $rows[] = ['label' => $label, 'subtotal' => $axis === $vocabulary::AXIS_SUBTOTAL, 'cells' => $cells];
+        }
+        return ['caption' => $caption, 'activity' => get_string('cnecaactivity', 'mod_ose'), 'columns' => $columns,
+            'rows' => $rows];
+    }
+
+    /**
      * Valeur imprimée d'une cellule : une décimale, « – » pour zéro.
      *
      * @param decimal $value Valeur.
@@ -249,7 +279,7 @@ class cneca {
      * @return array Tableau, avec output (agent_output).
      */
     public static function for_agent(\stdClass $agent, ?campaign_calculator $calculator = null): array {
-        $calculator = $calculator ?? new campaign_calculator(new settings((int) $agent->campaignid));
+        $calculator = $calculator ?? new campaign_calculator(settings::of_record((int) $agent->campaignid));
         $output = agent_output::compute($calculator, $agent);
         return self::table($output) + ['output' => $output];
     }
@@ -277,6 +307,9 @@ class cneca {
 
     /**
      * Édite le tableau conforme d'un agent : code de vérification, empreinte et PDF conservé.
+     * Une édition de mêmes chiffres (même empreinte), dont le PDF est conservé, est reprise telle
+     * quelle : rééditer un tableau inchangé ne multiplie ni les codes de vérification ni les
+     * fichiers, et un export relancé après une panne ne crée pas de doublon.
      *
      * @param \stdClass $campaign Campagne.
      * @param \stdClass $agent Agent.
@@ -286,7 +319,24 @@ class cneca {
     public static function issue(\stdClass $campaign, \stdClass $agent, int $userid): \stdClass {
         global $DB;
 
+        // Une édition certifiée engage l'établissement : pas avant que les OSE ne puissent être édités.
+        if (!in_array($campaign->state, individual::STATES, true)) {
+            throw new \moodle_exception('error:cnecanotyet', 'mod_ose');
+        }
+
         $table = self::for_agent($agent);
+        $context = campaign_manager::context((int) $campaign->oseid);
+        $editions = $DB->get_records(
+            'ose_cneca_edition',
+            ['campaignid' => $campaign->id, 'agentid' => $agent->id, 'hash' => self::hash($table)],
+            'timecreated DESC, id DESC'
+        );
+        $filename = self::filename($campaign, $agent);
+        foreach ($editions as $edition) {
+            if (get_file_storage()->file_exists($context->id, 'mod_ose', self::AREA, $edition->id, '/', $filename)) {
+                return $edition;
+            }
+        }
         do {
             $token = bin2hex(random_bytes(16));
         } while ($DB->record_exists('ose_cneca_edition', ['token' => $token]));
@@ -294,7 +344,6 @@ class cneca {
             'hash' => self::hash($table), 'userid' => $userid, 'timecreated' => time()];
         $edition->id = $DB->insert_record('ose_cneca_edition', $edition);
         $pdf = new \mod_ose\pdf\cneca_pdf($campaign, $agent, $table, $edition);
-        $context = campaign_manager::context((int) $campaign->oseid);
         get_file_storage()->create_file_from_string([
             'contextid' => $context->id, 'component' => 'mod_ose', 'filearea' => self::AREA, 'itemid' => $edition->id,
             'filepath' => '/', 'filename' => self::filename($campaign, $agent), 'userid' => $userid,
@@ -383,7 +432,7 @@ class cneca {
             '*',
             MUST_EXIST
         );
-        $structure = self::structure(new settings((int) $campaign->id));
+        $structure = self::structure(settings::of_record((int) $campaign->id));
         if (
             ($structure['rows'][$rowid][1] ?? '') !== vocabulary::AXIS_ROW || !isset($structure['columns'][$colid])
                 || $colid === vocabulary::CNECA_TOTAL

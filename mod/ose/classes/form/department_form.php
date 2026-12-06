@@ -44,8 +44,14 @@ class department_form extends \moodleform {
         $mform->addElement('text', 'name', get_string('deptname', 'mod_ose'), ['maxlength' => 100, 'size' => 40]);
         $mform->setType('name', PARAM_TEXT);
         $mform->addRule('name', null, 'required', null, 'client');
-        $mform->addElement('text', 'campus', get_string('campus', 'mod_ose'), ['maxlength' => 20, 'size' => 20]);
-        $mform->setType('campus', PARAM_TEXT);
+        list_choice::add(
+            $mform,
+            'campus',
+            get_string('campus', 'mod_ose'),
+            $this->_customdata['campuses'] ?? [],
+            (string) ($this->_customdata['dept']->campus ?? ''),
+            20
+        );
         $mform->addElement('text', 'sortorder', get_string('deptsortorder', 'mod_ose'), ['size' => 5]);
         $mform->setType('sortorder', PARAM_INT);
 
@@ -73,6 +79,11 @@ class department_form extends \moodleform {
         if (!empty($data['head1']) && $data['head1'] == ($data['head2'] ?? 0)) {
             $errors['head2'] = get_string('error:deptsamehead', 'mod_ose');
         }
+        $errors += \mod_ose\local\agent_manager::check_lists(
+            ['campus' => $this->_customdata['campuses'] ?? []],
+            (object) ['campus' => $data['campus'] ?? ''],
+            $this->_customdata['dept'] ?? null
+        );
         return $errors;
     }
 }

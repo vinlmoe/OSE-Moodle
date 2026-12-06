@@ -309,23 +309,37 @@ class controls {
         return \core_text::substr(implode(' · ', $values), 0, 200);
     }
 
+    /** Tris de la synthèse par agent : clé => expression SQL (alias sans NULL). */
+    const SUMMARY_SORTS = ['name' => 'a.lastname', 'total' => 'totalsort'];
+
     /**
      * Synthèse par agent : nombre de lignes et eqTD par rubrique, comparaison avec la campagne précédente.
      *
      * @param int $limitfrom Début.
      * @param int $limitnum Nombre.
+     * @param string $sort Clé de SUMMARY_SORTS.
+     * @param string $dir ASC ou DESC.
      * @return array [agents (\stdClass : id, name, rubrics [rubrique => [count, eqtd]], total, previous, diff, percent), total].
      */
-    public function summary(int $limitfrom = 0, int $limitnum = 0): array {
+    public function summary(int $limitfrom = 0, int $limitnum = 0, string $sort = 'name', string $dir = 'ASC'): array {
         global $DB;
 
         $campaignid = (int) $this->campaign->id;
         $total = $DB->count_records('ose_agent', ['campaignid' => $campaignid, 'included' => 1]);
-        $agents = $DB->get_records(
-            'ose_agent',
-            ['campaignid' => $campaignid, 'included' => 1],
-            'lastname, firstname, id',
-            'id, hrid, userid, lastname, firstname',
+        $order = self::SUMMARY_SORTS[$sort] ?? self::SUMMARY_SORTS['name'];
+        $dir = $dir === 'DESC' ? 'DESC' : 'ASC';
+        // Le total trié est celui du préremplissage ; un agent sans ligne compte pour zéro, pour
+        // que l'ordre ne dépende pas de la place des NULL selon la base.
+        $agents = $DB->get_records_sql(
+            "SELECT a.id, a.hrid, a.userid, a.lastname, a.firstname, COALESCE(t.total, 0) AS totalsort
+               FROM {ose_agent} a
+          LEFT JOIN (SELECT agentid, SUM(eqtd) AS total
+                       FROM {ose_prefill_line}
+                      WHERE campaignid = :linecampaignid
+                   GROUP BY agentid) t ON t.agentid = a.id
+              WHERE a.campaignid = :campaignid AND a.included = 1
+           ORDER BY $order $dir, a.lastname $dir, a.firstname $dir, a.id $dir",
+            ['linecampaignid' => $campaignid, 'campaignid' => $campaignid],
             $limitfrom,
             $limitnum
         );

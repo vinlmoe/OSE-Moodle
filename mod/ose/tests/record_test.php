@@ -256,7 +256,37 @@ final class record_test extends \advanced_testcase {
 
         // En attente : l'agent la modifie encore.
         $values['heures'] = '12';
+        $shown = (int) $entry->timemodified;
         $entry = $this->save($huet, 'expertises', $values, make_timestamp(2026, 9, 1), 0, false, $entry);
+
+        // Deux onglets : l'envoi parti d'une version déjà remplacée est refusé (audit T2).
+        $DB->set_field('ose_record', 'timemodified', $shown + 1, ['id' => $entry->id]);
+        [$data, $start, $end] = record_manager::check(
+            $this->settings,
+            'expertises',
+            ['heures' => '15'] + $values,
+            make_timestamp(2026, 9, 1),
+            0
+        );
+        try {
+            record_manager::save(
+                $this->second,
+                $huet,
+                'expertises',
+                $data,
+                $start,
+                $end,
+                (int) $huet->userid,
+                false,
+                $entry,
+                $shown
+            );
+            $this->fail('Une version périmée ne recouvre pas l\'entrée.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:recordstale', $e->errorcode);
+        }
+        $entry = $DB->get_record('ose_record', ['id' => $entry->id]);
+        $this->assertStringContainsString('"12"', $entry->data);
 
         // La direction valide : l'agent ne peut plus ni la modifier ni la supprimer.
         record_manager::validate($this->second, $entry, $admin);

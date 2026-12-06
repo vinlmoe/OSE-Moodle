@@ -30,7 +30,8 @@ use mod_ose\local\source\batch_manager;
  * « arbitrage du validateur » ; elle est réappliquée à chaque nouvelle génération.
  *
  * - P1 : congé, repères d'eqTD (cours planifiés sur la période, forfait hebdomadaire) ;
- * - P2 : surcharge RH en clinique, écart des heures de l'agent à la moyenne de son service ;
+ * - P2 : surcharge RH ; les heures relèvent du contexte de surcharge, quel que soit le service, et le
+ *   repère clinique (écart des heures de l'agent à la moyenne de son service) n'est qu'une aide ;
  * - P3 : TC de la période d'été à convertir ;
  * - P4 : séances non décomptées signalées pour un statut (soutenances, examens blancs) ;
  * - P5 : agent à faible activité, à exclure ou à garder.
@@ -116,17 +117,18 @@ class proposals {
                 $end = date('Y-m-d', (int) $agent->leaveend);
                 $planned = 0.0;
                 foreach ($mine as $line) {
-                    $date = (string) ($line->data['date'] ?? '');
+                    $date = (string) ($line->data[$settings->field_id('date')] ?? '');
                     if ($line->rubric === line_builder::TEACHING && $date >= $start && $date <= $end) {
                         $planned += (float) $line->eqtd;
                     }
                 }
                 $days = intdiv((int) $agent->leaveend - (int) $agent->leavestart, DAYSECS) + 1;
-                $weekly = round((float) $settings->number('conge_repere_semaine') * $days / 7, 2);
+                $weekly = round((float) $settings->number('conge_repere_semaine') * $days / 7, 4);
                 self::upsert($context, $agent, self::P1, 'p1:' . $agentid, ['start' => $start, 'end' => $end,
-                    'days' => $days, 'planned' => round($planned, 2), 'weekly' => $weekly], 0);
+                    'days' => $days, 'planned' => round($planned, 4), 'weekly' => $weekly], 0);
             }
-            // P2 : surcharge RH, par service clinique.
+            // P2 : repère de surcharge, par service clinique ; les lignes du contexte de surcharge
+            // se tranchent, elles, dans l'arbitrage par règle quel que soit le service.
             $coef = $settings->number('surcharge_coef');
             foreach ($services as $service => $hours) {
                 if (!isset($hours[$agentid]) || $coef === null) {
@@ -136,8 +138,8 @@ class proposals {
                 $excess = $hours[$agentid] - $mean;
                 if ($excess > 0) {
                     self::upsert($context, $agent, self::P2, 'p2:' . $agentid . ':' . substr(sha1((string) $service), 0, 16), [
-                        'service' => (string) $service, 'hours' => round($hours[$agentid], 2), 'mean' => round($mean, 2),
-                        'excess' => round($excess, 2), 'benchmark' => round($excess * $coef, 2)], 0);
+                        'service' => (string) $service, 'hours' => round($hours[$agentid], 4), 'mean' => round($mean, 4),
+                        'excess' => round($excess, 4), 'benchmark' => round($excess * $coef, 4)], 0);
                 }
             }
             // P3 : TC de la période d'été.
@@ -146,18 +148,19 @@ class proposals {
                 $refs = [];
                 $hours = 0.0;
                 foreach ($mine as $line) {
-                    $date = (string) ($line->data['date'] ?? '');
+                    $date = (string) ($line->data[$settings->field_id('date')] ?? '');
                     if (
-                        ($line->data['type_heure'] ?? '') === $summer[0] && hp_controls::in_period($date, $summer[1], $summer[2])
+                        ($line->data[$settings->field_id('type_heure')] ?? '') === $summer[0]
+                            && hp_controls::in_period($date, $summer[1], $summer[2])
                             && !isset($covered[$line->ref])
                     ) {
                         $refs[] = $line->ref;
-                        $hours += (float) ($line->data['heures'] ?? 0);
+                        $hours += (float) ($line->data[$settings->field_id('heures')] ?? 0);
                     }
                 }
                 if ($refs) {
                     self::upsert($context, $agent, self::P3, 'p3:' . $agentid . ':' . sha1(implode(',', $refs)), [
-                        'refs' => $refs, 'hours' => round($hours, 2), 'from' => $summer[0],
+                        'refs' => $refs, 'hours' => round($hours, 4), 'from' => $summer[0],
                         'to' => $settings->text('tc_ete_type')], count($refs));
                 }
             }
@@ -181,7 +184,7 @@ class proposals {
                     $total += (float) $line->eqtd;
                 }
                 if ($total < $threshold) {
-                    self::upsert($context, $agent, self::P5, 'p5:' . $agentid, ['total' => round($total, 2),
+                    self::upsert($context, $agent, self::P5, 'p5:' . $agentid, ['total' => round($total, 4),
                         'threshold' => $threshold], 0);
                 }
             }
@@ -369,7 +372,11 @@ class proposals {
         $flags = [line_builder::FLAG_ARBITRATED];
         switch ($proposal->kind) {
             case self::P2:
-                $hours = $proposal->value !== null ? (float) $proposal->value : (float) $data['excess'];
+                if ($proposal->value === null) {
+                    // Proposition acceptée avant que la valeur ne soit exigée : rien n'est appliqué d'office.
+                    return;
+                }
+                $hours = \mod_ose\local\calc\decimal::of((string) $proposal->value)->to_string();
                 $context->store(
                     $agent,
                     line_builder::TEACHING,
@@ -377,7 +384,7 @@ class proposals {
                     'P2',
                     null,
                     generator::ORIGIN_PROPOSAL,
-                    ['intitule' => $data['service'], 'heures' => (string) round($hours, 2),
+                    ['intitule' => $data['service'], 'heures' => $hours,
                     'type_heure' => $settings->text('s2_type_defaut'), 'contexte' => $settings->text('contexte_surcharge'),
                     'realise' => $settings->text('realise_defaut'), 'commentaire' => $mention],
                     $flags,
@@ -450,10 +457,11 @@ class proposals {
      * @param int[] $ids Propositions.
      * @param string $action « accept » ou « dismiss ».
      * @param string $reason Motif, obligatoire.
-     * @param float|null $value Valeur retenue (P1, P2), nulle pour garder celle proposée.
+     * @param float[] $values Valeur retenue par proposition (P1, P2) : obligatoire pour les accepter, le repère
+     *                        n'étant qu'une aide (règles particulières jamais appliquées d'office).
      * @return int Nombre de propositions décidées.
      */
-    public static function decide(\stdClass $campaign, array $ids, string $action, string $reason, ?float $value = null): int {
+    public static function decide(\stdClass $campaign, array $ids, string $action, string $reason, array $values = []): int {
         global $DB, $USER;
 
         if (!in_array($action, [self::ACTION_ACCEPT, self::ACTION_DISMISS], true)) {
@@ -480,20 +488,48 @@ class proposals {
             'id ASC'
         );
         $published = publisher::published_agents((int) $campaign->id);
+        if ($action === self::ACTION_ACCEPT) {
+            foreach ($records as $proposal) {
+                $value = $values[$proposal->id] ?? null;
+                if (
+                    in_array($proposal->kind, self::WITH_VALUE, true) && ($value === null || $value < 0
+                        || ($proposal->kind === self::P2 && $value <= 0))
+                ) {
+                    // Le validateur fixe lui-même l'eqTD de congé ou les heures reconnues.
+                    throw new \moodle_exception('error:prefillvaluerequired', 'mod_ose');
+                }
+            }
+        }
         $decided = [];
         $transaction = $DB->start_delegated_transaction();
         foreach ($records as $proposal) {
             if (isset($published[$proposal->agentid])) {
                 continue;
             }
-            $proposal->state = $action === self::ACTION_ACCEPT ? self::STATE_ACCEPTED : self::STATE_DISMISSED;
+            $now = time();
+            $state = $action === self::ACTION_ACCEPT ? self::STATE_ACCEPTED : self::STATE_DISMISSED;
+            $value = $action === self::ACTION_ACCEPT && in_array($proposal->kind, self::WITH_VALUE, true)
+                ? (float) $values[$proposal->id] : null;
+            // Mise à jour conditionnelle : une proposition tranchée entre-temps par un autre n'est pas reprise.
+            $DB->execute("UPDATE {ose_prefill_proposal}
+                             SET state = :state, reason = :reason, value = :value, decidedby = :userid,
+                                 timedecided = :now1, timemodified = :now2
+                           WHERE id = :id AND state = :pending", ['state' => $state, 'reason' => $reason, 'value' => $value,
+                'userid' => $USER->id, 'now1' => $now, 'now2' => $now, 'id' => $proposal->id,
+                'pending' => self::STATE_PENDING]);
+            $current = $DB->get_record('ose_prefill_proposal', ['id' => $proposal->id], 'id, state, decidedby, timedecided');
+            if (
+                $current->state !== $state || (int) $current->decidedby !== (int) $USER->id
+                    || (int) $current->timedecided !== $now
+            ) {
+                continue;
+            }
+            $proposal->state = $state;
             $proposal->reason = $reason;
-            $proposal->value = $action === self::ACTION_ACCEPT && in_array($proposal->kind, self::WITH_VALUE, true)
-                ? $value : null;
+            $proposal->value = $value;
             $proposal->decidedby = $USER->id;
-            $proposal->timedecided = time();
-            $proposal->timemodified = time();
-            $DB->update_record('ose_prefill_proposal', $proposal);
+            $proposal->timedecided = $now;
+            $proposal->timemodified = $now;
             if ($proposal->state === self::STATE_ACCEPTED) {
                 self::accept_effects($context, $proposal);
             }
@@ -532,9 +568,19 @@ class proposals {
         $data = (array) json_decode((string) $proposal->data, true);
         switch ($proposal->kind) {
             case self::P1:
-                $eqtd = $proposal->value !== null ? (float) $proposal->value : (float) $data['weekly'];
+                if ($proposal->value === null) {
+                    break;
+                }
+                $eqtd = (float) $proposal->value;
                 $DB->update_record('ose_agent', (object) ['id' => $proposal->agentid, 'leaveeqtd' => $eqtd,
                     'timemodified' => time(), 'usermodified' => $USER->id]);
+                // Le validateur a fixé ce congé : le jeu validé le retient aussi, comme un arbitrage P1.
+                $record = \mod_ose\local\verification\verification_manager::agent_record(
+                    (int) $proposal->campaignid,
+                    (int) $proposal->agentid
+                );
+                $DB->update_record('ose_verif_agent', (object) ['id' => $record->id,
+                    'leaveeqtd' => \mod_ose\local\calc\decimal::of((string) $proposal->value)->stored(), 'timemodified' => time()]);
                 \mod_ose\local\calc\result_store::refresh_agent((int) $proposal->campaignid, (int) $proposal->agentid);
                 break;
             case self::P5:

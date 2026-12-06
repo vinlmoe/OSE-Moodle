@@ -63,6 +63,14 @@ class declaration_line_form extends \moodleform {
         $trainingfield = (string) $line->rubric === ($rules->settings->text('rubrique_formations') ?: 'formations')
             && \mod_ose\local\activity\training::types($rules->settings->content)
             ? ($rules->settings->text('champ_formation') ?: 'formation') : '';
+        // Mission : le libellé rattache la ligne au catalogue (et à son justificatif) ; les missions
+        // de la campagne sont proposées, la saisie reste libre.
+        $missions = [];
+        if ((string) $line->rubric === \mod_ose\local\prefill\line_builder::MISSIONS && !empty($line->campaignid)) {
+            foreach (\mod_ose\local\activity\mission_manager::missions((int) $line->campaignid) as $mission) {
+                $missions[] = (string) $mission->label;
+            }
+        }
         foreach ($rules->settings->rubric((string) $line->rubric)['fields'] as $field) {
             $name = self::PREFIX . $field['id'];
             $label = format_string($field['label']);
@@ -82,6 +90,13 @@ class declaration_line_form extends \moodleform {
                     $options .= \html_writer::tag('option', '', ['value' => $value]);
                 }
                 $mform->addElement('html', \html_writer::tag('datalist', $options, ['id' => 'ose-training-types']));
+            } else if ($field['id'] === 'mission' && $missions) {
+                $mform->addElement('text', $name, $label, ['size' => 50, 'list' => 'ose-missions']);
+                $options = '';
+                foreach ($missions as $value) {
+                    $options .= \html_writer::tag('option', '', ['value' => $value]);
+                }
+                $mform->addElement('html', \html_writer::tag('datalist', $options, ['id' => 'ose-missions']));
             } else {
                 $mform->addElement('text', $name, $label, ['size' => $field['type'] === 'text' ? 50 : 12]);
             }
@@ -130,6 +145,24 @@ class declaration_line_form extends \moodleform {
             $defaults[self::PREFIX . $fieldid] = $value;
         }
         return $defaults;
+    }
+
+    /**
+     * Rattache à leur champ les erreurs rendues à l'enregistrement (ligne modifiée ailleurs,
+     * règle vérifiée sous verrou) ; une erreur qui ne vise aucun champ affiché va sous les boutons.
+     *
+     * @param string[] $errors Champ => message, « _line » pour la ligne entière.
+     */
+    public function set_errors(array $errors): void {
+        $mform = $this->_form;
+        foreach ($errors as $fieldid => $message) {
+            $name = self::PREFIX . $fieldid;
+            if ($fieldid === '_line' || !$mform->elementExists($name)) {
+                $name = 'buttonar';
+            }
+            $current = $mform->getElementError($name);
+            $mform->setElementError($name, $current ? $current . ' ' . $message : $message);
+        }
     }
 
     /**

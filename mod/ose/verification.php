@@ -70,7 +70,7 @@ $priorities = [
     'claims' => new moodle_url('/mod/ose/claims.php', $base + ['state' => \mod_ose\local\output\claim_manager::STATE_OPEN]),
     'tocheck' => new moodle_url($queueurl, ['status' => vocabulary::STATUS_TOCHECK]),
     'incomplete' => new moodle_url($queueurl, ['status' => vocabulary::STATUS_INCOMPLETE]),
-    'ready' => new moodle_url($pageurl, [], 'ready'),
+    'ready' => new moodle_url('/mod/ose/verify_ready.php', $base),
 ];
 $table = new html_table();
 $table->attributes['class'] = 'generaltable ose-priorities';
@@ -93,6 +93,7 @@ echo html_writer::table($table);
 echo html_writer::div(ose_render_actions([
     get_string('verifqueue', 'mod_ose') => $queueurl,
     get_string('verifrequests', 'mod_ose') => new moodle_url('/mod/ose/verify_requests.php', $base),
+    get_string('rulebatch', 'mod_ose') => new moodle_url('/mod/ose/arbitrate_rule.php', $base),
     get_string('arbitrations', 'mod_ose') => new moodle_url('/mod/ose/arbitrations.php', $base),
     get_string('verifhistory', 'mod_ose') => new moodle_url('/mod/ose/verify_history.php', $base),
 ]), 'mb-3');
@@ -121,16 +122,13 @@ if ($alerts) {
     }, $alerts));
 }
 
-// Agents prêts à valider.
-$ready = verification_view::ready_agents((int) $campaign->id);
+// Agents prêts à valider : leur liste, triable et paginée, permet la validation en lot.
 echo html_writer::tag('h3', get_string('verifreadyagents', 'mod_ose'), ['id' => 'ready']);
-if ($ready) {
-    echo html_writer::alist(array_map(static function ($agent) use ($base) {
-        return html_writer::link(
-            new moodle_url('/mod/ose/verify_agent.php', $base + ['agentid' => $agent->id]),
-            s(trim($agent->lastname . ' ' . $agent->firstname))
-        );
-    }, $ready));
+if ($counters['ready']) {
+    echo html_writer::tag('p', get_string('verifreadycount', 'mod_ose', $counters['ready']));
+    echo html_writer::div(ose_render_actions([
+        get_string('verifpriorityopen_ready', 'mod_ose') => new moodle_url('/mod/ose/verify_ready.php', $base),
+    ], 'btn btn-primary mr-1 mb-1'), 'mb-3');
 } else {
     echo $OUTPUT->notification(get_string('verifreadynone', 'mod_ose'), 'info', false);
 }

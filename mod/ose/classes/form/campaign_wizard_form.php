@@ -27,7 +27,7 @@ require_once($CFG->libdir . '/formslib.php');
  * Assistant de création d'une campagne : une page par étape, avec retour en arrière sans perte.
  *
  * Étape 1 : libellé et dates. Étape 2 : campagne reprise, barèmes et listes. Étape 3 :
- * référentiels. Étape 4 : données d'amorçage, puis création.
+ * référentiels. Étape 4 : données d'amorçage. Étape 5 : récapitulatif, puis création.
  *
  * @package   mod_ose
  * @copyright 2026 Sébastien Lefebvre
@@ -35,7 +35,10 @@ require_once($CFG->libdir . '/formslib.php');
  */
 class campaign_wizard_form extends \moodleform {
     /** Nombre d'étapes de l'assistant. */
-    const STEPS = 4;
+    const STEPS = 5;
+
+    /** Étape du récapitulatif : ce qui va être créé et repris, avant la création. */
+    const STEP_RECAP = 5;
 
     /**
      * Champs de l'étape courante.
@@ -54,6 +57,10 @@ class campaign_wizard_form extends \moodleform {
 
         if ($step === 1) {
             campaign_form::add_campaign_fields($mform);
+        } else if ($step === self::STEP_RECAP) {
+            // Le récapitulatif est affiché au-dessus du formulaire : ici, seulement la confirmation.
+            $mform->addElement('hidden', 'previousid');
+            $mform->setType('previousid', PARAM_INT);
         } else {
             if ($step === campaign_seeder::STEP_SETTINGS) {
                 $previous = $this->_customdata['previous'];
@@ -83,26 +90,25 @@ class campaign_wizard_form extends \moodleform {
 
     /**
      * Cases à cocher des reprises d'une étape. Une reprise dont les données n'existent pas encore
-     * dans le module est affichée, décochée et figée, avec la mention qui le dit.
+     * dans le module n'est pas proposée : une case figée n'apprend rien à qui crée la campagne.
      *
      * @param int $step Étape.
      */
     private function add_seed_options(int $step): void {
         $mform = $this->_form;
+        $shown = 0;
         foreach (campaign_seeder::options_for_step($step) as $key => $option) {
-            $name = 'seed_' . $key;
-            $label = get_string('seed_' . $key, 'mod_ose');
             if (!$option['available']) {
-                $label .= ' ' . get_string('seednotavailable', 'mod_ose');
+                continue;
             }
-            $mform->addElement('advcheckbox', $name, '', $label);
-            if ($option['available']) {
-                $mform->setDefault($name, $option['default'] ? 1 : 0);
-                $mform->disabledIf($name, 'previousid', 'eq', 0);
-            } else {
-                $mform->setDefault($name, 0);
-                $mform->hardFreeze($name);
-            }
+            $name = 'seed_' . $key;
+            $mform->addElement('advcheckbox', $name, '', get_string('seed_' . $key, 'mod_ose'));
+            $mform->setDefault($name, $option['default'] ? 1 : 0);
+            $mform->disabledIf($name, 'previousid', 'eq', 0);
+            $shown++;
+        }
+        if (!$shown && $step !== campaign_seeder::STEP_SETTINGS) {
+            $mform->addElement('static', 'noseed', '', get_string('wizardnooption', 'mod_ose'));
         }
     }
 

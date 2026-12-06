@@ -38,6 +38,19 @@ use mod_ose\local\source\source_type;
  * @covers    \mod_ose\local\source\source_importer
  * @covers    \mod_ose\local\source\hours_splitter
  * @covers    \mod_ose\local\import\table_reader
+ * @covers    \mod_ose\local\source\s1
+ * @covers    \mod_ose\local\source\s2
+ * @covers    \mod_ose\local\source\s3
+ * @covers    \mod_ose\local\source\s4
+ * @covers    \mod_ose\local\source\s5
+ * @covers    \mod_ose\local\source\s6
+ * @covers    \mod_ose\local\source\s7
+ * @covers    \mod_ose\local\source\s8
+ * @covers    \mod_ose\local\source\s9
+ * @covers    \mod_ose\local\source\s10
+ * @covers    \mod_ose\local\source\s11
+ * @covers    \mod_ose\local\source\s12
+ * @covers    \mod_ose\local\source\s13
  */
 final class source_types_test extends \advanced_testcase {
     /** @var \stdClass Campagne en collecte, du 1er septembre 2025 au 31 août 2026. */

@@ -442,7 +442,7 @@ class batch_manager {
             return;
         }
         mailer::queue($campaign, $mailtype, (int) $batch->sourcedefid, (int) $batch->userid, (int) $batch->id);
-        mailer::send_pending((int) $campaign->id);
+        mailer::send_queued((int) $campaign->id);
     }
 
     /**
@@ -556,6 +556,35 @@ class batch_manager {
             $current[$batch->sourcedefid . ':' . $owner] = $batch;
         }
         return array_values($current);
+    }
+
+    /**
+     * Dépôt contrôlé suivant, qui attend la décision du gestionnaire : celui qui suit le dépôt
+     * courant, ou le premier de la file quand le courant est le dernier.
+     *
+     * @param int $campaignid Campagne.
+     * @param int $after Dépôt courant, exclu.
+     * @return int|null Identifiant du dépôt, null si aucun autre n'attend.
+     */
+    public static function next_to_check(int $campaignid, int $after): ?int {
+        global $DB;
+
+        $ids = array_map('intval', $DB->get_fieldset_select(
+            'ose_source_batch',
+            'id',
+            'campaignid = :campaignid AND state = :state AND id <> :after',
+            ['campaignid' => $campaignid, 'state' => self::STATE_CHECKED, 'after' => $after]
+        ));
+        if (!$ids) {
+            return null;
+        }
+        sort($ids);
+        foreach ($ids as $id) {
+            if ($id > $after) {
+                return $id;
+            }
+        }
+        return $ids[0];
     }
 
     /**

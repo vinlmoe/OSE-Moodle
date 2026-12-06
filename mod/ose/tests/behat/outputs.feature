@@ -44,7 +44,11 @@ Feature: The agent reads their validated individual OSE and a manager exports th
     Then I should see "Your validated individual OSE has not been made available yet."
     When I am on the "Service statements" "mod_ose > Individual OSE publication" page logged in as admin
     And I press "Make the individual OSEs available"
-    Then I should see "2 individual OSE(s) made available."
+    Then I should see "The individual OSEs are being made available in the background."
+    When I run all adhoc tasks
+    And I am on the "Service statements" "mod_ose > Individual OSE publication" page
+    Then I should see "Done"
+    And I should see "2 of 2 agent(s) processed, 2 OSE(s) made available"
     When I am on the "Service statements" "mod_ose > My individual OSE" page logged in as agent1
     Then I should see "My individual OSE — 2025-2026"
     And I should see "Hours to pay"
@@ -53,9 +57,12 @@ Feature: The agent reads their validated individual OSE and a manager exports th
     And I should see "CNECA table"
     And I should not see "Quality mission"
     And following "Download the PDF" should download between "2000" and "2000000" bytes
-    And following "Download the annual extract (HTML)" should download between "5000" and "5000000" bytes
     And I should see "Appeal possible until"
     And "Appeal" "button" should exist
+    # L'extrait annuel émet l'édition CNECA : il part d'un bouton (POST), pas d'un lien.
+    And "Download the annual extract (HTML)" "link" should not exist
+    When I press "Download the annual extract (HTML)"
+    Then I should see "OSE extract 2025-2026"
 
   Scenario: A manager exports the payment bilan
     Given I am on the "Service statements" "mod_ose > Payment bilan" page logged in as admin
@@ -69,6 +76,9 @@ Feature: The agent reads their validated individual OSE and a manager exports th
     And following "payment-bilan" should download between "2000" and "2000000" bytes
     When I set the field "Export" to "Annual HTML extracts of the faculty (zip)"
     And I press "Create the export"
+    # Archives et extraits sont toujours produits en tâche différée.
+    And I run all adhoc tasks
+    And I am on the "Service statements" "mod_ose > Exports" page
     Then I should see "annual-extracts"
     And following "annual-extracts" should download between "100" and "5000000" bytes
 
@@ -84,6 +94,7 @@ Feature: The agent reads their validated individual OSE and a manager exports th
     Then I should see "Declared publications"
     When I am on the "Service statements" "mod_ose > Individual OSE publication" page
     And I press "Make the individual OSEs available"
+    And I run all adhoc tasks
     And I am on the "Service statements" "mod_ose > My individual OSE" page logged in as agent1
     And I press "CNECA table"
     Then I should see "CNECA table of Bernard Luc"

@@ -10,10 +10,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 - Audit du code par acteur (`docs/audit/audit-acteurs/`) : constats sur les parcours de l'agent,
   du gestionnaire, de la direction et de l'administrateur, fiabilité technique, feuille de route.
+- Audit du code par acteur, version 2.0 du rapport, sur la version 0.21.0 : nouveaux constats sur
+  les propositions P1 et P2 acceptées en lot, le recalcul sur une campagne clôturée, le
+  justificatif de mission, la confidentialité des congés, la cohérence des sorties et les
+  arbitrages ; feuille de route 0.21.1 à 0.24.0 ; suivi de l'audit précédent.
+- Audit du code par acteur, version 2.1 du rapport : corrections apportées en version 0.22.0,
+  constat par constat, avec les tests de régression.
+- Points à confirmer (`docs/prompts/README.md`) : B8 pour `hc_derogatoires` et R5, tranchés.
+- Audit du code par acteur, version 2.2 du rapport : décisions sur R5 (option A) et B8,
+  appliquées en version 0.23.0.
 
-## mod_ose 0.18.0 — 2026-12-21
+## mod_ose 0.24.0 — 2026-12-06
 
-Version 2026122100, alpha. Schéma inchangé ; le paramétrage gagne la section `referential`.
+Version 2026122008, alpha. Schéma inchangé ; le paramétrage gagne la section `referential`.
 
 ### Ajouté
 
@@ -36,9 +45,327 @@ Version 2026122100, alpha. Schéma inchangé ; le paramétrage gagne la section 
   brouillon. Un export complet remplace tout, comme avant ; un fichier qui ne porte que le
   référentiel le met à jour sans toucher au barème.
 
-## mod_ose 0.17.0 — 2026-12-20
+## mod_ose 0.23.0 — 2026-12-06
 
-Version 2026122000, alpha. Schéma : le champ `lines` de `ose_arbitration` devient `verifids`.
+Version 2026122007, alpha. Sorties figées à la validation (audit R5, option A) ; indicateur B8 des
+heures complémentaires dérogatoires aligné sur le paiement.
+
+### Schéma
+
+- `ose_campaign.frozenversion` : version du paramétrage figée à la validation de la campagne pour
+  les jeux validé et initial (0 tant que la campagne n'est pas validée). Mise à niveau : pour une
+  campagne déjà validée ou clôturée, la version en vigueur au moment de sa validation, lue au
+  journal (à défaut, la dernière version).
+
+### Modifié
+
+- Passer la campagne à « validée » fige les jeux validé et initial sur la version du paramétrage
+  en vigueur. OSE individuels, tableaux CNECA, extraits, bilan de paiement et son export, tableaux
+  de bord et vérification lisent cette version. Un changement de barème ensuite ne recalcule plus
+  que le jeu déclaré : les documents mis à disposition, les tableaux certifiés et le bilan transmis
+  restent conformes. Une erreur découverte après la validation se corrige en rouvrant l'agent
+  concerné.
+- Un retour de « validée » à « vérification » lève le gel tant qu'aucun OSE individuel n'a été mis
+  à disposition ; sinon le gel demeure. Gel et levée sont inscrits au journal de la campagne.
+- La page de transition annonce la version qui sera figée ; les pages Paramétrage et Recalcul
+  rappellent la version figée d'une campagne validée. L'alerte de résultats en retard ne porte
+  plus que sur le jeu déclaré une fois la campagne validée.
+- La version figée suit la sauvegarde et la restauration ; une sauvegarde antérieure retient la
+  dernière version du paramétrage de la campagne restaurée.
+- Jeu livré « 2025-2026 » : `hc_derogatoires` compte les congés spéciaux (Cg) dans la couverture
+  du service, comme le bilan de paiement : un agent en congé dont le congé comble le service garde
+  ses heures dérogatoires. Une campagne déjà paramétrée garde sa version : la formule se change
+  dans son paramétrage, avec un motif.
+
+### Tests
+
+- `calc_runtime_test.php` : gel à la validation, recalcul limité au jeu déclaré, levée et maintien
+  du gel. `calc_preset_test.php` : agent en congé à heures dérogatoires. `backup_restore_test.php` :
+  version figée conservée, et reprise d'une sauvegarde antérieure.
+
+## mod_ose 0.22.0 — 2026-12-06
+
+Version 2026122006, alpha. Correction de tous les constats de l'audit par acteur, version 2.0.
+
+### Schéma
+
+- `ose_arbitration.sealversion` : version du contenu scellé (1 = format antérieur, 2 = auteur,
+  agent, lignes visées et état d'annulation compris).
+- `ose_arbitration.revokeseal` : sceau propre à l'annulation d'un arbitrage.
+- `ose_mission.proofmode` reste sans valeur par défaut : XMLDB refuse une chaîne vide comme défaut
+  d'un champ texte obligatoire ; chaque écriture fournit la valeur.
+- Mise à niveau : les pièces versées sur des lignes de déclaration déjà supprimées sont retirées.
+- Jeu livré « 2025-2026 » : nouvelle variable `indicateur_total_realise`.
+
+### Règles particulières (P1 à P5)
+
+- Accepter en lot des propositions P1 ou P2 demande une valeur par proposition ; sans valeur,
+  l'acceptation est refusée. Le repère (forfait hebdomadaire, heures en excès) n'est plus jamais
+  retenu tel quel.
+- Arbitrage par règle : annulation et enregistrements d'un agent dans une seule transaction ;
+  un second congé en vigueur est refusé ; la valeur de congé est reprise du dernier arbitrage en
+  vigueur ; un P3 refusé par un concurrent n'est plus scellé ; valeur P2 strictement positive ;
+  séances P4 repérées par leur clé et décochées par défaut ; séance périmée refusée ; modèles
+  « ajustement » retirés ; page de comptes sans reconstruction des grilles.
+- Classeur de l'arbitrage par règle : colonne « Dernier arbitrage connu » ; une ligne dont
+  l'arbitrage a changé depuis l'export est rapportée en erreur.
+- Arbitrages : annulation conditionnelle sous verrou, jeton à usage unique et pièces jointes dans
+  la transaction, sceau étendu à l'auteur, à l'agent, aux lignes visées et à l'annulation.
+
+### Lecture seule et confidentialité
+
+- Une campagne clôturée refuse le recalcul en attente (confirmation et application) ; la
+  clôture est entravée tant qu'un recalcul est ouvert.
+- Les preuves ne se modifient plus sur une campagne clôturée ni sur une ligne ou un agent
+  validés ; chaque changement est inscrit à l'historique de la ligne, en transaction, avec
+  l'événement `line_proof_saved` et un contrôle de version (refus `error:proofstale`).
+- Les arbitrages de congé et de surcharge ne sont plus montrés à qui ne peut pas lire les données
+  sensibles (page de la déclaration, OSE individuel, PDF) ; la preuve n'est affichée qu'à qui
+  peut l'ouvrir.
+- La direction voit les rubriques 10 à 12 de toutes les déclarations.
+
+### Justificatif de mission
+
+- Une mission traitée sur la base de l'initiale exige son justificatif comme les autres.
+- Le catalogue refuse un libellé en double (casse, accents et espaces ignorés) et le
+  renommage d'une mission déjà citée ; un changement du justificatif exigé remet les agents
+  concernés en file de vérification.
+- Supprimer une ligne supprime ses fichiers de preuve (annoncé sur la confirmation).
+- L'agent voit le nombre de justificatifs manquants sur sa page d'arrivée, dans « Reste à
+  faire » et à la soumission.
+- La validation en lot écarte les missions sans justificatif et valide les autres ; une
+  décision de groupe les annonce.
+
+### Sorties de la direction
+
+- Tableau de bord, bilan, son export et tableau CNECA ne portent que sur les agents validés, avec
+  le nombre d'agents écartés ; la campagne ne passe à « validée » qu'avec tous ses agents
+  validés.
+- Un tableau CNECA certifié ne s'émet qu'une fois la campagne validée, par un bouton POST.
+- Avertissement quand des résultats datent d'une version antérieure du paramétrage, avec lien
+  vers le recalcul.
+- Colonnes d'avancement lues par `indicateur_total_realise` ; synthèse du prévisionnel accessible
+  depuis le tableau de bord.
+- Bouton « Vérification » réservé à qui a le droit ; prévisionnel exporté en flux ; listes du
+  tableau de bord et des exports paginées ; archives et extraits CNECA toujours différés ;
+  registre des arbitrages exporté en flux.
+
+### Paramétrage et nouvelle année
+
+- Le recalcul n'écrit plus les résultats d'un agent dont une ligne a été sautée ; il annonce le
+  nombre d'OSE individuels déjà mis à disposition qui changeraient.
+- Variables `champ_*` pour les champs écrits par le préremplissage et l'arbitrage ; les lignes
+  écartées faute de rubrique sont comptées au compte rendu.
+- Le validateur du paramétrage contrôle que les variables `rubrique_*`, `champ_*`, `circuit_*`,
+  `indicateur_*`, `contexte_*`, `realise_*`, `tc_ete_type` et `hp_type_ete` désignent un élément
+  existant.
+- Chargement du jeu livré après une page de confirmation, en une transaction ; paramétrage de
+  l'an passé revalidé à la copie (brouillon s'il est invalide) ; version inconnue signalée
+  proprement ; transitions du prévisionnel par un formulaire `moodleform`.
+
+### Fiabilité
+
+- Un changement de source ne se reprend qu'une fois (relu sous verrou, mise à jour
+  conditionnelle, événement `line_source_decided`) ; le dossier et les lignes du prévisionnel
+  sont protégés par un contrôle de version.
+- Événement `referential_changed` pour les écritures du référentiel (missions, affectations,
+  départements, sources attendues, dossier).
+- Les fichiers de preuve sont lus une fois par campagne ; caches de requête MUC au lieu de
+  caches statiques.
+- Une page n'envoie plus que les courriels qu'elle a mis en file ; l'arriéré reste à la tâche
+  planifiée.
+- Écritures des connecteurs et des règles Hyperplanning refusées hors POST ; fournisseur de
+  données personnelles complété (noms non rapprochés, tableaux CNECA) ; styles bornés à la
+  classe `ose-page` ; `locallib.php` allégé (trace de calcul en gabarit de rendu).
+
+### Agent et responsable
+
+- Réponses à une demande de confirmation : lien vers la ligne, page appelante, réponses passées.
+- Un seul appel par mise à disposition, même en cas de double envoi.
+- Liste du département triable et paginée.
+
+### Tests
+
+- `tasks_test.php` (recalcul, préremplissage, synchronisations) ; tests de régression pour
+  chaque constat ; `@covers` complétés.
+
+## mod_ose 0.21.0 — 2026-12-06
+
+Version 2026122005, alpha. Justificatif de mission ; plus d'ajustement global ; la surcharge RH
+est un contexte de décompte.
+
+### Schéma
+
+- `ose_mission.proofmode` : justificatif exigé (vide, `letter`, `activity`, `either`).
+- `ose_line.proofnote` : description de l'activité qui justifie une mission.
+
+### Ajouté
+
+- Justificatif de mission : chaque mission du catalogue peut exiger la lettre de mission, une
+  description de l'activité réalisée, ou l'une ou l'autre. L'agent le verse depuis le détail de sa
+  ligne ; tant qu'il manque, la ligne porte « Preuve manquante », n'est jamais validée d'office et
+  ne peut pas être validée par le validateur (seule ou en groupe), qui peut la refuser, demander
+  une confirmation ou verser le justificatif lui-même. La validation d'office est rejouée dès que
+  le justificatif est versé.
+- Le justificatif exigé suit la mission dans la reprise de la campagne précédente et dans la
+  sauvegarde ; la description de l'activité suit la ligne dans la sauvegarde et dans l'export des
+  données personnelles.
+
+### Modifié
+
+- Plus d'ajustement global : l'arbitrage « Ligne d'ajustement » n'est plus proposé et est refusé
+  à l'enregistrement ; le paramètre `rubrique_ajustement` disparaît du préréglage. Les arbitrages
+  d'ajustement déjà enregistrés restent au registre.
+- P4 : chaque séance signalée retenue devient sa propre ligne d'enseignement prévue (cursus,
+  intitulé, date, heures, type d'heure, contexte `contexte_defaut`, réalisé `realise_defaut`), dont
+  l'eqTD est calculé par le barème. La grille de l'arbitrage par règle liste les séances à cocher.
+- P2 : la surcharge RH est un contexte de décompte (`contexte_surcharge`), pas seulement une
+  activité clinique. L'arbitrage par règle liste, pour chaque agent, ses lignes de ce contexte,
+  quel que soit le service, même sans proposition du préremplissage ; le repère clinique reste
+  une aide. Un agent déjà arbitré reste dans la grille pour que sa décision se reprenne.
+- Classeur de l'arbitrage par règle : la colonne « Intitulé » disparaît.
+
+## mod_ose 0.20.0 — 2026-12-06
+
+Version 2026122004, alpha. Arbitrage par règle entièrement modifiable, export et import Excel. Pas
+de changement de schéma.
+
+### Ajouté
+
+- Arbitrage par règle : export de la grille en classeur xlsx (écrit en flux), une ligne par agent
+  concerné avec son numéro de repère, son repère, ses arbitrages en vigueur et les colonnes à
+  remplir (Arbitrer, Valeur, Type cible, Intitulé, Lignes, Motif).
+- Import du classeur rempli, par fichier (xlsx, xls, ods, csv) ou par contenu collé depuis le
+  tableur : colonnes reconnues dans n'importe quel ordre, en français ou en anglais ; agent
+  reconnu à son numéro de repère ou, à défaut, à son nom ; lignes vides ignorées ; repère inconnu
+  et ligne étrangère rapportés avec leur numéro de ligne. L'import ne fait que remplir la grille :
+  rien n'est enregistré avant la vérification et la confirmation.
+- Un agent déjà arbitré pour la règle reçoit la nouvelle décision : l'ancienne est annulée avec le
+  motif de la nouvelle, et les deux restent au registre. La confirmation indique ce qui est remplacé.
+
+### Modifié
+
+- Arbitrage par règle : le type cible (P3) et l'intitulé de la ligne d'ajustement (P4) se
+  saisissent dans la grille.
+
+## mod_ose 0.19.0 — 2026-12-06
+
+Version 2026122003, alpha. Arbitrage par règle. Pas de changement de schéma.
+
+### Ajouté
+
+- Vérification : page « Arbitrage par règle » (`arbitrate_rule.php`), un onglet par règle P1 à
+  P5 avec le nombre d'agents concernés et un filtre par département. Le validateur coche les
+  agents qu'il tranche, saisit la valeur de chacun (eqTD de congé, heures reconnues, eqTD
+  d'ajustement) et un motif propre ou commun ; pour P2 et P3, il garde ou décoche les lignes
+  visées. Rien n'est prérempli en valeur. Une page de confirmation dit ce qui sera enregistré.
+- Chaque agent coché reçoit son propre arbitrage, figé avec ses aides et la mention du lot,
+  scellé séparément ; un agent validé ou arbitré entre-temps est refusé sans bloquer les autres.
+  Les exclusions (P5) restent décidées sur la page de l'agent.
+- Générateur Behat : `the following "mod_ose > prefill proposals" exist`.
+
+### Tests
+
+- `tests/rule_arbitration_test.php` et `tests/behat/rule_arbitration.feature`.
+
+## mod_ose 0.18.0 — 2026-12-06
+
+Version 2026122002, alpha. Aides à l'arbitrage et conservation des preuves. Schéma (étape
+2026122002) : champs `aids` et `seal` de `ose_arbitration` ; nouvelle table
+`ose_arbitration_piece`. Nouvelle zone de fichiers `arbitration` ; nouvel événement
+`arbitration_evidence_added`. Les arbitrages existants restent non scellés.
+
+### Ajouté
+
+- Arbitrage : aides à la décision, jamais appliquées : situation de l'agent (statut, quotité,
+  temps partiel, entrée au 1er janvier, absence et sa durée, eqTD de congé déjà fixé), repères
+  P1 à P5 du préremplissage avec leur décision, repères du paramétrage, derniers arbitrages de
+  la campagne pour d'autres agents. Un repère mène à l'arbitrage du type qui y répond (lignes
+  P3 cochées), sans valeur préremplie.
+- Page de l'agent en vérification : rappel des repères P1 à P5 relevés pour lui.
+- Arbitrage : les aides sont figées avec la décision, avec la version du paramétrage.
+- Sceau : empreinte SHA-256 du contenu de chaque arbitrage, chaînée par campagne ; intégrité
+  affichée dans le registre, la page de l'agent et le dossier (« Intact », « Altéré »,
+  « Non scellé »). Le sceau survit à la restauration et à l'effacement des données
+  personnelles.
+- Pièces justificatives : jusqu'à dix fichiers par arbitrage, à l'enregistrement puis depuis le
+  dossier tant que la campagne n'est pas clôturée ; jamais retirées ni remplacées ; empreinte,
+  auteur, date et objet de chaque pièce, chaînés au sceau ; fichier modifié ou disparu signalé.
+- Dossier d'un arbitrage (`arbitration.php`) et dossier de preuve téléchargeable (zip :
+  récapitulatif HTML autonome, manifeste JSON, pièces), téléchargement journalisé.
+- Sauvegarde et restauration des aides, du sceau et des pièces ; export et effacement des
+  pièces dans l'API Privacy.
+
+### Modifié
+
+- Direction : lecture du registre des arbitrages et des dossiers (`mod/ose:viewall`), depuis
+  les tableaux de bord ; l'annulation reste au validateur.
+- Page d'arbitrage : le tableau des repères du paramétrage est remplacé par le bloc des aides.
+
+### Tests
+
+- `tests/arbitration_evidence_test.php` et `tests/behat/arbitration_evidence.feature`.
+
+## mod_ose 0.17.0 — 2026-12-06
+
+Version 2026122001, alpha. Corrections issues de l'audit par acteur. Schéma : le champ `lines` de
+`ose_arbitration` devient `verifids` (étape 2026122000) ; nouvelle table `ose_publish_run`
+(mises à disposition des OSE individuels en tâche de fond), champ `timestarted` et index
+`state`-`timecreated` de `ose_export` (étape 2026122001). Nouvelle tâche ad hoc
+`publish_individuals` ; nouvelle tâche planifiée `purge_exports`. Nouveaux réglages du site
+`exporttimeout` et `exportretentiondays`.
+
+### Ajouté
+
+- Gestionnaire : page d'arrivée « Mes actions », classées par priorité, chacune menant à la
+  liste déjà filtrée ; échéances dépassées signalées ; transitions entravées désactivées avec
+  leur motif et l'impact annoncé avant confirmation.
+- Vérification : liste des agents prêts à valider, validation en lot confirmée, enchaînement
+  d'un agent au suivant, refus explicite quand un autre vérificateur a agi entre-temps.
+- OSE individuels : mise à disposition en tâche de fond, suivie, reprenable après une panne
+  sans double envoi.
+- Sources : propositions de rapprochement des noms acceptées d'un clic quand elles sont
+  uniques, passage au dépôt suivant, génération confirmée.
+- Agent : page d'arrivée « Ma déclaration » avec le reste à faire dans la grille et
+  l'historique complet de ses lignes ; prévisionnel avec rappel, soumission confirmée et motif
+  du retour.
+- Courriels : réouverture de la déclaration, réponse et décision d'un appel, prévisionnel
+  rendu ou refusé ; variables propres à chaque courriel et aperçu dans la page « Courriels ».
+- Paramétrage : simulation à blanc d'une version sur les lignes et les résultats de la
+  campagne, y compris pour les agents qui n'ont encore aucune ligne ; restauration et
+  comparaison des versions ; avertissement d'emploi avant la suppression d'une variable et
+  renommage partout ; fiches des fonctions et banc d'essai sur une ligne réelle.
+- Tableaux de bord : onglet « Avancement », filtre par statut, comparaison avec l'année
+  précédente, agrégats par département.
+- Nouvelle année : assistant en cinq étapes, récapitulatif avant création, reprise des missions
+  et des réglages de connecteurs, rappel du fuseau horaire du site.
+- Exports : un export bloqué au-delà du délai réglable est déclaré échoué et peut être relancé ;
+  les fichiers anciens sont purgés par une tâche planifiée.
+- Prévisionnel amont : le préremplissage passe par une page de confirmation qui dit combien
+  d'agents il touche.
+
+### Modifié
+
+- La direction (rôle Enseignant) voit et règle tout ; les restrictions ne portent que sur le
+  responsable de département et sur les agents entre eux : un responsable lit les OSE
+  individuels, le tableau CNECA et les appels de son département seulement.
+- Toutes les écritures passent par POST avec `sesskey` ; les actions en lot passent par une
+  confirmation qui dit sur combien de lignes elles portent ; chaque action revient à la page
+  appelante.
+- Bilan, arbitrages et appels : filtres, tri et pagination comme les autres listes.
+- Agents : statut et campus choisis dans les listes de la campagne ; l'aperçu d'un import
+  montre l'ancienne et la nouvelle valeur.
+- Missions : formulaires `moodleform`, suppression confirmée avec le nombre d'affectations,
+  eqTD décimal.
+- CNECA : l'archive reprend les éditions dont les chiffres n'ont pas changé au lieu de les
+  régénérer.
+- Administration : liens vers les règles d'emploi du temps, la revue HAL et les versions du
+  paramétrage.
+
+### Supprimé
+
+- Chaînes de langue inutilisées : `pendingactions`, `pendingbatches`, `planstatus`,
+  `planlockedstate`, `planlockedsubmitted`.
 
 ### Corrigé
 
@@ -49,6 +376,10 @@ Version 2026122000, alpha. Schéma : le champ `lines` de `ose_arbitration` devie
   sous le `Gruntfile` de Moodle.
 - Feuille de style sans `!important`, refusé par stylelint : les messages d'erreur d'une ligne ou
   d'une cellule prennent la classe `ose-error-text` au lieu de `text-danger`.
+- Générateur de tests : une déclaration soumise compte une soumission, comme dans l'interface.
+- Propositions du préremplissage : le retour à la page de confirmation après une saisie refusée
+  ne met plus le `sesskey` dans l'adresse ; un test interdit désormais tout `sesskey` hors d'un
+  formulaire POST.
 
 ## mod_ose 0.16.1 — 2026-12-19
 

@@ -36,6 +36,7 @@ use mod_ose\local\config\referential;
  * @covers    \mod_ose\local\config\config_manager::export_referential_json
  * @covers    \mod_ose\local\config\item_codec
  * @covers    \mod_ose\output\referential_table
+ * @covers    \mod_ose\local\config\config_usage
  */
 final class referential_test extends \advanced_testcase {
     /**
@@ -177,6 +178,23 @@ final class referential_test extends \advanced_testcase {
 
         $this->expectException(\moodle_exception::class);
         config_manager::import_json_into($content, json_encode(['autre' => []]));
+    }
+
+    /**
+     * Renommer une table ou une liste reporte le nouvel identifiant dans le référentiel ; la
+     * phrase, texte libre, n'est jamais lue comme une référence.
+     */
+    public function test_rename_follows_references(): void {
+        $content = self::content();
+        $content['referential'][4]['text'] = 'forfait';
+        $places = \mod_ose\local\config\config_usage::references($content, 'forfait', 'tables');
+        $this->assertSame([['section' => 'referential', 'item' => 'jury', 'field' => 'ref', 'formula' => false]],
+            array_values(array_filter($places, static function (array $place): bool {
+                return $place['section'] === 'referential';
+            })));
+        $renamed = \mod_ose\local\config\config_usage::rename($content, 'types', 'types_bis', 'lists');
+        $this->assertSame('types_bis', $renamed['referential'][0]['list']);
+        $this->assertSame('forfait', $renamed['referential'][4]['text']);
     }
 
     /**

@@ -124,6 +124,11 @@ if (($data = $form->get_data()) && !$counts[line_rules::STATUS_TOCONFIRM] && !$c
 }
 
 echo ose_page_header($cm, $context, $title);
+$missions = \mod_ose\local\activity\proof::agent_missions_missing((int) $campaign->id, (int) $agent->id);
+if ($missions) {
+    // La soumission reste possible ; la validation de ces missions attendra leur justificatif.
+    echo $OUTPUT->notification(get_string('submitmissionproofs', 'mod_ose', s(implode(', ', $missions))), 'warning', false);
+}
 if ($counts[line_rules::STATUS_TOCONFIRM] || $counts[line_rules::STATUS_INCOMPLETE]) {
     $links = [];
     foreach ([line_rules::STATUS_TOCONFIRM, line_rules::STATUS_INCOMPLETE] as $status) {
@@ -174,5 +179,8 @@ foreach ($lines as $line) {
         line_presenter::eqtd($line->eqtd)];
 }
 echo $table->data ? html_writer::table($table) : html_writer::tag('p', get_string('submitrecapnone', 'mod_ose'));
+// Les totaux, au regard de l'obligation de service : l'agent atteste en connaissance de cause.
+echo $OUTPUT->heading(get_string('submittotals', 'mod_ose'), 3);
+echo $OUTPUT->render_from_template('mod_ose/declaration_summary', declaration_view::summary($access, true));
 $form->display();
 echo $OUTPUT->footer();

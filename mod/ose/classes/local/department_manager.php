@@ -92,6 +92,16 @@ class department_manager {
         $now = time();
         $record = (object) ['campaignid' => $campaign->id, 'name' => $name, 'campus' => trim((string) ($data->campus ?? '')),
             'sortorder' => (int) ($data->sortorder ?? 0), 'timemodified' => $now];
+        // Le campus d'un département se choisit dans la liste de la campagne, comme celui d'un agent.
+        $original = $id ? $DB->get_record('ose_dept', ['id' => $id, 'campaignid' => $campaign->id]) : null;
+        $errors = agent_manager::check_lists(
+            ['campus' => agent_manager::allowed_values((int) $campaign->id)['campus']],
+            (object) ['campus' => $record->campus],
+            $original ?: null
+        );
+        if ($errors) {
+            throw new \moodle_exception('error:deptinvalid', 'mod_ose', '', implode(' ', $errors));
+        }
 
         $transaction = $DB->start_delegated_transaction();
         if ($id) {

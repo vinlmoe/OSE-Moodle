@@ -179,10 +179,74 @@ class config_validator {
             }
         }
         $this->check_cycles($graph);
+        $this->check_references($content, array_keys($allfields), $indicators, $bilan);
         $this->check_verification($content, $rubricfields);
         $this->check_outputs($content);
 
         return $this->errors;
+    }
+
+    /**
+     * Contrôle les variables qui désignent un élément du paramétrage par son identifiant ou par
+     * une valeur de liste : une faute de frappe y désactiverait une règle sans bruit (le moteur
+     * ne trouverait jamais la rubrique, le circuit ou le contexte nommé).
+     *
+     * Familles reconnues par leur préfixe : rubrique_* (rubrique), champ_* (champ d'une
+     * rubrique), circuit_* (circuit), indicateur_* (indicateur ou colonne du bilan), contexte_*
+     * (valeur de la liste du champ des contextes), realise_* (valeur de la liste du champ
+     * « réalisé »), tc_ete_type et hp_type_ete (valeur de la liste du champ des types d'heure).
+     *
+     * @param array $content Paramétrage.
+     * @param string[] $fields Identifiants des champs de toutes les rubriques.
+     * @param string[] $indicators Identifiants des indicateurs.
+     * @param string[] $bilan Colonnes du bilan.
+     */
+    private function check_references(array $content, array $fields, array $indicators, array $bilan): void {
+        $values = [];
+        foreach ($content['variables'] as $variable) {
+            $values[$variable['id']] = trim((string) $variable['value']);
+        }
+        $lists = array_column($content['lists'], 'values', 'id');
+        // Liste d'un champ, désigné par sa variable champ_<nom> ou par son nom.
+        $listof = static function (string $canonical) use ($content, $values, $lists): ?array {
+            $id = $values['champ_' . $canonical] ?? $canonical;
+            foreach ($content['rubrics'] as $rubric) {
+                foreach ($rubric['fields'] as $field) {
+                    if ($field['id'] === $id && !empty($field['list']) && isset($lists[$field['list']])) {
+                        return $lists[$field['list']];
+                    }
+                }
+            }
+            return null;
+        };
+        $families = [
+            'rubrique_' => array_column($content['rubrics'], 'id'),
+            'champ_' => $fields,
+            'circuit_' => array_column($content['circuits'], 'id'),
+            'indicateur_' => array_merge($indicators, $bilan),
+            'contexte_' => $listof('contexte'),
+            'realise_' => $listof('realise'),
+        ];
+        $types = $listof('type_heure');
+        foreach ($values as $id => $value) {
+            if ($value === '') {
+                continue;
+            }
+            $known = null;
+            if ($id === 'tc_ete_type' || $id === 'hp_type_ete') {
+                $known = $types;
+            } else {
+                foreach ($families as $prefix => $targets) {
+                    if (strpos($id, $prefix) === 0) {
+                        $known = $targets;
+                        break;
+                    }
+                }
+            }
+            if ($known !== null && !in_array($value, $known, true)) {
+                $this->error('config:variabletarget', (object) ['variable' => $id, 'value' => $value]);
+            }
+        }
     }
 
     /**

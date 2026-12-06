@@ -430,7 +430,13 @@ class campaign_manager {
             $campaign->usermodified = $USER->id;
 
             $transaction = $DB->start_delegated_transaction();
+            $freeze = $isstate ? self::freeze_change($campaign, $from, $to) : null;
             $DB->update_record('ose_campaign', $campaign);
+            if ($freeze !== null) {
+                journal::add($campaign->oseid, $campaign->id, $freeze, 'campaign', $campaign->id, [
+                    'version' => (int) $campaign->frozenversion,
+                ]);
+            }
             $action = $isplan ? 'campaign_plan_changed' : ($isstate ? 'campaign_state_changed' : 'campaign_forecast_changed');
             journal::add($campaign->oseid, $campaign->id, $action, 'campaign', $campaign->id, [
                 'from' => $from,
@@ -465,46 +471,132 @@ class campaign_manager {
         if ($isstate && $to === self::STATE_COLLECTE) {
             // Ouverture de la collecte : chaque déposant est prévenu, une seule fois par campagne.
             \mod_ose\local\notification\mailer::queue_opening($campaign);
-            \mod_ose\local\notification\mailer::send_pending((int) $campaign->id);
+            \mod_ose\local\notification\mailer::send_queued((int) $campaign->id);
         }
 
         return $campaign;
     }
 
     /**
-     * Règles du réalisé qui ne tiennent pas au seul graphe des transitions.
+     * Règles du réalisé qui ne tiennent pas au seul graphe des transitions : la première
+     * entrave relevée par blockers() refuse la transition.
      *
      * @param \stdClass $campaign Campagne.
      * @param string $from État de départ.
      * @param string $to État demandé.
      */
     private static function check_state_rules(\stdClass $campaign, string $from, string $to): void {
+        foreach (self::blockers($campaign, $to, $from) as $blocker) {
+            throw new \moodle_exception($blocker['code'], 'mod_ose', '', $blocker['a']);
+        }
+    }
+
+    /**
+     * Ce qui empêche le réalisé de passer dans un état : la page de la campagne désactive le
+     * bouton et en donne le motif, avant tout envoi.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param string $to État demandé.
+     * @param string|null $from État de départ (celui de la campagne par défaut).
+     * @return array[] Entraves : code (chaîne d'erreur), a (paramètre), message (texte).
+     */
+    public static function blockers(\stdClass $campaign, string $to, ?string $from = null): array {
         global $DB;
 
+        $from = $from ?? (string) $campaign->state;
+        $blockers = [];
+        $add = static function (string $code, $a = null) use (&$blockers): void {
+            $blockers[] = ['code' => $code, 'a' => $a, 'message' => get_string($code, 'mod_ose', $a)];
+        };
+        if ($campaign->state === self::STATE_CLOTUREE) {
+            $add('error:campaignclosed');
+            return $blockers;
+        }
         // Une seule campagne en cours par instance. Le prévisionnel n'est pas concerné : celui de
         // la campagne N reste ouvert pendant la préparation de N+1.
         if (in_array($to, self::ACTIVE_STATES, true) && !in_array($from, self::ACTIVE_STATES, true)) {
             [$insql, $params] = $DB->get_in_or_equal(self::ACTIVE_STATES, SQL_PARAMS_NAMED);
             $params += ['oseid' => $campaign->oseid, 'id' => $campaign->id];
             if ($DB->record_exists_select('ose_campaign', "oseid = :oseid AND id <> :id AND state $insql", $params)) {
-                throw new \moodle_exception('error:anothercampaignactive', 'mod_ose');
+                $add('error:anothercampaignactive');
             }
         }
         // Revenir du dépôt des déclarations au contrôle retirerait aux agents des déclarations
         // qu'ils ont déjà soumises.
         if ($from === self::STATE_DECLARATION && $to === self::STATE_CONTROLE && self::has_submitted_declarations($campaign)) {
-            throw new \moodle_exception('error:declarationssubmitted', 'mod_ose');
+            $add('error:declarationssubmitted');
         }
         // Clôture : seulement quand chaque OSE mis à disposition est définitif (délais d'appel
         // échus, appels décidés, appels acceptés remis à disposition).
         if ($to === self::STATE_CLOTUREE) {
+            // Un recalcul en attente ne pourrait plus s'appliquer : il est confirmé ou écarté avant.
+            if (\mod_ose\local\calc\recalc_manager::open_runs((int) $campaign->id)) {
+                $add('error:recalcopen');
+            }
             $pending = \mod_ose\local\output\claim_manager::pending((int) $campaign->id);
             if ($pending) {
-                throw new \moodle_exception('error:appealspending', 'mod_ose', '', (object) [
-                    'window' => $pending['window'] ?? 0, 'appeal' => $pending['appeal'] ?? 0,
-                    'reopened' => $pending['reopened'] ?? 0]);
+                $add('error:appealspending', (object) ['window' => $pending['window'] ?? 0,
+                    'appeal' => $pending['appeal'] ?? 0, 'reopened' => $pending['reopened'] ?? 0]);
             }
         }
+        return $blockers;
+    }
+
+    /**
+     * Effets chiffrés d'une transition du réalisé, annoncés sur la page de confirmation.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param string $to État demandé.
+     * @return int[] notsubmitted (déclarations non soumises qui seront closes), notvalidated
+     *     (agents dont la vérification n'est pas validée).
+     */
+    public static function impacts(\stdClass $campaign, string $to): array {
+        global $DB;
+
+        $declaration = \mod_ose\local\declaration\declaration_manager::class;
+        $impacts = ['notsubmitted' => 0, 'notvalidated' => 0];
+        if ($campaign->state === self::STATE_DECLARATION && $to === self::STATE_VERIFICATION) {
+            $impacts['notsubmitted'] = $DB->count_records('ose_declaration', ['campaignid' => $campaign->id,
+                'state' => $declaration::STATE_TOCOMPLETE]);
+        }
+        if ($campaign->state === self::STATE_VERIFICATION && $to === self::STATE_VALIDEE) {
+            [$insql, $params] = $DB->get_in_or_equal([$declaration::STATE_SUBMITTED, $declaration::STATE_INREVIEW,
+                $declaration::STATE_AWAITING], SQL_PARAMS_NAMED);
+            $impacts['notvalidated'] = $DB->count_records_select(
+                'ose_declaration',
+                "campaignid = :campaignid AND state $insql",
+                $params + ['campaignid' => $campaign->id]
+            );
+        }
+        return $impacts;
+    }
+
+    /**
+     * Version de paramétrage figée par un changement d'état (audit R5, option A). La validation fige
+     * les jeux validé et initial sur la version en vigueur ; un retour en vérification les libère
+     * tant qu'aucun OSE individuel n'a été mis à disposition, et les laisse figés sinon : les
+     * documents déjà remis à leurs agents restent conformes.
+     *
+     * @param \stdClass $campaign Campagne, modifiée sur place (frozenversion).
+     * @param string $from État de départ.
+     * @param string $to État d'arrivée.
+     * @return string|null Action à inscrire au journal, ou null si rien ne change.
+     */
+    private static function freeze_change(\stdClass $campaign, string $from, string $to): ?string {
+        global $DB;
+
+        if ($to === self::STATE_VALIDEE && !(int) $campaign->frozenversion) {
+            $campaign->frozenversion = \mod_ose\local\config\config_manager::current_version((int) $campaign->id);
+            return 'config_frozen';
+        }
+        if (
+            $from === self::STATE_VALIDEE && $to === self::STATE_VERIFICATION && (int) $campaign->frozenversion
+            && !$DB->record_exists('ose_individual', ['campaignid' => $campaign->id])
+        ) {
+            $campaign->frozenversion = 0;
+            return 'config_unfrozen';
+        }
+        return null;
     }
 
     /**

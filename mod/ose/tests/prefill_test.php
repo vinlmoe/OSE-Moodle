@@ -38,6 +38,8 @@ use mod_ose\local\prefill\source_changes;
  * @covers    \mod_ose\local\prefill\proposals
  * @covers    \mod_ose\local\prefill\controls
  * @covers    \mod_ose\local\prefill\publisher
+ * @covers    \mod_ose\local\prefill\source_changes
+ * @covers    \mod_ose\local\prefill\line_keys
  */
 final class prefill_test extends \advanced_testcase {
     /** @var \mod_ose_generator Générateur du module. */
@@ -604,12 +606,35 @@ final class prefill_test extends \advanced_testcase {
             $this->assertSame('error:reasonrequired', $e->errorcode);
         }
         $decide = function (string $kind, string $agent, string $reason, ?float $value = null): int {
-            return proposals::decide($this->campaign, [$this->proposal($kind, $agent)->id], 'accept', $reason, $value);
+            $proposal = $this->proposal($kind, $agent);
+            return proposals::decide(
+                $this->campaign,
+                [$proposal->id],
+                'accept',
+                $reason,
+                $value === null ? [] : [$proposal->id => $value]
+            );
         };
+        // P1 et P2 : sans valeur saisie, le repère n'est jamais retenu, même en lot.
+        foreach ([['p2', 'Huet'], ['p1', 'Joly']] as [$kind, $agent]) {
+            try {
+                $decide($kind, $agent, 'Repère');
+                $this->fail('Proposition ' . $kind . ' acceptée sans valeur.');
+            } catch (\moodle_exception $e) {
+                $this->assertSame('error:prefillvaluerequired', $e->errorcode);
+            }
+        }
+        try {
+            $decide('p2', 'Huet', 'Repère', 0.0);
+            $this->fail('Surcharge nulle acceptée.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:prefillvaluerequired', $e->errorcode);
+        }
+        $this->assertSame('pending', $this->proposal('p2', 'Huet')->state);
         $this->assertSame(1, $decide('p3', 'Lenoir', 'Stage d\'été'));
         $this->assertSame(1, $decide('p2', 'Huet', 'Garde de nuit', 8.0));
         $this->assertSame(1, proposals::decide($this->campaign, [$this->proposal('p4', 'Durand')->id], 'accept', 'Jury PCEA'));
-        $this->assertSame(1, proposals::decide($this->campaign, [$this->proposal('p1', 'Joly')->id], 'accept', 'Arrêt', 5.0));
+        $this->assertSame(1, $decide('p1', 'Joly', 'Arrêt', 5.0));
         $this->assertSame(1, proposals::decide($this->campaign, [$this->proposal('p5', 'Joly')->id], 'accept', 'Retraite'));
         $others = $DB->get_fieldset_select(
             'ose_prefill_proposal',
@@ -762,7 +787,8 @@ final class prefill_test extends \advanced_testcase {
 
         // Dans tout le module, seules la publication et la restauration d'une sauvegarde créent des
         // lignes initiales ; la suppression d'une instance et l'effacement des données personnelles
-        // les suppriment ; le calcul des résultats et la vérification les lisent ; rien ne les modifie.
+        // les suppriment ; le calcul des résultats, la vérification et le contrôle des justificatifs
+        // de mission les lisent ; rien ne les modifie.
         $mentions = [];
         $root = $CFG->dirroot . '/mod/ose';
         $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS));
@@ -775,7 +801,9 @@ final class prefill_test extends \advanced_testcase {
         }
         sort($mentions);
         $this->assertSame(['backup/moodle2/backup_ose_stepslib.php', 'backup/moodle2/restore_ose_stepslib.php',
-            'classes/local/calc/result_store.php', 'classes/local/notification/mailer.php', 'classes/local/prefill/publisher.php',
+            'classes/local/activity/mission_manager.php', 'classes/local/activity/proof.php',
+            'classes/local/calc/result_store.php', 'classes/local/notification/mailer.php',
+            'classes/local/prefill/publisher.php',
             'classes/local/verification/verification_manager.php', 'classes/local/verification/verification_view.php',
             'classes/privacy/provider.php', 'db/upgrade.php', 'lib.php'], $mentions);
         $update = '/(update_record|set_field\w*|execute)\(\s*[\'"]?(UPDATE\s+\{)?ose_line_initial/i';
@@ -939,8 +967,23 @@ final class prefill_test extends \advanced_testcase {
         $DB->set_field('ose_campaign', 'declarationsdue', time() + WEEKSECS, ['id' => $this->campaign->id]);
         $campaign = $DB->get_record('ose_campaign', ['id' => $this->campaign->id]);
         $this->setUser($this->users['Bélier']);
+        $sink = $this->redirectEvents();
         $decided = source_changes::decide($campaign, (int) $change->id, true, (int) $this->users['Bélier']->id);
         $this->assertSame(source_changes::STATE_APPLIED, $decided->state);
+        $events = array_filter($sink->get_events(), static function ($event): bool {
+            return $event instanceof \mod_ose\event\line_source_decided;
+        });
+        $sink->close();
+        $this->assertCount(1, $events, 'La décision est un événement Moodle.');
+        $applied = $DB->get_field('ose_line', 'data', ['id' => $mine->id]);
+        // Double clic, ou second onglet : la décision n'est pas rejouée (audit T1).
+        try {
+            source_changes::decide($campaign, (int) $change->id, false, (int) $this->users['Bélier']->id);
+            $this->fail('Un changement déjà décidé ne se décide pas deux fois.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:changedecided', $e->errorcode);
+        }
+        $this->assertSame($applied, $DB->get_field('ose_line', 'data', ['id' => $mine->id]));
         $after = $DB->get_record('ose_line', ['id' => $mine->id]);
         $values = json_decode($after->data, true);
         $this->assertSame('3', $values['heures'], 'Une valeur modifiée par l\'agent est gardée.');
@@ -993,5 +1036,37 @@ final class prefill_test extends \advanced_testcase {
         $this->assertArrayNotHasKey('formations', $carried);
         $this->assertArrayNotHasKey('expertises', $carried);
         $this->assertArrayHasKey('coordination', $carried);
+    }
+
+    /**
+     * Une ligne de source dont la rubrique n'est pas au paramétrage n'est pas écrite, mais elle est
+     * comptée par rubrique et rapportée par la génération (audit R3), sans compte double à la reprise.
+     */
+    public function test_lines_without_rubric_are_counted(): void {
+        global $DB;
+
+        $run = generator::queue($this->campaign, (int) $GLOBALS['USER']->id);
+        $context = new \mod_ose\local\prefill\run_context($this->campaign, $run);
+        $agent = $DB->get_record('ose_agent', ['campaignid' => $this->campaign->id], '*', IGNORE_MULTIPLE);
+        $before = $DB->count_records('ose_line');
+        foreach ([1, 2] as $position) {
+            $this->assertNull($context->store(
+                $agent,
+                'rubrique_absente',
+                'test:' . $position,
+                'S1',
+                null,
+                'source',
+                ['intitule' => 'Ligne ' . $position],
+                [],
+                []
+            ));
+        }
+        $this->assertSame($before, $DB->count_records('ose_line'));
+        $this->assertSame(['rubrique_absente' => 2], $context->skipped);
+        $this->assertSame([], generator::skipped($run));
+
+        $this->assertTrue(generator::process((int) $run->id));
+        $this->assertSame([], generator::skipped(generator::latest((int) $this->campaign->id)), 'Jeu livré : rien d\'écarté.');
     }
 }

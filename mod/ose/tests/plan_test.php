@@ -39,6 +39,7 @@ use mod_ose\local\source\sourcedef_manager;
  * @covers    \mod_ose\local\source\batch_manager
  * @covers    \mod_ose\local\source\sourcedef_manager
  * @covers    \mod_ose\local\prefill\generator
+ * @covers    \mod_ose\local\plan\plan_options
  */
 final class plan_test extends \advanced_testcase {
     /** @var \mod_ose_generator Générateur du module. */
@@ -300,6 +301,86 @@ final class plan_test extends \advanced_testcase {
     }
 
     /**
+     * Rappel par l'enseignant tant que la direction n'a rien décidé ; retour par la direction
+     * avec un motif obligatoire, affiché et envoyé ; courriel à chaque ligne refusée.
+     */
+    public function test_plan_recall_and_give_back(): void {
+        global $DB;
+
+        $old = $this->previous_lines();
+        campaign_manager::plan_transition((int) $this->campaign->id, campaign_manager::PLAN_FERME, campaign_manager::PLAN_SAISIE);
+        $campaign = $DB->get_record('ose_campaign', ['id' => $this->campaign->id]);
+        plan_manager::prefill($campaign);
+        $agent = $this->agents['Lenoir'];
+        $user = $this->users['Lenoir'];
+        $byref = [];
+        foreach (plan_manager::lines((int) $campaign->id, (int) $agent->id) as $line) {
+            $byref[$line->prevref] = $line;
+        }
+        $rules = new line_rules(new settings((int) $campaign->id));
+
+        $this->setUser($user);
+        $forecast = $byref[$old['forecast']->ref];
+        $data = (array) json_decode($forecast->data, true);
+        [$modified] = plan_manager::update($campaign, $forecast, $rules, ['heures' => '20'] + $data);
+        plan_manager::delete($campaign, $byref[$old['coordination2']->ref]);
+        $plan = plan_manager::submit($campaign, $agent);
+        $this->assertTrue(plan_manager::can_recall($campaign, $plan));
+        $plan = plan_manager::recall($campaign, $agent);
+        $this->assertSame(plan_manager::PLAN_DRAFT, $plan->state);
+        $this->assertSame('', plan_manager::given_back_reason($campaign, $plan), 'Un rappel n\'a pas de motif.');
+        $this->assertSame(plan_manager::LINE_PENDING, $DB->get_field('ose_plan_line', 'state', ['id' => $modified->id]));
+        $plan = plan_manager::submit($campaign, $agent);
+
+        // Une ligne refusée : l'enseignant en reçoit le motif, et ne peut plus rappeler.
+        $this->setAdminUser();
+        $sink = $this->redirectMessages();
+        plan_manager::decide($campaign, $DB->get_record('ose_plan_line', ['id' => $modified->id]), false, 'Volume trop élevé');
+        $this->assertTrue($DB->record_exists('ose_notification', ['type' => 'planrefused', 'userid' => $user->id,
+            'refkey' => $modified->id]));
+        $messages = $sink->get_messages();
+        $this->assertCount(1, $messages);
+        $this->assertStringContainsString('Volume trop élevé', $messages[0]->fullmessage);
+        $plan = $DB->get_record('ose_plan', ['id' => $plan->id]);
+        $this->assertSame(plan_manager::PLAN_SUBMITTED, $plan->state);
+        $this->assertFalse(plan_manager::can_recall($campaign, $plan));
+        $this->setUser($user);
+        try {
+            plan_manager::recall($campaign, $agent);
+            $this->fail('Rappel après une décision de la direction.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:plannotrecallable', $e->errorcode);
+        }
+
+        // Rendre exige un motif ; le motif est lu en tête du prévisionnel et part par courriel.
+        $this->setAdminUser();
+        try {
+            plan_manager::give_back($campaign, $plan, '  ');
+            $this->fail('Retour sans motif.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:reasonrequired', $e->errorcode);
+        }
+        $this->assertSame(plan_manager::PLAN_SUBMITTED, $DB->get_field('ose_plan', 'state', ['id' => $plan->id]));
+        $sink->clear();
+        plan_manager::give_back($campaign, $plan, 'Ajoutez vos missions.');
+        $plan = $DB->get_record('ose_plan', ['id' => $plan->id]);
+        $this->assertSame(plan_manager::PLAN_DRAFT, $plan->state);
+        $this->assertSame('Ajoutez vos missions.', plan_manager::given_back_reason($campaign, $plan));
+        $messages = $sink->get_messages();
+        $this->assertCount(1, $messages);
+        $this->assertSame((int) $user->id, (int) $messages[0]->useridto);
+        $this->assertStringContainsString('Ajoutez vos missions.', $messages[0]->fullmessage);
+        // Un prévisionnel déjà rendu ne se rend pas deux fois (mise à jour conditionnelle).
+        try {
+            plan_manager::give_back($campaign, (object) ['id' => $plan->id, 'state' => plan_manager::PLAN_SUBMITTED,
+                'agentid' => $agent->id], 'Encore');
+            $this->fail('Retour d\'un prévisionnel déjà rendu.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:planstate', $e->errorcode);
+        }
+    }
+
+    /**
      * Paramètres du gestionnaire : rubriques, droits, proposition, validation, date limite.
      */
     public function test_plan_options(): void {
@@ -489,5 +570,56 @@ final class plan_test extends \advanced_testcase {
         $campaign = campaign_manager::plan_transition($id, campaign_manager::PLAN_SAISIE, campaign_manager::PLAN_FERME, 'Erreur');
         $this->assertSame(campaign_manager::PLAN_FERME, $campaign->planstate);
         $this->assertGreaterThan(0, (int) $campaign->plantime);
+    }
+
+    /**
+     * Version des lignes du prévisionnel : l'agent et la direction peuvent agir sur la même ligne ;
+     * un envoi fait sur une version périmée est refusé, une décision sur une ligne changée aussi.
+     */
+    public function test_plan_line_stamp(): void {
+        global $DB;
+
+        campaign_manager::plan_transition((int) $this->campaign->id, campaign_manager::PLAN_FERME, campaign_manager::PLAN_SAISIE);
+        $campaign = $DB->get_record('ose_campaign', ['id' => $this->campaign->id]);
+        $agent = $this->agents['Lenoir'];
+        $rules = new line_rules(new settings((int) $campaign->id));
+        $values = ['cursus' => 'Master extérieur', 'module' => 'M1', 'intitule' => 'Pharmacologie', 'heures' => '10',
+            'type_heure' => 'CM', 'contexte' => "Heures de l'établissement ou d'une formation co-accréditée"];
+        $this->setUser($this->users['Lenoir']);
+        [$line] = plan_manager::add($campaign, $agent, $rules, 'enseignement', $values);
+        $shown = plan_manager::stamp($line);
+
+        // Premier envoi sur la version affichée : accepté ; le second, parti du même affichage, refusé.
+        [$saved] = plan_manager::update($campaign, $line, $rules, ['heures' => '12'] + $values, $shown);
+        $this->assertNotSame($shown, plan_manager::stamp($saved));
+        try {
+            plan_manager::update($campaign, $line, $rules, ['heures' => '14'] + $values, $shown);
+            $this->fail('Une version périmée ne doit pas recouvrir la ligne.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:planlinestale', $e->errorcode);
+        }
+        $this->assertStringContainsString('"12"', $DB->get_field('ose_plan_line', 'data', ['id' => $line->id]));
+        try {
+            plan_manager::delete($campaign, $line, $shown);
+            $this->fail('Une suppression sur une version périmée est refusée.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:planlinestale', $e->errorcode);
+        }
+        $this->assertTrue($DB->record_exists('ose_plan_line', ['id' => $line->id]));
+
+        // La direction décide sur ce qu'elle a vu : la ligne changée entre-temps n'est pas décidée.
+        plan_manager::submit($campaign, $agent);
+        $this->setAdminUser();
+        campaign_manager::plan_transition((int) $campaign->id, campaign_manager::PLAN_SAISIE, campaign_manager::PLAN_VALIDATION);
+        $campaign = $DB->get_record('ose_campaign', ['id' => $campaign->id]);
+        $pending = $DB->get_record('ose_plan_line', ['id' => $line->id]);
+        try {
+            plan_manager::decide($campaign, $pending, true, '', $shown);
+            $this->fail('Une décision sur une version périmée est refusée.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:planlinestale', $e->errorcode);
+        }
+        $decided = plan_manager::decide($campaign, $pending, true, '', plan_manager::stamp($pending));
+        $this->assertSame(plan_manager::LINE_VALIDATED, $decided->state);
     }
 }

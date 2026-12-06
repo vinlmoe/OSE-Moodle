@@ -122,73 +122,93 @@ class decision_manager {
             $row = $DB->get_record('ose_verif_line', ['id' => $verifid, 'campaignid' => $campaign->id], '*', MUST_EXIST);
             $rows[(int) $row->agentid][] = $row;
         }
+        self::require_justified($campaign, array_merge(...array_values($rows)), $action);
         $applied = [];
         $refused = [];
         $created = [];
-        $transaction = $DB->start_delegated_transaction();
-        foreach ($rows as $agentid => $agentrows) {
-            declaration_manager::locked($agentid, function () use (
-                $campaign,
-                $agentid,
-                $agentrows,
-                $versions,
-                $action,
-                $circuit,
-                $data,
-                $reason,
-                $userid,
-                $arbitrationid,
-                &$applied,
-                &$refused,
-                &$created,
-                $DB
-            ): void {
-                self::require_pending_agent($campaign, $agentid);
-                $now = time();
-                foreach ($agentrows as $row) {
-                    $current = $DB->get_record('ose_verif_line', ['id' => $row->id], '*', MUST_EXIST);
-                    if ((int) $current->version !== (int) $versions[$row->id]) {
-                        $refused[(int) $row->id] = self::competitor($current);
-                        continue;
+        // Tous les agents visés sont verrouillés avant la transaction et ne sont rendus qu'après
+        // sa validation : une décision concurrente lit toujours l'état validé, jamais un état en
+        // cours d'écriture (le verrou de chaque agent, repris dans la boucle, est réentrant).
+        declaration_manager::locked_many(array_keys($rows), function () use (
+            $campaign,
+            $rows,
+            $versions,
+            $action,
+            $circuit,
+            $data,
+            $reason,
+            $userid,
+            $arbitrationid,
+            &$applied,
+            &$refused,
+            &$created,
+            $DB
+        ): void {
+            $transaction = $DB->start_delegated_transaction();
+            foreach ($rows as $agentid => $agentrows) {
+                declaration_manager::locked($agentid, function () use (
+                    $campaign,
+                    $agentid,
+                    $agentrows,
+                    $versions,
+                    $action,
+                    $circuit,
+                    $data,
+                    $reason,
+                    $userid,
+                    $arbitrationid,
+                    &$applied,
+                    &$refused,
+                    &$created,
+                    $DB
+                ): void {
+                    self::require_pending_agent($campaign, $agentid);
+                    $now = time();
+                    foreach ($agentrows as $row) {
+                        $current = $DB->get_record('ose_verif_line', ['id' => $row->id], '*', MUST_EXIST);
+                        if ((int) $current->version !== (int) $versions[$row->id]) {
+                            $refused[(int) $row->id] = self::competitor($current);
+                            continue;
+                        }
+                        if ($current->replacedby) {
+                            $refused[(int) $row->id] = self::competitor($current);
+                            continue;
+                        }
+                        $decision = (object) [
+                            'campaignid' => $campaign->id,
+                            'agentid' => $agentid,
+                            'verifid' => $row->id,
+                            'rubric' => $current->rubric,
+                            'scope' => vocabulary::DECISION_LINE,
+                            'action' => $action,
+                            'circuit' => $circuit,
+                            'data' => json_encode($data),
+                            'reason' => trim($reason),
+                            'previous' => self::snapshot($current),
+                            'version' => (int) $current->version,
+                            'arbitrationid' => $arbitrationid,
+                            'userid' => $userid,
+                            'timecreated' => $now,
+                            'revoked' => 0,
+                            'revokedby' => 0,
+                            'timerevoked' => 0,
+                            'revokereason' => '',
+                        ];
+                        $decision->id = $DB->insert_record('ose_verif_decision', $decision);
+                        self::touch((int) $row->id, $userid, $now);
+                        if ($action === vocabulary::ACTION_CONFIRM) {
+                            request_manager::open($campaign, $current, $decision, $data, $userid);
+                        } else {
+                            request_manager::close_for((int) $row->id);
+                        }
+                        $applied[] = (int) $decision->id;
+                        $created[] = $decision;
                     }
-                    if ($current->replacedby) {
-                        $refused[(int) $row->id] = self::competitor($current);
-                        continue;
-                    }
-                    $decision = (object) [
-                        'campaignid' => $campaign->id,
-                        'agentid' => $agentid,
-                        'verifid' => $row->id,
-                        'rubric' => $current->rubric,
-                        'scope' => vocabulary::DECISION_LINE,
-                        'action' => $action,
-                        'circuit' => $circuit,
-                        'data' => json_encode($data),
-                        'reason' => trim($reason),
-                        'previous' => self::snapshot($current),
-                        'version' => (int) $current->version,
-                        'arbitrationid' => $arbitrationid,
-                        'userid' => $userid,
-                        'timecreated' => $now,
-                        'revoked' => 0,
-                        'revokedby' => 0,
-                        'timerevoked' => 0,
-                        'revokereason' => '',
-                    ];
-                    $decision->id = $DB->insert_record('ose_verif_decision', $decision);
-                    self::touch((int) $row->id, $userid, $now);
-                    if ($action === vocabulary::ACTION_CONFIRM) {
-                        request_manager::open($campaign, $current, $decision, $data, $userid);
-                    } else {
-                        request_manager::close_for((int) $row->id);
-                    }
-                    $applied[] = (int) $decision->id;
-                    $created[] = $decision;
-                }
-                verification_manager::apply_agent((int) $campaign->id, $agentid, null, $userid);
-            });
-        }
-        $transaction->allow_commit();
+                    verification_manager::apply_agent((int) $campaign->id, $agentid, null, $userid);
+                });
+            }
+            $transaction->allow_commit();
+        });
         foreach ($created as $decision) {
             journal::add($campaign->oseid, $campaign->id, 'verif_line_decided', 'agent', $decision->agentid, [
                 'verifid' => (int) $decision->verifid, 'action' => $action, 'circuit' => $circuit,
@@ -249,10 +269,17 @@ class decision_manager {
             $DB
         ): void {
             self::require_pending_agent($campaign, $agentid);
+            // Les lignes remplacées par un arbitrage ne sont plus décidées ; une ligne apparue depuis
+            // l'affichage (absente des versions transmises) fait refuser la décision groupée.
             $rows = $DB->get_records('ose_verif_line', ['campaignid' => $campaign->id, 'agentid' => $agentid,
-                'rubric' => $rubric, 'arbitrationid' => 0]);
+                'rubric' => $rubric, 'arbitrationid' => 0, 'replacedby' => 0]);
+            $active = verification_manager::active_decisions((int) $campaign->id, $agentid)['line'];
+            self::require_justified($campaign, array_filter($rows, static function ($row) use ($active): bool {
+                return !isset($active[$row->id]);
+            }), $action);
             foreach ($rows as $row) {
-                if (isset($versions[$row->id]) && (int) $versions[$row->id] !== (int) $row->version) {
+                $unseen = $versions && !isset($versions[$row->id]);
+                if ($unseen || (isset($versions[$row->id]) && (int) $versions[$row->id] !== (int) $row->version)) {
                     $result['refused'][(int) $row->id] = self::competitor($row);
                 }
             }
@@ -307,6 +334,52 @@ class decision_manager {
             );
         }
         return $result;
+    }
+
+    /**
+     * Lignes en vérification dont la mission n'est pas justifiée, qu'elles viennent de la déclaration
+     * ou, pour une déclaration traitée sur la base de l'initiale, de l'initiale.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass[] $rows Lignes en vérification (lineid, initialid).
+     * @return string[] Identifiant de ligne en vérification => référence.
+     */
+    public static function unjustified(\stdClass $campaign, array $rows): array {
+        $declared = \mod_ose\local\activity\proof::missions_missing((int) $campaign->id, array_map(static function ($row): int {
+            return (int) $row->lineid;
+        }, $rows));
+        $initial = \mod_ose\local\activity\proof::initial_missions_missing((int) $campaign->id, array_map(
+            static function ($row): int {
+                return (int) $row->lineid ? 0 : (int) $row->initialid;
+            },
+            $rows
+        ));
+        $missing = [];
+        foreach ($rows as $key => $row) {
+            $ref = (int) $row->lineid ? ($declared[(int) $row->lineid] ?? null) : ($initial[(int) $row->initialid] ?? null);
+            if ($ref !== null) {
+                $missing[$key] = $ref;
+            }
+        }
+        return $missing;
+    }
+
+    /**
+     * Refuse une décision qui validerait une mission dont le justificatif manque : le validateur le
+     * verse lui-même sur la ligne, ou la refuse, ou demande une confirmation à l'agent.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass[] $rows Lignes en vérification visées.
+     * @param string $action Action.
+     */
+    private static function require_justified(\stdClass $campaign, array $rows, string $action): void {
+        if (in_array($action, [vocabulary::ACTION_REFUSE, vocabulary::ACTION_CONFIRM], true)) {
+            return;
+        }
+        $missing = self::unjustified($campaign, $rows);
+        if ($missing) {
+            throw new \moodle_exception('error:missionproofmissing', 'mod_ose', '', implode(', ', $missing));
+        }
     }
 
     /**

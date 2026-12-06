@@ -43,7 +43,7 @@ $context = context_module::instance($cm->id);
 require_capability('mod/ose:view', $context);
 ose_require_any_capability(['mod/ose:export', 'mod/ose:verify'], $context);
 $campaign = ose_require_campaign($ose, $cm, $campaignid);
-$settings = new settings((int) $campaign->id);
+$settings = settings::of_record((int) $campaign->id);
 $rows = bilan::rows($campaign, $settings, ['agentid' => $agentid]);
 if (!$rows) {
     throw new moodle_exception('error:bilannoagent', 'mod_ose');
@@ -77,11 +77,12 @@ echo html_writer::div(implode('', [
         get_string('individual', 'mod_ose'),
         'get'
     ),
-    $OUTPUT->single_button(
+    // La direction lit le bilan sans pouvoir vérifier : le bouton n'est montré qu'à qui le peut.
+    has_capability('mod/ose:verify', $context) ? $OUTPUT->single_button(
         new moodle_url('/mod/ose/verify_agent.php', $base + ['agentid' => $agentid]),
         get_string('bilanverification', 'mod_ose'),
         'get'
-    ),
+    ) : '',
 ]), 'd-flex flex-wrap mb-3');
 
 // Colonnes du bilan et comparaison.
@@ -104,7 +105,7 @@ echo html_writer::div(html_writer::table($table), 'table-responsive');
 // Calcul du paiement.
 echo $OUTPUT->heading(get_string('individualcalculation', 'mod_ose'), 3);
 foreach ($output->payment as $trace) {
-    echo ose_render_calc_trace($trace);
+    echo $OUTPUT->render(new \mod_ose\output\calc_trace($trace));
 }
 
 // Lignes retenues.

@@ -201,6 +201,18 @@ class generator {
                 $run->position = $finished ? 0 : $position;
                 $DB->update_record('ose_prefill_run', (object) ['id' => $run->id, 'stage' => $run->stage,
                     'position' => $run->position, 'timemodified' => time()]);
+                if ($context->skipped) {
+                    // Écrit avec la tranche : une reprise après panne ne compte pas deux fois.
+                    journal::add(
+                        $campaign->oseid,
+                        $campaign->id,
+                        'prefill_lines_skipped',
+                        'prefill_run',
+                        $run->id,
+                        $context->skipped
+                    );
+                    $context->skipped = [];
+                }
                 $transaction->allow_commit();
                 $chunks++;
             }
@@ -208,6 +220,26 @@ class generator {
         } finally {
             $lock->release();
         }
+    }
+
+    /**
+     * Lignes de source écartées par une génération faute de rubrique au paramétrage.
+     *
+     * @param \stdClass $run Génération.
+     * @return int[] Rubrique => lignes.
+     */
+    public static function skipped(\stdClass $run): array {
+        global $DB;
+
+        $skipped = [];
+        $entries = $DB->get_records('ose_log', ['campaignid' => $run->campaignid, 'action' => 'prefill_lines_skipped',
+            'objecttype' => 'prefill_run', 'objectid' => $run->id], 'id', 'id, detail');
+        foreach ($entries as $entry) {
+            foreach ((array) json_decode((string) $entry->detail, true) as $rubric => $count) {
+                $skipped[$rubric] = ($skipped[$rubric] ?? 0) + (int) $count;
+            }
+        }
+        return $skipped;
     }
 
     /**

@@ -48,6 +48,9 @@ class plan_line_form extends \moodleform {
         }
         $mform->addElement('hidden', 'rubric');
         $mform->setType('rubric', PARAM_ALPHANUMEXT);
+        // Version de la ligne affichée : un envoi sur une ligne changée entre-temps est refusé.
+        $mform->addElement('hidden', 'stamp');
+        $mform->setType('stamp', PARAM_ALPHANUM);
 
         $comment = $rules->comment_field($rubricid);
         foreach (plan_manager::fields($rules, $rubricid) as $field) {

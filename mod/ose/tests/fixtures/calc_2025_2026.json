@@ -432,6 +432,52 @@
                     "eqtd_etablissement": "140.0000"
                 }
             }
+        },
+        {
+            "label": "EC en congé : le congé comble le service, les dérogatoires restent des HC",
+            "agent": {
+                "status": "EC",
+                "quota": 100,
+                "januaryentry": 0,
+                "onleave": 1,
+                "leaveeqtd": "42"
+            },
+            "lines": [
+                {
+                    "label": "TD 150 h",
+                    "rubric": "enseignement",
+                    "data": {
+                        "heures": 150,
+                        "type_heure": "TD",
+                        "contexte": "Heures de l'établissement ou d'une formation co-accréditée",
+                        "realise": "Oui",
+                        "previsionnel": "Non"
+                    }
+                },
+                {
+                    "label": "TD 20 h en FC",
+                    "rubric": "enseignement",
+                    "data": {
+                        "heures": 20,
+                        "type_heure": "TD",
+                        "contexte": "FC",
+                        "realise": "Oui",
+                        "previsionnel": "Non"
+                    }
+                }
+            ],
+            "expected": {
+                "realised": {
+                    "obligation_service": "192.0000",
+                    "eqtd_etablissement": "150.0000",
+                    "eqtd_conges": "42.0000",
+                    "total_realise": "212.0000",
+                    "total_sous_plafond": "150.0000",
+                    "eqtd_derogatoires": "20.0000",
+                    "hc_derogatoires": "20.0000",
+                    "hc_sous_plafond": "0.0000"
+                }
+            }
         }
     ]
 }

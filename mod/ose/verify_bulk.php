@@ -41,6 +41,7 @@ $action = optional_param('bulkaction', vocabulary::ACTION_VALIDATE, PARAM_ALPHA)
 $circuit = optional_param('bulkcircuit', '', PARAM_ALPHANUMEXT);
 $selected = optional_param_array('sel', [], PARAM_RAW);
 $lines = optional_param('lines', '', PARAM_RAW);
+$allfilter = optional_param('allfilter', '', PARAM_RAW) !== '';
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -66,6 +67,31 @@ if ($action === vocabulary::ACTION_REFUSE || $action === vocabulary::ACTION_INIT
 
 // Lignes visées et versions affichées.
 $versions = [];
+if ($allfilter && !$group && $lines === '') {
+    // Toutes les lignes du filtre de la file, pas seulement la page affichée : leurs versions
+    // sont lues maintenant et transmises par la confirmation, qui refusera toute ligne changée
+    // entre-temps.
+    require_sesskey();
+    $filters = [
+        'search' => trim(optional_param('search', '', PARAM_TEXT)),
+        'deptid' => optional_param('deptid', 0, PARAM_INT),
+        'rubric' => optional_param('rubric', '', PARAM_ALPHANUMEXT),
+        'nature' => optional_param('nature', '', PARAM_ALPHA),
+        'status' => optional_param('status', '', PARAM_ALPHA),
+        'alert' => optional_param('alert', 0, PARAM_BOOL),
+        'pending' => optional_param('pending', 0, PARAM_BOOL),
+    ];
+    [, $all] = verification_view::queue((int) $campaign->id, $filters, 'priority', 'ASC', 0, 0);
+    $selected = [];
+    foreach ($all as $row) {
+        if (!$row->replacedby && $row->agentstate !== vocabulary::AGENT_VALIDATED) {
+            $selected[] = $row->id . ':' . $row->version;
+        }
+    }
+    if (!$selected) {
+        redirect($returnurl, get_string('verifnoselection', 'mod_ose'), null, \core\output\notification::NOTIFY_WARNING);
+    }
+}
 if ($selected) {
     require_sesskey();
     $lines = implode(',', array_map('strval', $selected));
@@ -101,6 +127,26 @@ if ($group) {
     );
 }
 
+// Une mission sans justificatif n'est pas validée : en lot, elle est écartée et nommée, au lieu
+// de faire échouer tout l'envoi.
+$unjustified = in_array($action, [vocabulary::ACTION_REFUSE, vocabulary::ACTION_CONFIRM], true) ? []
+    : decision_manager::unjustified($campaign, $rows);
+if ($unjustified && !$group) {
+    $rows = array_diff_key($rows, $unjustified);
+    $versions = array_diff_key($versions, $unjustified);
+    if (!$versions) {
+        redirect(
+            $returnurl,
+            get_string('error:missionproofmissing', 'mod_ose', implode(', ', $unjustified)),
+            null,
+            \core\output\notification::NOTIFY_ERROR
+        );
+    }
+    $lines = implode(',', array_map(static function ($key, $value) {
+        return $key . ':' . $value;
+    }, array_keys($versions), $versions));
+}
+
 $params = $base + ['agentid' => $agentid, 'rubric' => $rubric, 'bulkaction' => $action, 'bulkcircuit' => $circuit,
     'returnurl' => $returnurl->out_as_local_url(false)];
 $pageurl = new moodle_url('/mod/ose/verify_bulk.php', $params);
@@ -119,19 +165,32 @@ if ($form->is_cancelled()) {
     redirect($returnurl);
 }
 if ($data = $form->get_data()) {
-    if ($group) {
-        $result = decision_manager::decide_group(
-            $campaign,
-            $agentid,
-            $rubric,
-            $versions,
-            $action,
-            $circuit,
-            (string) $data->reason,
-            (int) $USER->id
-        );
-    } else {
-        $result = decision_manager::decide($campaign, $versions, $action, $circuit, [], (string) $data->reason, (int) $USER->id);
+    try {
+        if ($group) {
+            $result = decision_manager::decide_group(
+                $campaign,
+                $agentid,
+                $rubric,
+                $versions,
+                $action,
+                $circuit,
+                (string) $data->reason,
+                (int) $USER->id
+            );
+        } else {
+            $result = decision_manager::decide(
+                $campaign,
+                $versions,
+                $action,
+                $circuit,
+                [],
+                (string) $data->reason,
+                (int) $USER->id
+            );
+        }
+    } catch (moodle_exception $e) {
+        // Ligne justifiée puis retirée entre l'aperçu et l'envoi, campagne clôturée… : rien n'est écrit.
+        redirect($returnurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
     }
     if ($result['refused']) {
         $refused = [];
@@ -170,6 +229,13 @@ foreach ($summary as $label => $value) {
     $list .= html_writer::tag('dt', $label, ['class' => 'col-sm-4']) . html_writer::tag('dd', $value, ['class' => 'col-sm-8']);
 }
 echo html_writer::tag('dl', $list, ['class' => 'row ose-bulk-summary']);
+if ($unjustified) {
+    echo $OUTPUT->notification(get_string(
+        $group ? 'verifbulkunjustifiedgroup' : 'verifbulkunjustified',
+        'mod_ose',
+        s(implode(', ', $unjustified))
+    ), 'warning', false);
+}
 if ($preview['kept']) {
     echo $OUTPUT->notification(get_string('verifbulkkept', 'mod_ose', implode(', ', array_map(static function ($row) {
         return s($row->ref);

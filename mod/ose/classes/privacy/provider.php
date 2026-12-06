@@ -62,6 +62,10 @@ class provider implements
             'ose_import' => ['userid', 'filename', 'report'],
             'ose_source_batch' => ['userid', 'filename', 'content', 'rejectreason', 'decidedby', 'timesubmitted'],
             'ose_source_line' => ['agentid', 'rawname', 'data'],
+            // Nom d'une personne lu dans une source sans agent correspondant : il n'est rattaché à
+            // aucun utilisateur et disparaît avec l'instance. Les lancements de publication
+            // (ose_publish_run) ne portent aucune donnée personnelle et ne sont pas déclarés.
+            'ose_unmatched' => ['rawname', 'source', 'linerefs'],
             'ose_notification' => ['userid', 'type', 'timesent'],
             'ose_mail_template' => ['usermodified', 'timemodified'],
             'ose_hp_rule' => ['usermodified', 'timemodified'],
@@ -73,7 +77,7 @@ class provider implements
             'ose_prefill_proposal' => ['agentid', 'data', 'reason', 'decidedby'],
             'ose_publication' => ['agentid', 'userid', 'timepublished'],
             'ose_line_initial' => ['agentid', 'data', 'eqtd'],
-            'ose_line' => ['agentid', 'data', 'origdata', 'eqtd', 'usermodified'],
+            'ose_line' => ['agentid', 'data', 'origdata', 'eqtd', 'proofnote', 'usermodified'],
             'ose_line_history' => ['agentid', 'olddata', 'newdata', 'userid', 'timecreated'],
             'ose_declaration' => ['agentid', 'state', 'timesubmitted', 'submittedby', 'attestation', 'usermodified'],
             'ose_result' => ['agentid', 'kind', 'item', 'value'],
@@ -82,7 +86,8 @@ class provider implements
             'ose_verif_decision' => ['agentid', 'action', 'reason', 'userid', 'revokedby', 'revokereason'],
             'ose_verif_agent' => ['agentid', 'state', 'leaveeqtd', 'userid', 'reopenreason', 'reopenedby'],
             'ose_confirm_request' => ['agentid', 'userid', 'question', 'answer', 'comment', 'askedby'],
-            'ose_arbitration' => ['agentid', 'data', 'eqtd', 'reason', 'userid', 'revokedby'],
+            'ose_arbitration' => ['agentid', 'data', 'eqtd', 'reason', 'aids', 'userid', 'revokedby'],
+            'ose_arbitration_piece' => ['agentid', 'filename', 'description', 'userid', 'timecreated'],
             'ose_export' => ['userid', 'filename', 'timecreated'],
             'ose_individual' => ['agentid', 'figures', 'userid', 'timepublished'],
             'ose_claim' => ['agentid', 'userid', 'filedby', 'state', 'decision', 'decidedby', 'timecreated'],
@@ -178,6 +183,7 @@ class provider implements
             "SELECT c.oseid, t.askedby AS userid FROM {ose_confirm_request} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.userid FROM {ose_arbitration} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.revokedby AS userid FROM {ose_arbitration} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.userid FROM {ose_arbitration_piece} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.userid FROM {ose_export} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.userid FROM {ose_individual} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.userid FROM {ose_claim} t JOIN {ose_campaign} c ON c.id = t.campaignid",
@@ -413,7 +419,7 @@ class provider implements
             }
 
             // Sa déclaration : l'initiale publiée et la copie de travail.
-            $sql = "SELECT l.id, c.label, l.rubric, l.ref, l.origin, l.data, l.eqtd, i.data AS initialdata
+            $sql = "SELECT l.id, c.label, l.rubric, l.ref, l.origin, l.data, l.eqtd, l.proofnote, i.data AS initialdata
                       FROM {ose_line} l
                       JOIN {ose_agent} a ON a.id = l.agentid
                       JOIN {ose_campaign} c ON c.id = l.campaignid
@@ -430,6 +436,7 @@ class provider implements
                     'values' => json_decode((string) $row->data, true),
                     'initial' => $row->initialdata !== null ? json_decode((string) $row->initialdata, true) : null,
                     'eqtd' => $row->eqtd,
+                    'proofnote' => $row->proofnote,
                 ];
             }
             $sql = "SELECT d.id, c.label, d.state, d.timesubmitted, d.attestation, d.timerecalled
@@ -514,10 +521,25 @@ class provider implements
                      WHERE c.oseid = :oseid AND a.userid = :userid
                   ORDER BY r.timecreated, r.id";
             foreach ($DB->get_records_sql($sql, ['oseid' => $oseid, 'userid' => $user->id]) as $row) {
+                // Les pièces justificatives : leur description et leur empreinte, les fichiers à côté.
+                $pieces = [];
+                foreach ($DB->get_records('ose_arbitration_piece', ['arbitrationid' => $row->id], 'id') as $piece) {
+                    $pieces[] = ['filename' => $piece->filename, 'description' => $piece->description,
+                        'sha256' => $piece->sha256, 'date' => transform::datetime($piece->timecreated)];
+                }
                 $verification['arbitrations'][] = ['campaign' => $row->label, 'type' => $row->type, 'ref' => $row->ref,
                     'rubric' => $row->rubric, 'data' => $row->data !== null ? json_decode((string) $row->data, true) : null,
                     'eqtd' => $row->eqtd, 'circuit' => $row->circuit, 'reason' => $row->reason,
-                    'revoked' => transform::yesno($row->revoked), 'date' => transform::datetime($row->timecreated)];
+                    'revoked' => transform::yesno($row->revoked), 'date' => transform::datetime($row->timecreated),
+                    'pieces' => $pieces];
+                if ($pieces) {
+                    $writer->export_area_files(
+                        [get_string('privacy:path:arbitrationpieces', 'mod_ose'), (string) $row->id],
+                        'mod_ose',
+                        \mod_ose\local\verification\arbitration_evidence::AREA,
+                        (int) $row->id
+                    );
+                }
             }
             $sql = "SELECT r.id, c.label, r.question, r.answer, r.comment, r.state, r.timecreated, r.timeanswered
                       FROM {ose_confirm_request} r
@@ -547,6 +569,7 @@ class provider implements
                 $writer->export_data([get_string('privacy:path:activities', 'mod_ose')], (object) $activities);
             }
             self::export_proofs($writer, $context, $oseid, (int) $user->id);
+            self::export_cneca_files($writer, $oseid, (int) $user->id);
 
             $entries = [];
             foreach ($DB->get_records('ose_log', ['oseid' => $oseid, 'userid' => $user->id], 'timecreated, id') as $row) {
@@ -724,6 +747,31 @@ class provider implements
     }
 
     /**
+     * Ses tableaux CNECA édités (PDF), une édition par dossier.
+     *
+     * @param \core_privacy\local\request\content_writer $writer Écrivain.
+     * @param int $oseid Instance.
+     * @param int $userid Utilisateur.
+     */
+    private static function export_cneca_files($writer, int $oseid, int $userid): void {
+        global $DB;
+
+        $sql = "SELECT e.id
+                  FROM {ose_cneca_edition} e
+                  JOIN {ose_agent} a ON a.id = e.agentid
+                  JOIN {ose_campaign} c ON c.id = e.campaignid
+                 WHERE c.oseid = :oseid AND a.userid = :userid";
+        foreach ($DB->get_fieldset_sql($sql, ['oseid' => $oseid, 'userid' => $userid]) as $editionid) {
+            $writer->export_area_files(
+                [get_string('privacy:path:cneca', 'mod_ose'), (string) $editionid],
+                'mod_ose',
+                \mod_ose\local\output\cneca::AREA,
+                (int) $editionid
+            );
+        }
+    }
+
+    /**
      * Contexte du module d'une instance.
      *
      * @param int $oseid Instance.
@@ -793,6 +841,12 @@ class provider implements
             [$sql, $params] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, $field);
             return ["$field $sql", $params];
         };
+
+        // Les noms lus dans les sources sans agent ne sont rattachés à personne : ils partent avec
+        // l'effacement de toute l'instance.
+        if ($userids === null) {
+            $DB->delete_records_select('ose_unmatched', "campaignid $campsql", $campparams);
+        }
 
         // Ce qui appartient à l'agent : effacé.
         [$usersql, $userparams] = $who('userid');
@@ -874,6 +928,22 @@ class provider implements
                     (int) $lineid
                 );
             }
+            // Les pièces des arbitrages qui le concernent partent avec eux : la conservation des
+            // preuves cède devant l'effacement de ses données.
+            $arbitrationids = $DB->get_fieldset_select(
+                'ose_arbitration',
+                'id',
+                "agentid IN (SELECT a.id FROM {ose_agent} a WHERE a.$agentsql)",
+                $campparams + $userparams
+            );
+            foreach ($arbitrationids as $arbitrationid) {
+                get_file_storage()->delete_area_files(
+                    $context->id,
+                    'mod_ose',
+                    \mod_ose\local\verification\arbitration_evidence::AREA,
+                    (int) $arbitrationid
+                );
+            }
         }
         $DB->delete_records_select(
             'ose_mission_agent',
@@ -891,7 +961,8 @@ class provider implements
         foreach (
             ['ose_prefill_line', 'ose_prefill_proposal', 'ose_line', 'ose_line_initial', 'ose_publication', 'ose_line_history',
                 'ose_declaration', 'ose_result', 'ose_recalc_item', 'ose_verif_line', 'ose_verif_decision', 'ose_verif_agent',
-                'ose_confirm_request', 'ose_arbitration', 'ose_individual', 'ose_cneca_fix', 'ose_plan_line', 'ose_plan',
+                'ose_confirm_request', 'ose_arbitration_piece', 'ose_arbitration', 'ose_individual', 'ose_cneca_fix',
+                'ose_plan_line', 'ose_plan',
                 'ose_line_change'] as $table
         ) {
             $DB->delete_records_select(
@@ -946,6 +1017,7 @@ class provider implements
         foreach (
             ['ose_verif_decision' => ['userid', 'revokedby'], 'ose_verif_agent' => ['userid', 'reopenedby'],
                 'ose_confirm_request' => ['userid', 'askedby'], 'ose_arbitration' => ['userid', 'revokedby'],
+                'ose_arbitration_piece' => ['userid'],
                 'ose_export' => ['userid'], 'ose_individual' => ['userid'], 'ose_claim' => ['userid', 'decidedby', 'filedby'],
                 'ose_cneca_edition' => ['userid'], 'ose_cneca_fix' => ['userid', 'revokedby']] as $table => $fields
         ) {

@@ -47,7 +47,9 @@ class record_form extends \moodleform {
         $settings = $this->_customdata['settings'];
         $rubricid = (string) $this->_customdata['rubric'];
 
-        foreach (['id', 'campaignid', 'agentid', 'recordid'] as $hidden) {
+        // stamp : date de dernière modification lue à l'affichage, pour refuser d'écraser une mise à
+        // jour faite entre-temps.
+        foreach (['id', 'campaignid', 'agentid', 'recordid', 'stamp'] as $hidden) {
             $mform->addElement('hidden', $hidden);
             $mform->setType($hidden, PARAM_INT);
         }

@@ -24,6 +24,7 @@ use mod_ose\local\activity\training;
 use mod_ose\local\campaign_manager;
 use mod_ose\local\config\config_manager;
 use mod_ose\local\config\config_validator;
+use mod_ose\local\calc\decimal;
 use mod_ose\local\calc\formula_evaluator;
 use mod_ose\local\connector\stage_connector;
 use mod_ose\local\connector\sync_manager;
@@ -44,8 +45,11 @@ use mod_ose\local\source\analyser;
  * @covers    \mod_ose\local\activity\training
  * @covers    \mod_ose\local\activity\proof
  * @covers    \mod_ose\local\activity\mission_manager
+ * @covers    \mod_ose\form\mission_form
+ * @covers    \mod_ose\form\mission_assign_form
  * @covers    \mod_ose\local\connector\missions_connector
  * @covers    \mod_ose\local\connector\stage_connector
+ * @covers    \mod_ose\local\activity\ripec_c2
  * @covers    \mod_ose\local\connector\these_connector
  * @covers    \mod_ose\api\activity_tables
  * @covers    \mod_ose\privacy\provider
@@ -392,6 +396,51 @@ final class activity_test extends \advanced_testcase {
     }
 
     /**
+     * eqTD d'une mission en décimal de bout en bout : la saisie à virgule est gardée exacte,
+     * la quote-part se calcule sans flottant, les formulaires refusent ce que l'enregistrement
+     * refuse ; la suppression annonce et emporte les affectations.
+     */
+    public function test_mission_eqtd_decimal_and_delete(): void {
+        global $DB;
+
+        $a = $this->generator->create_agent($this->campaign);
+        $b = $this->generator->create_agent($this->campaign);
+        $mission = mission_manager::save_mission($this->campaign, ['label' => 'Tutorat', 'eqtd' => '0,1'], 2);
+        $this->assertSame('0.1', decimal::of($DB->get_field('ose_mission', 'eqtd', ['id' => $mission]))->to_string());
+        mission_manager::assign($this->campaign, $mission, (int) $a->id, '', '', 2, '33,3333');
+        mission_manager::assign($this->campaign, $mission, (int) $b->id, '2,0001', '', 2);
+        $eqtd = [];
+        foreach (mission_manager::assignments((int) $this->campaign->id) as $assignment) {
+            $eqtd[(int) $assignment->agentid] = mission_manager::eqtd($assignment);
+        }
+        $this->assertSame([(int) $a->id => '0.0333', (int) $b->id => '2.0001'], $eqtd);
+
+        $this->assertNull(mission_manager::input_error('', 'error:missioneqtd'));
+        $this->assertNull(mission_manager::input_error('12,5', 'error:missioneqtd'));
+        $this->assertNotNull(mission_manager::input_error('-1', 'error:missioneqtd'));
+        $this->assertNotNull(mission_manager::input_error('1e3', 'error:missioneqtd'));
+        $this->assertNull(mission_manager::input_error('50 %', 'error:missionshare'));
+        $this->assertNotNull(mission_manager::input_error('0', 'error:missionshare'));
+        $this->assertNotNull(mission_manager::input_error('100,01', 'error:missionshare'));
+
+        // Les formulaires de la page des missions appliquent les mêmes règles.
+        \mod_ose\form\mission_form::mock_submit(['missionlabel' => 'Stage', 'missioneqtd' => 'beaucoup']);
+        $form = new \mod_ose\form\mission_form(null, ['groups' => ['G1' => 10.0]]);
+        $this->assertNull($form->get_data());
+        $this->assertStringContainsString('id_missionc2group', $form->render());
+        \mod_ose\form\mission_assign_form::mock_submit(['assignmission' => $mission, 'assignagent' => $a->id,
+            'assignshare' => '40', 'assigneqtd' => '1,25']);
+        $form = new \mod_ose\form\mission_assign_form(null, ['missions' => [$mission => 'Tutorat'],
+            'agents' => [(int) $a->id => 'A']]);
+        $this->assertSame('1,25', $form->get_data()->assigneqtd);
+
+        $this->assertSame(2, mission_manager::count_assignments((int) $this->campaign->id, $mission));
+        mission_manager::delete_mission($this->campaign, $mission);
+        $this->assertSame(0, mission_manager::count_assignments((int) $this->campaign->id, $mission));
+        $this->assertFalse($DB->record_exists('ose_mission', ['id' => $mission]));
+    }
+
+    /**
      * Activité mod_stage et ses référents.
      *
      * @param string $name Nom (promotion).
@@ -646,5 +695,102 @@ final class activity_test extends \advanced_testcase {
         }
         $this->expectException(\required_capability_exception::class);
         \mod_ose\external\get_thesis_roles::execute((int) $this->ose->cmid);
+    }
+
+    /**
+     * Justificatif de mission (audit A1 à A5) : une mission qui demande la description de l'activité
+     * signale la ligne tant qu'elle manque ; l'enregistrement est tracé dans l'historique de la
+     * ligne, refusé sur une empreinte périmée, puis figé une fois l'agent validé. Le catalogue
+     * refuse deux missions de même libellé et le renommage d'une mission déjà déclarée.
+     */
+    public function test_mission_proof(): void {
+        global $DB;
+
+        [$agent, $user] = $this->agent_with_user('Garnier');
+        $context = \context_module::instance($this->ose->cmid);
+        $sink = $this->redirectEvents();
+        $missionid = mission_manager::save_mission($this->campaign, ['label' => 'Référent handicap', 'eqtd' => '12',
+            'proofmode' => proof::MISSION_ACTIVITY], 2);
+        // Une modification du référentiel est un événement Moodle (audit G8).
+        $events = array_values(array_filter($sink->get_events(), static function ($event): bool {
+            return $event instanceof \mod_ose\event\referential_changed;
+        }));
+        $sink->close();
+        $this->assertCount(1, $events);
+        $this->assertSame('missions', $events[0]->other['what']);
+        $this->assertSame('Référent handicap', $events[0]->other['item']);
+        $line = $this->generator->create_declaration_line($this->campaign, $agent, ['mission' => 'referent  HANDICAP',
+            'eqtd' => '12'], 'missions');
+        $this->assertSame(
+            [(int) $line->id => $line->ref],
+            proof::missions_missing((int) $this->campaign->id, [$line->id]),
+            'Le libellé est rapproché du catalogue sans tenir compte des accents, de la casse ni des espaces.'
+        );
+        $this->assertSame([(int) $line->id => $line->ref], proof::agent_missions_missing(
+            (int) $this->campaign->id,
+            (int) $agent->id
+        ));
+
+        // Enregistrement : tracé, puis la ligne n'est plus signalée.
+        $stamp = proof::stamp((int) $context->id, $line);
+        proof::save(
+            $context,
+            $this->campaign,
+            $agent,
+            (int) $line->id,
+            null,
+            'Suivi de quatre étudiants',
+            $stamp,
+            (int) $user->id
+        );
+        $this->assertSame([], proof::missions_missing((int) $this->campaign->id, [$line->id]));
+        $history = $DB->get_record('ose_line_history', ['lineid' => $line->id, 'action' => 'proof'], '*', MUST_EXIST);
+        $this->assertSame('', json_decode($history->olddata, true)['proofnote']);
+        $this->assertSame('Suivi de quatre étudiants', json_decode($history->newdata, true)['proofnote']);
+        $this->assertTrue($DB->record_exists('ose_log', ['action' => 'proof_saved', 'objectid' => $line->id]));
+
+        // Une seconde personne partie du même affichage ne recouvre pas la première.
+        try {
+            proof::save($context, $this->campaign, $agent, (int) $line->id, null, 'Autre texte', $stamp, (int) $user->id);
+            $this->fail('Une empreinte périmée est refusée.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:proofstale', $e->errorcode);
+        }
+
+        // L'agent validé : le justificatif fonde des eqTD retenus, il est figé.
+        $DB->insert_record('ose_verif_agent', (object) ['campaignid' => $this->campaign->id, 'agentid' => $agent->id,
+            'state' => \mod_ose\local\verification\vocabulary::AGENT_VALIDATED, 'timemodified' => time()]);
+        $fresh = $DB->get_record('ose_line', ['id' => $line->id]);
+        $this->assertTrue(proof::frozen($this->campaign, $fresh));
+        try {
+            proof::save(
+                $context,
+                $this->campaign,
+                $agent,
+                (int) $line->id,
+                null,
+                'Modifié après validation',
+                proof::stamp((int) $context->id, $fresh),
+                (int) $user->id
+            );
+            $this->fail('Un justificatif figé ne se modifie plus.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:prooffrozen', $e->errorcode);
+        }
+
+        // Catalogue : libellé en double refusé, renommage d'une mission déclarée refusé.
+        try {
+            mission_manager::save_mission($this->campaign, ['label' => 'REFERENT handicap'], 2);
+            $this->fail('Deux missions de même libellé seraient indiscernables.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:missionlabelduplicate', $e->errorcode);
+        }
+        try {
+            mission_manager::save_mission($this->campaign, ['id' => $missionid, 'label' => 'Référente handicap',
+                'proofmode' => proof::MISSION_ACTIVITY], 2);
+            $this->fail('Renommer détacherait la ligne déclarée de son justificatif.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:missionrenameused', $e->errorcode);
+        }
     }
 }

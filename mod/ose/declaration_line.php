@@ -78,8 +78,16 @@ if ($action === 'delete') {
     if (!$access->own || line_rules::is_prefilled($line)) {
         throw new moodle_exception('error:lineprefilleddelete', 'mod_ose');
     }
+    if ($mode !== declaration_manager::MODE_FULL) {
+        // Refus annoncé avant la confirmation, et non après l'envoi.
+        redirect($returnurl, get_string('error:declarationnotopen', 'mod_ose'), null, \core\output\notification::NOTIFY_ERROR);
+    }
     if ($confirm && confirm_sesskey()) {
-        $editor->delete((int) $line->id, required_param('version', PARAM_INT), (int) $USER->id);
+        try {
+            $editor->delete((int) $line->id, required_param('version', PARAM_INT), (int) $USER->id);
+        } catch (moodle_exception $e) {
+            redirect($returnurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+        }
         redirect(
             $returnurl,
             get_string('linedeleted', 'mod_ose', s($line->ref)),
@@ -88,8 +96,10 @@ if ($action === 'delete') {
         );
     }
     echo ose_page_header($cm, $context, get_string('linedeletetitle', 'mod_ose', s($line->ref)));
+    $proofcount = count(proof::files((int) $context->id, (int) $line->id));
     echo $OUTPUT->confirm(
-        get_string('linedeleteconfirm', 'mod_ose', s($line->ref)),
+        get_string('linedeleteconfirm', 'mod_ose', s($line->ref))
+            . ($proofcount ? ' ' . get_string('linedeleteproofs', 'mod_ose', $proofcount) : ''),
         new single_button(new moodle_url($pageurl, ['action' => 'delete', 'confirm' => 1, 'version' => $line->version,
             'sesskey' => sesskey()]), get_string('delete'), 'post'),
         new single_button($returnurl, get_string('cancel'), 'get')
@@ -98,31 +108,38 @@ if ($action === 'delete') {
     die();
 }
 
-// Preuve de formation versée par l'agent : enregistrée à part des valeurs de la ligne.
+// Preuve de formation ou justificatif de mission versé par l'agent : enregistré à part des valeurs
+// de la ligne, qui restent celles de la déclaration.
 $proofform = null;
-if (proof::expected($settings, $line) && proof::can_manage($context, $agent, (int) $USER->id)) {
-    $proofform = new line_proof_form($pageurl);
-    $draftid = file_get_submitted_draft_itemid('proof_filemanager');
-    file_prepare_draft_area($draftid, $context->id, 'mod_ose', proof::AREA, $line->id, line_proof_form::options());
-    $proofform->set_data(['id' => $cm->id, 'campaignid' => $campaign->id, 'agentid' => $access->own ? 0 : $agent->id,
-        'lineid' => $line->id, 'returnurl' => $returnurl->out_as_local_url(false), 'proof_filemanager' => $draftid]);
+$prooffrozen = proof::frozen($campaign, $line);
+if (proof::expected($settings, $line) && proof::can_manage($context, $agent, (int) $USER->id) && !$prooffrozen) {
+    [$acceptfiles, $acceptnote] = proof::accepts($settings, $line);
+    $ismission = proof::mission_mode($line) !== proof::MISSION_NONE;
+    $proofform = new line_proof_form($pageurl, ['files' => $acceptfiles, 'note' => $acceptnote, 'mission' => $ismission]);
+    $proofdefaults = ['id' => $cm->id, 'campaignid' => $campaign->id, 'agentid' => $access->own ? 0 : $agent->id,
+        'lineid' => $line->id, 'returnurl' => $returnurl->out_as_local_url(false), 'proofnote' => (string) $line->proofnote,
+        'stamp' => proof::stamp((int) $context->id, $line)];
+    if ($acceptfiles) {
+        $draftid = file_get_submitted_draft_itemid('proof_filemanager');
+        file_prepare_draft_area($draftid, $context->id, 'mod_ose', proof::AREA, $line->id, proof::options());
+        $proofdefaults['proof_filemanager'] = $draftid;
+    }
+    $proofform->set_data($proofdefaults);
     if (optional_param('proofsave', 0, PARAM_INT) && ($proofdata = $proofform->get_data())) {
-        file_save_draft_area_files(
-            $proofdata->proof_filemanager,
-            $context->id,
-            'mod_ose',
-            proof::AREA,
-            $line->id,
-            line_proof_form::options()
-        );
-        \mod_ose\local\journal::add(
-            (int) $ose->id,
-            (int) $campaign->id,
-            'proof_saved',
-            'line',
-            (int) $line->id,
-            ['ref' => $line->ref]
-        );
+        try {
+            proof::save(
+                $context,
+                $campaign,
+                $agent,
+                (int) $line->id,
+                $acceptfiles ? (int) $proofdata->proof_filemanager : null,
+                $acceptnote ? (string) ($proofdata->proofnote ?? '') : null,
+                (string) $proofdata->stamp,
+                (int) $USER->id
+            );
+        } catch (moodle_exception $e) {
+            redirect($pageurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+        }
         redirect($pageurl, get_string('proofsaved', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
     }
 }
@@ -154,10 +171,11 @@ if ($editable) {
                 \core\output\notification::NOTIFY_SUCCESS
             );
         }
-        \core\notification::error(implode(' ', $result->errors));
         if ($result->stale) {
             redirect($pageurl, get_string('error:linestale', 'mod_ose'), null, \core\output\notification::NOTIFY_ERROR);
         }
+        // Chaque erreur sous le champ fautif, comme celles du contrôle du formulaire.
+        $form->set_errors($result->errors);
     }
 }
 
@@ -199,7 +217,7 @@ echo html_writer::div(html_writer::table($table), 'table-responsive');
 // Trace du calcul.
 echo $OUTPUT->heading(get_string('linetrace', 'mod_ose'), 3);
 $trace = $settings->trace((string) $line->rubric, $current, $agent);
-echo $trace ? ose_render_calc_trace($trace)
+echo $trace ? $OUTPUT->render(new \mod_ose\output\calc_trace($trace))
     : html_writer::tag('p', get_string('linenotrace', 'mod_ose'), ['class' => 'text-muted']);
 
 if ($form) {
@@ -207,44 +225,86 @@ if ($form) {
     $form->display();
 }
 
-// Preuve de formation : versée par l'agent, ou réputée versée par une attestation déposée.
+// Preuve de formation (versée par l'agent, ou réputée versée par une attestation déposée) ou
+// justificatif de mission.
 $withfiles = proof::lines_with_files((int) $context->id);
-$proofhtml = proof::html($context, $settings, $line, $withfiles);
+$proofhtml = proof::html($context, $settings, $line, $withfiles, proof::can_view($context, $agent, (int) $USER->id));
 if ($proofhtml !== '') {
-    echo $OUTPUT->heading(get_string('proofheading', 'mod_ose'), 3);
+    $missionproof = proof::mission_mode($line) !== proof::MISSION_NONE;
+    echo $OUTPUT->heading(get_string($missionproof ? 'proofheadingmission' : 'proofheading', 'mod_ose'), 3);
+    if ($missionproof) {
+        echo $OUTPUT->notification(get_string('proofmission_' . proof::mission_mode($line), 'mod_ose'), 'info', false);
+    }
     echo html_writer::div($proofhtml, 'mb-2');
+    if ($prooffrozen && proof::can_manage($context, $agent, (int) $USER->id)) {
+        echo $OUTPUT->notification(get_string('prooffrozen', 'mod_ose'), 'info', false);
+    }
     if ($proofform) {
         $proofform->display();
     }
 }
 
-// Historique de la ligne.
+// Historique de la ligne : chaque geste, son auteur, et avant/après pour chaque champ touché.
+// Un changement venu de la source s'y lit comme une correction de l'agent : valeurs avant et après.
 $history = $DB->get_records('ose_line_history', ['lineid' => $line->id], 'timecreated DESC, id DESC');
 if ($history) {
     echo $OUTPUT->heading(get_string('linehistory', 'mod_ose'), 3);
+    $authorids = array_unique(array_filter(array_map('intval', array_column($history, 'userid'))));
+    $authors = $authorids ? $DB->get_records_list('user', 'id', $authorids, '', 'id, '
+        . implode(', ', \core_user\fields::get_name_fields())) : [];
     $table = new html_table();
     $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('date'), get_string('linehistoryaction', 'mod_ose'), get_string('linehistorychanges', 'mod_ose'),
-        get_string('eqtd', 'mod_ose')];
+    $table->head = [get_string('date'), get_string('linehistoryaction', 'mod_ose'), get_string('linehistoryby', 'mod_ose'),
+        get_string('linehistorychanges', 'mod_ose'), get_string('eqtd', 'mod_ose')];
     foreach ($history as $entry) {
         $before = (array) json_decode((string) $entry->olddata, true);
         $after = (array) json_decode((string) $entry->newdata, true);
         $changes = [];
-        foreach ($rubric['fields'] as $field) {
-            $old = (string) ($before[$field['id']] ?? '');
-            $new = (string) ($after[$field['id']] ?? '');
-            if ($old !== $new && $entry->action === 'update') {
-                $changes[] = get_string('linehistorychange', 'mod_ose', (object) ['field' => format_string($field['label']),
-                    'old' => s($old), 'new' => s($new)]);
+        if ($entry->action === 'proof') {
+            // La preuve n'est pas une valeur de la ligne : description et fichiers, avant et après.
+            $prooflabels = ['proofnote' => get_string('proofnote', 'mod_ose'), 'files' => get_string('prooffiles', 'mod_ose')];
+            foreach ($prooflabels as $key => $label) {
+                $old = implode(', ', (array) ($before[$key] ?? ''));
+                $new = implode(', ', (array) ($after[$key] ?? ''));
+                if ($old !== $new) {
+                    $changes[] = get_string('linehistorychange', 'mod_ose', (object) ['field' => $label,
+                        'old' => s($old === '' ? '–' : $old), 'new' => s($new === '' ? '–' : $new)]);
+                }
             }
         }
+        foreach ($entry->action === 'proof' ? [] : $rubric['fields'] as $field) {
+            $old = (string) ($before[$field['id']] ?? '');
+            $new = (string) ($after[$field['id']] ?? '');
+            if ($old === $new) {
+                continue;
+            }
+            $label = format_string($field['label']);
+            if ($entry->action === 'add') {
+                $changes[] = get_string('linehistoryvalue', 'mod_ose', (object) ['field' => $label, 'value' => s($new)]);
+            } else if ($entry->action === 'delete') {
+                $changes[] = get_string('linehistoryvalue', 'mod_ose', (object) ['field' => $label, 'value' => s($old)]);
+            } else {
+                $changes[] = get_string('linehistorychange', 'mod_ose', (object) ['field' => $label,
+                    'old' => s($old === '' ? '–' : $old), 'new' => s($new === '' ? '–' : $new)]);
+            }
+        }
+        // Un ajout de l'établissement (préremplissage ou complément) n'est pas un ajout de l'agent.
+        $action = $entry->action === 'add' && line_rules::is_prefilled($line) ? 'add_' . (string) $line->origin : $entry->action;
+        if (!get_string_manager()->string_exists('linehistory_' . $action, 'mod_ose')) {
+            $action = $entry->action;
+        }
+        $author = $authors[$entry->userid] ?? null;
+        $oldeqtd = $entry->oldeqtd === null ? '–' : line_presenter::eqtd($entry->oldeqtd);
+        $neweqtd = $entry->neweqtd === null ? '–' : line_presenter::eqtd($entry->neweqtd);
         $table->data[] = [
             userdate((int) $entry->timecreated),
-            get_string('linehistory_' . $entry->action, 'mod_ose'),
-            $changes ? html_writer::alist($changes) : '',
-            line_presenter::eqtd($entry->neweqtd),
+            get_string('linehistory_' . $action, 'mod_ose'),
+            $author ? fullname($author) : get_string('linehistorysystem', 'mod_ose'),
+            $changes ? html_writer::alist($changes) : '–',
+            in_array($entry->action, ['update', 'source'], true) && $oldeqtd !== $neweqtd ? $oldeqtd . ' → ' . $neweqtd
+                : ($entry->action === 'delete' ? $oldeqtd : $neweqtd),
         ];
     }
-    echo html_writer::table($table);
+    echo html_writer::div(html_writer::table($table), 'table-responsive');
 }
 echo $OUTPUT->footer();

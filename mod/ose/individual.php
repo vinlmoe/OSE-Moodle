@@ -66,7 +66,16 @@ if (!$agent || !individual::can_view($context, $agent, (int) $USER->id)) {
     throw new required_capability_exception($context, 'mod/ose:verify', 'nopermissions', '');
 }
 $own = individual::is_own($agent, (int) $USER->id);
-$view = individual_view::build($campaign, $agent);
+// Le responsable de département ne lit pas les rubriques que le paramétrage lui rend confidentielles.
+// Ni les arbitrages de congé ou de surcharge, réservés à qui lit les données d'absence.
+$view = individual_view::build(
+    $campaign,
+    $agent,
+    individual::hidden($context, $agent, (int) $USER->id),
+    \mod_ose\local\agent_manager::can_view_sensitive($context, $agent, (int) $USER->id)
+);
+// Seuls l'agent, le validateur et la direction émettent une édition certifiée du tableau CNECA.
+$canissue = individual::can_issue($context, $agent, (int) $USER->id);
 if (!$own) {
     \mod_ose\local\verification\verification_manager::trigger(
         \mod_ose\event\individual_viewed::class,
@@ -77,8 +86,10 @@ if (!$own) {
 }
 if ($format === 'html') {
     // Extrait annuel autonome : une fois l'OSE mis à disposition, son tableau CNECA est une
-    // édition conforme (créée au besoin, une seule par version des chiffres).
-    $html = \mod_ose\local\output\annual_extract::render($campaign, $agent, $view, (int) $USER->id);
+    // édition conforme (créée au besoin par qui peut en émettre, une seule par version des chiffres).
+    // L'édition s'émet par un envoi en POST ; un simple lien (GET) ne lit que l'édition existante.
+    $issuer = $canissue && data_submitted() && confirm_sesskey() ? (int) $USER->id : 0;
+    $html = \mod_ose\local\output\annual_extract::render($campaign, $agent, $view, $issuer);
     send_file($html, \mod_ose\local\output\annual_extract::filename($campaign, $agent), 0, 0, true, true, 'text/html');
     die();
 }
@@ -166,10 +177,18 @@ if ($view->published) {
 } else {
     echo $OUTPUT->notification(get_string('individualnotpublished', 'mod_ose'), 'info');
 }
+if ($view->masked) {
+    echo $OUTPUT->notification(get_string('individualconfidential', 'mod_ose'), 'info', false);
+}
 // Le PDF est un lien : il se télécharge, s'ouvre dans un onglet ou s'enregistre sous.
 $pdfurl = new moodle_url($pageurl, ['format' => 'pdf']);
 $buttons = [html_writer::link($pdfurl, get_string('individualpdf', 'mod_ose'), ['class' => 'btn btn-secondary mr-1 mb-1']),
-    html_writer::link(
+    $canissue ? $OUTPUT->single_button(
+        new moodle_url($pageurl, ['format' => 'html']),
+        get_string('extractdownload', 'mod_ose'),
+        'post',
+        ['class' => 'd-inline-block mr-1 mb-1']
+    ) : html_writer::link(
         new moodle_url($pageurl, ['format' => 'html']),
         get_string('extractdownload', 'mod_ose'),
         ['class' => 'btn btn-secondary mr-1 mb-1']
@@ -194,7 +213,7 @@ foreach ($view->cards as $key => [$label, $value, $detail]) {
         html_writer::div(s($value), 'h3 mb-1 ose-figure', ['data-figure' => 'card:' . $key]) .
         ($detail !== '' ? html_writer::div(s($detail), 'small text-muted') : ''),
         'card-body'
-    ), 'card ose-card mr-2 mb-2', ['style' => 'min-width: 12rem']);
+    ), 'card ose-card mr-2 mb-2');
 }
 echo html_writer::div($cards, 'd-flex flex-wrap mb-3 ose-cards');
 
@@ -295,45 +314,53 @@ echo ose_individual_table(
     get_string('individualstudent', 'mod_ose'), get_string('bilantitle', 'mod_ose'), get_string('bilaneqtd', 'mod_ose')],
     $view->theses
 );
-echo $OUTPUT->heading(get_string('individualtrainings', 'mod_ose'), 3);
-echo ose_individual_table($view->trainings['head'], $view->trainings['rows']);
-echo $OUTPUT->heading(get_string('individualmandatory', 'mod_ose'), 4);
-$rows = [];
-foreach ($view->mandatory as $label => $done) {
-    $rows[] = [$label, $done ? get_string('yes') : get_string('no')];
+if (!$view->hidden['trainings']) {
+    echo $OUTPUT->heading(get_string('individualtrainings', 'mod_ose'), 3);
+    echo ose_individual_table($view->trainings['head'], $view->trainings['rows']);
+    echo $OUTPUT->heading(get_string('individualmandatory', 'mod_ose'), 4);
+    $rows = [];
+    foreach ($view->mandatory as $label => $done) {
+        $rows[] = [$label, $done ? get_string('yes') : get_string('no')];
+    }
+    echo ose_individual_table(['', get_string('individualdone', 'mod_ose')], $rows);
 }
-echo ose_individual_table(['', get_string('individualdone', 'mod_ose')], $rows);
-echo $OUTPUT->heading(get_string('individualexpertises', 'mod_ose'), 3);
-echo ose_individual_table($view->expertises['head'], $view->expertises['rows']);
+if (!$view->hidden['expertises']) {
+    echo $OUTPUT->heading(get_string('individualexpertises', 'mod_ose'), 3);
+    echo ose_individual_table($view->expertises['head'], $view->expertises['rows']);
+}
 
 // Publications.
-echo $OUTPUT->heading(get_string('individualpublications', 'mod_ose'), 3);
-$rows = [];
-foreach ($view->publications['declared'] as $publication) {
-    $rows[] = [$publication->reference, $publication->year, $publication->hal !== '' ? $publication->hal
-        : get_string('individualnothal', 'mod_ose')];
+if (!$view->hidden['publications']) {
+    echo $OUTPUT->heading(get_string('individualpublications', 'mod_ose'), 3);
+    $rows = [];
+    foreach ($view->publications['declared'] as $publication) {
+        $rows[] = [$publication->reference, $publication->year, $publication->hal !== '' ? $publication->hal
+            : get_string('individualnothal', 'mod_ose')];
+    }
+    echo ose_individual_table([get_string('individualreference', 'mod_ose'), get_string('individualyear', 'mod_ose'),
+        get_string('individualinhal', 'mod_ose')], $rows);
+    echo $OUTPUT->heading(get_string('individualhalnotdeclared', 'mod_ose'), 4);
+    if ($view->publications['hal']) {
+        echo html_writer::tag('p', get_string('individualhalpropose', 'mod_ose'), ['class' => 'text-muted']);
+    }
+    $rows = [];
+    foreach ($view->publications['hal'] as $doc) {
+        $rows[] = [$doc->title, $doc->year, $doc->doctype, $doc->position];
+    }
+    echo ose_individual_table([get_string('bilantitle', 'mod_ose'), get_string('individualyear', 'mod_ose'),
+        get_string('individualdoctype', 'mod_ose'), get_string('individualposition', 'mod_ose')], $rows);
 }
-echo ose_individual_table([get_string('individualreference', 'mod_ose'), get_string('individualyear', 'mod_ose'),
-    get_string('individualinhal', 'mod_ose')], $rows);
-echo $OUTPUT->heading(get_string('individualhalnotdeclared', 'mod_ose'), 4);
-if ($view->publications['hal']) {
-    echo html_writer::tag('p', get_string('individualhalpropose', 'mod_ose'), ['class' => 'text-muted']);
-}
-$rows = [];
-foreach ($view->publications['hal'] as $doc) {
-    $rows[] = [$doc->title, $doc->year, $doc->doctype, $doc->position];
-}
-echo ose_individual_table([get_string('bilantitle', 'mod_ose'), get_string('individualyear', 'mod_ose'),
-    get_string('individualdoctype', 'mod_ose'), get_string('individualposition', 'mod_ose')], $rows);
 
 // Tableau CNECA.
 if ($view->cneca) {
     echo $OUTPUT->heading(get_string('cneca', 'mod_ose'), 3);
-    echo $OUTPUT->render_from_template('mod_ose/cneca_table', ose_cneca_template($view->cneca));
+    echo $OUTPUT->render_from_template('mod_ose/cneca_table', \mod_ose\local\output\cneca::template($view->cneca));
 }
 
 // Réclamations.
-$claims = claim_manager::list((int) $campaign->id, '', (int) $agent->id);
+// Les appels ne se montrent qu'à l'agent et à ceux qui les instruisent (voir claim.php).
+$claims = claim_manager::can_write($context, $agent, (int) $USER->id)
+    ? claim_manager::list((int) $campaign->id, '', (int) $agent->id) : [];
 if ($claims) {
     echo $OUTPUT->heading(get_string('claims', 'mod_ose'), 3);
     $table = new html_table();

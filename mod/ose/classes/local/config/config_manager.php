@@ -426,6 +426,126 @@ class config_manager {
     }
 
     /**
+     * Différences entre deux paramétrages, avec pour chaque élément modifié les valeurs qui
+     * changent : formule, valeur, ligne de table, valeur de liste… L'administrateur voit ainsi
+     * « 1,5 → 1,6 » et non seulement « modifié ».
+     *
+     * @param array $old Ancien.
+     * @param array $new Nouveau.
+     * @return array diff(), chaque entrée complétée de details : [['field', 'old', 'new']] (texte, vide
+     *      quand la valeur n'existe pas de ce côté).
+     */
+    public static function describe_changes(array $old, array $new): array {
+        $changes = self::diff($old, $new);
+        foreach ($changes as &$change) {
+            $section = $change['section'];
+            if (in_array($section, ['label', 'departments'], true)) {
+                $before = self::flatten_value($section, $old[$section] ?? '');
+                $after = self::flatten_value($section, $new[$section] ?? '');
+            } else if ($change['id'] === '*') {
+                $before = ['order' => implode(', ', array_column($old[$section] ?? [], 'id'))];
+                $after = ['order' => implode(', ', array_column($new[$section] ?? [], 'id'))];
+            } else {
+                $itembefore = self::get_item($old, $section, $change['id']);
+                $itemafter = self::get_item($new, $section, $change['id']);
+                $before = $itembefore ? self::flatten_item($itembefore) : [];
+                $after = $itemafter ? self::flatten_item($itemafter) : [];
+            }
+            $change['details'] = [];
+            foreach (array_keys($before + $after) as $field) {
+                $from = $before[$field] ?? '';
+                $to = $after[$field] ?? '';
+                if ($from !== $to) {
+                    $change['details'][] = ['field' => (string) $field, 'old' => $from, 'new' => $to];
+                }
+            }
+        }
+        unset($change);
+        return $changes;
+    }
+
+    /**
+     * Élément du paramétrage mis à plat : un champ par valeur comparable.
+     *
+     * @param array $item Élément normalisé.
+     * @return string[] Champ (« rows[EC].value », « caps[plafond].formula »…) => valeur écrite.
+     */
+    public static function flatten_item(array $item): array {
+        $flat = [];
+        foreach ($item as $field => $value) {
+            if ($field === 'id') {
+                continue;
+            }
+            $flat += self::flatten_value((string) $field, $value);
+        }
+        return $flat;
+    }
+
+    /**
+     * Une valeur mise à plat : les listes de valeurs simples restent une ligne, les suites
+     * d'objets (lignes de table, champs, plafonds) se détaillent par identifiant ou par clé.
+     *
+     * @param string $field Nom du champ.
+     * @param mixed $value Valeur.
+     * @return string[]
+     */
+    private static function flatten_value(string $field, $value): array {
+        if (!is_array($value)) {
+            return [$field => is_bool($value) ? get_string($value ? 'yes' : 'no') : self::format_scalar($value)];
+        }
+        $scalars = array_filter($value, static function ($element): bool {
+            return !is_array($element);
+        });
+        if (count($scalars) === count($value)) {
+            return [$field => implode(' · ', array_map([self::class, 'format_scalar'], $value))];
+        }
+        $flat = [];
+        foreach (array_values($value) as $index => $element) {
+            $element = (array) $element;
+            if (isset($element['id']) && $element['id'] !== '') {
+                $key = $element['id'];
+            } else if (isset($element['keys'])) {
+                $key = implode(' ' . self::COLUMN_SEPARATOR . ' ', (array) $element['keys']);
+            } else if (isset($element['name'])) {
+                $key = $element['name'];
+            } else {
+                $key = (string) ($index + 1);
+            }
+            foreach ($element as $subfield => $subvalue) {
+                if (in_array($subfield, ['id', 'keys'], true)) {
+                    continue;
+                }
+                foreach (self::flatten_value((string) $subfield, $subvalue) as $name => $text) {
+                    $flat[$field . '[' . $key . '].' . $name] = $text;
+                }
+            }
+        }
+        return $flat;
+    }
+
+    /**
+     * Recopie une version dans le brouillon d'un gestionnaire, pour la restaurer : rien n'est
+     * appliqué, la restauration repasse par la simulation et le motif comme toute version. Un
+     * brouillon en cours est remplacé ; il part de la version en vigueur.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param int $userid Gestionnaire.
+     * @param int $version Version à restaurer.
+     * @return array Contenu recopié.
+     */
+    public static function restore_to_draft(\stdClass $campaign, int $userid, int $version): array {
+        global $DB;
+
+        campaign_manager::require_not_closed($campaign);
+        $content = self::content((int) $campaign->id, $version);
+        $transaction = $DB->start_delegated_transaction();
+        self::discard_draft((int) $campaign->id, $userid);
+        self::save_draft($campaign, $userid, $content);
+        $transaction->allow_commit();
+        return $content;
+    }
+
+    /**
      * Enregistre une nouvelle version du paramétrage.
      *
      * Refusée si le contenu est fautif, s'il ne change rien, si une autre version a paru depuis
@@ -539,7 +659,13 @@ class config_manager {
         if (!is_array($data) || !array_intersect(self::SECTIONS, array_keys($data))) {
             throw new \moodle_exception('error:configjson', 'mod_ose');
         }
-        return self::normalise($data);
+        // Un fichier lisible mais mal formé (une section qui n'est pas une suite d'éléments, un
+        // élément qui n'est pas un objet) est refusé avec le même message, pas avec une erreur PHP.
+        try {
+            return self::normalise($data);
+        } catch (\TypeError | \ValueError $error) {
+            throw new \moodle_exception('error:configjson', 'mod_ose');
+        }
     }
 
     /**
@@ -594,15 +720,42 @@ class config_manager {
             throw new \moodle_exception('error:configpreset', 'mod_ose');
         }
         $content = self::import_json(file_get_contents($presets[$name]));
-        $version = self::save_version($campaign, $content, 0, get_string('configpresetreason', 'mod_ose', $name));
-        if (!$DB->record_exists('ose_dept', ['campaignid' => $campaign->id])) {
-            $now = time();
-            foreach ($content['departments'] as $index => $dept) {
-                $DB->insert_record('ose_dept', (object) ['campaignid' => $campaign->id, 'name' => $dept['name'],
-                    'campus' => $dept['campus'], 'sortorder' => $index, 'timecreated' => $now, 'timemodified' => $now]);
+        // Version et départements ensemble ou pas du tout : un échec ne laisse pas de départements
+        // sans paramétrage.
+        $transaction = $DB->start_delegated_transaction();
+        try {
+            $version = self::save_version($campaign, $content, 0, get_string('configpresetreason', 'mod_ose', $name));
+            if (!$DB->record_exists('ose_dept', ['campaignid' => $campaign->id])) {
+                $now = time();
+                foreach ($content['departments'] as $index => $dept) {
+                    $DB->insert_record('ose_dept', (object) ['campaignid' => $campaign->id, 'name' => $dept['name'],
+                        'campus' => $dept['campus'], 'sortorder' => $index, 'timecreated' => $now, 'timemodified' => $now]);
+                }
             }
+            $transaction->allow_commit();
+        } catch (\Throwable $e) {
+            $transaction->rollback($e);
         }
         return $version;
+    }
+
+    /**
+     * Ce que le chargement d'un jeu livré va créer, pour la page de confirmation.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param string $name Nom du jeu.
+     * @return array name, rubrics, variables, departments (créés, 0 si la campagne en a déjà).
+     */
+    public static function preset_summary(\stdClass $campaign, string $name): array {
+        global $DB;
+
+        $presets = self::presets();
+        if (!isset($presets[$name])) {
+            throw new \moodle_exception('error:configpreset', 'mod_ose');
+        }
+        $content = self::import_json(file_get_contents($presets[$name]));
+        return ['name' => $name, 'rubrics' => count($content['rubrics']), 'variables' => count($content['variables']),
+            'departments' => $DB->record_exists('ose_dept', ['campaignid' => $campaign->id]) ? 0 : count($content['departments'])];
     }
 
     /**
@@ -611,13 +764,25 @@ class config_manager {
      *
      * @param \stdClass $campaign Nouvelle campagne.
      * @param \stdClass $previous Campagne reprise.
-     * @return int 1 si un paramétrage a été copié, 0 sinon.
+     * @return int 1 si un paramétrage a été copié, 0 sinon (aucun, ou refusé par les contrôles et
+     *     laissé en brouillon).
      */
     public static function copy(\stdClass $campaign, \stdClass $previous): int {
         global $DB, $USER;
 
         $source = self::current($previous->id);
         if (!$source) {
+            return 0;
+        }
+        // Les contrôles ont pu se renforcer depuis l'an passé : un paramétrage qui ne passe plus
+        // n'est pas mis en vigueur ; il devient le brouillon de la personne qui crée la campagne,
+        // à corriger avant d'enregistrer la première version.
+        $content = self::normalise((array) json_decode((string) $source->content, true));
+        $errors = (new config_validator(new formula_evaluator()))->validate($content);
+        if ($errors) {
+            self::save_draft($campaign, (int) $USER->id, $content);
+            journal::add($campaign->oseid, $campaign->id, 'config_copy_invalid', 'campaign', (int) $campaign->id, [
+                'from' => (int) $previous->id, 'errors' => $errors]);
             return 0;
         }
         $DB->insert_record('ose_config', (object) [

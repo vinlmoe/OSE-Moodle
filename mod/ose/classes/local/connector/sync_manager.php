@@ -48,6 +48,9 @@ class sync_manager {
         'missions' => missions_connector::class,
     ];
 
+    /** Attente maximale du verrou des réglages d'un connecteur, en secondes. */
+    const LOCK_TIMEOUT = 10;
+
     /** @var connector[] Connecteurs de remplacement, pour les tests. */
     private static $overrides = [];
 
@@ -141,6 +144,84 @@ class sync_manager {
         $state = self::state($campaignid, $name);
         $state->options = json_encode($options, JSON_UNESCAPED_UNICODE);
         self::save_state($state);
+    }
+
+    /**
+     * Modifie les réglages d'un connecteur sous verrou : ils sont relus une fois le verrou pris,
+     * si bien que deux modifications simultanées (deux décisions HAL, par exemple) s'ajoutent au
+     * lieu que la seconde efface la première. Le verrou est tenu jusqu'à la validation de la
+     * transaction où la modification s'écrit.
+     *
+     * @param int $campaignid Campagne.
+     * @param string $name Nom du connecteur.
+     * @param callable $change fonction(array $options): ?array, qui rend les réglages modifiés, ou nul
+     *      pour ne rien écrire ; elle peut écrire autre chose en base, dans la même transaction.
+     * @return array|null Réglages enregistrés, nul si la fonction n'a rien voulu écrire.
+     */
+    public static function update_options(int $campaignid, string $name, callable $change): ?array {
+        global $DB;
+
+        $lock = \core\lock\lock_config::get_lock_factory('mod_ose_connector')
+            ->get_lock('options_' . $campaignid . '_' . $name, self::LOCK_TIMEOUT);
+        if (!$lock) {
+            throw new \moodle_exception('locktimeout');
+        }
+        try {
+            $transaction = $DB->start_delegated_transaction();
+            try {
+                $options = $change(self::options($campaignid, $name));
+                if ($options !== null) {
+                    self::set_options($campaignid, $name, $options);
+                }
+                $transaction->allow_commit();
+            } catch (\Throwable $error) {
+                $transaction->rollback($error);
+            }
+        } finally {
+            $lock->release();
+        }
+        return $options;
+    }
+
+    /**
+     * Copie dans une nouvelle campagne les réglages des connecteurs d'une autre. Seuls les
+     * réglages passent d'une année à l'autre, jamais l'état des synchronisations (cache, lot,
+     * dates) : la nouvelle campagne commence sans lot. Un connecteur dont les réglages désignent
+     * des agents ou des dates les transpose lui-même (carries_options). À appeler dans la
+     * transaction qui crée la campagne.
+     *
+     * @param \stdClass $campaign Nouvelle campagne.
+     * @param \stdClass $previous Campagne reprise.
+     * @param int[] $agentmap Ancien identifiant d'agent => nouvel identifiant.
+     * @return int Nombre de connecteurs dont les réglages ont été copiés.
+     */
+    public static function copy_options(\stdClass $campaign, \stdClass $previous, array $agentmap = []): int {
+        global $DB;
+
+        $count = 0;
+        $states = $DB->get_records_select(
+            'ose_connector_state',
+            'campaignid = :campaignid AND options IS NOT NULL',
+            ['campaignid' => $previous->id],
+            'id',
+            'id, connector, options'
+        );
+        foreach ($states as $state) {
+            $name = (string) $state->connector;
+            $options = (array) json_decode((string) $state->options, true);
+            if (isset(self::CONNECTORS[$name]) || isset(self::$overrides[$name])) {
+                $connector = self::get($name);
+                if ($connector instanceof carries_options) {
+                    $options = $connector->carry_options($options, $campaign, $previous, $agentmap);
+                }
+            }
+            if (!$options) {
+                continue;
+            }
+            self::set_options((int) $campaign->id, $name, $options);
+            $count++;
+        }
+        return $count;
     }
 
     /**

@@ -21,23 +21,18 @@ defined('MOODLE_INTERNAL') || die();
 require_once($CFG->libdir . '/formslib.php');
 
 /**
- * Preuve d'une formation, versée par l'agent sur sa ligne de déclaration.
+ * Preuve d'une formation, ou justificatif d'une mission, versé par l'agent sur sa ligne de
+ * déclaration : fichiers (attestation, lettre de mission) et, pour une mission qui l'admet,
+ * description de l'activité réalisée.
+ *
+ * Données attendues : files (vrai si des fichiers sont admis), note (vrai si une description est
+ * admise), mission (vrai pour une ligne de mission).
  *
  * @package   mod_ose
  * @copyright 2026 Sébastien Lefebvre
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class line_proof_form extends \moodleform {
-    /**
-     * Options de la zone de fichiers.
-     *
-     * @return array
-     */
-    public static function options(): array {
-        return ['subdirs' => 0, 'maxfiles' => \mod_ose\local\activity\proof::MAXFILES,
-            'accepted_types' => ['.pdf', '.jpg', '.jpeg', '.png'], 'maxbytes' => 0];
-    }
-
     /**
      * Champs du formulaire.
      */
@@ -49,10 +44,28 @@ class line_proof_form extends \moodleform {
         }
         $mform->addElement('hidden', 'returnurl');
         $mform->setType('returnurl', PARAM_LOCALURL);
+        // Empreinte de la preuve lue à l'affichage : un enregistrement sur une preuve changée entre-temps est refusé.
+        $mform->addElement('hidden', 'stamp');
+        $mform->setType('stamp', PARAM_ALPHANUM);
         $mform->addElement('hidden', 'proofsave', 1);
         $mform->setType('proofsave', PARAM_INT);
-        $mform->addElement('filemanager', 'proof_filemanager', get_string('prooffiles', 'mod_ose'), null, self::options());
-        $mform->addHelpButton('proof_filemanager', 'prooffiles', 'mod_ose');
+        $mission = !empty($this->_customdata['mission']);
+        if ($this->_customdata['files'] ?? true) {
+            $label = $mission ? 'proofletter' : 'prooffiles';
+            $mform->addElement(
+                'filemanager',
+                'proof_filemanager',
+                get_string($label, 'mod_ose'),
+                null,
+                \mod_ose\local\activity\proof::options()
+            );
+            $mform->addHelpButton('proof_filemanager', $label, 'mod_ose');
+        }
+        if (!empty($this->_customdata['note'])) {
+            $mform->addElement('textarea', 'proofnote', get_string('proofnote', 'mod_ose'), ['rows' => 6, 'cols' => 70]);
+            $mform->setType('proofnote', PARAM_TEXT);
+            $mform->addHelpButton('proofnote', 'proofnote', 'mod_ose');
+        }
         $this->add_action_buttons(false, get_string('proofsave', 'mod_ose'));
     }
 }

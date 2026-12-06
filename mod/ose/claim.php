@@ -52,8 +52,14 @@ if ($claim) {
 } else {
     $agent = agent_manager::get_for_user((int) $campaign->id, (int) $USER->id);
 }
-if (!$agent || (!$manager && !individual::can_view($context, $agent, (int) $USER->id))) {
-    throw new required_capability_exception($context, 'mod/ose:verify', 'nopermissions', '');
+// Un appel ne regarde que l'agent et ceux qui l'instruisent : le responsable du département de
+// l'agent, qui lit pourtant son OSE, n'en lit ni n'en écrit le fil (il peut contenir des données
+// personnelles, et l'appel est une affaire entre l'agent et l'établissement).
+if (
+    !$agent || !claim_manager::can_write($context, $agent, (int) $USER->id)
+        || (!$manager && !individual::can_view($context, $agent, (int) $USER->id))
+) {
+    throw new required_capability_exception($context, 'mod/ose:manageappeals', 'nopermissions', '');
 }
 $own = individual::is_own($agent, (int) $USER->id);
 $onbehalf = !$claim && !$own && $manager;
@@ -87,13 +93,17 @@ if ($data = $form->get_data()) {
         );
     }
     if (!empty($data->decision) && $manager && !$own) {
-        claim_manager::decide(
-            $campaign,
-            $claim,
-            $data->decision === claim_manager::STATE_ACCEPTED,
-            (string) $data->message,
-            (int) $USER->id
-        );
+        try {
+            claim_manager::decide(
+                $campaign,
+                $claim,
+                $data->decision === claim_manager::STATE_ACCEPTED,
+                (string) $data->message,
+                (int) $USER->id
+            );
+        } catch (moodle_exception $error) {
+            redirect($pageurl, $error->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+        }
         redirect(
             $pageurl,
             get_string('claimdecided_' . $data->decision, 'mod_ose'),
@@ -101,7 +111,11 @@ if ($data = $form->get_data()) {
             \core\output\notification::NOTIFY_SUCCESS
         );
     }
-    claim_manager::reply($claim, (int) $USER->id, (string) $data->message);
+    try {
+        claim_manager::reply($claim, (int) $USER->id, (string) $data->message);
+    } catch (moodle_exception $error) {
+        redirect($pageurl, $error->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+    }
     redirect($pageurl, get_string('claimreplied', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
 }
 

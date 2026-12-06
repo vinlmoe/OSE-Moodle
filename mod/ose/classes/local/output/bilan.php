@@ -72,18 +72,46 @@ class bilan {
         return $columns;
     }
 
+    /** Colonnes triables de la liste des agents. */
+    const SORTS = ['name' => 'a.lastname, a.firstname, a.id', 'department' => 'deptname, a.lastname, a.firstname, a.id',
+        'status' => 'a.status, a.lastname, a.firstname, a.id'];
+
     /**
-     * Agents d'une campagne qui ont un bilan, triés par nom.
+     * Agents de la campagne dont la vérification n'est pas validée : ils restent hors des tableaux de
+     * bord, des bilans et des extraits CNECA, ce que les pages annoncent.
+     *
+     * @param int $campaignid Campagne.
+     * @return int
+     */
+    public static function unvalidated(int $campaignid): int {
+        global $DB;
+
+        return (int) $DB->count_records_sql(
+            "SELECT COUNT(1)
+               FROM {ose_agent} a
+          LEFT JOIN {ose_verif_agent} v ON v.agentid = a.id AND v.campaignid = a.campaignid
+              WHERE a.campaignid = :campaignid AND a.included = 1 AND (v.id IS NULL OR v.state <> :validated)",
+            ['campaignid' => $campaignid, 'validated' => verif::AGENT_VALIDATED]
+        );
+    }
+
+    /**
+     * Agents d'une campagne qui ont un bilan, triés par nom (ou selon $sort).
      *
      * @param int $campaignid Campagne.
      * @param array $filters search (nom), deptid, status (statut de l'agent), agentid.
+     * @param string $sort Colonne de tri (SORTS).
+     * @param string $dir Sens.
      * @return \stdClass[] Agents, avec deptname et verifstate.
      */
-    public static function agents(int $campaignid, array $filters = []): array {
+    public static function agents(int $campaignid, array $filters = [], string $sort = 'name', string $dir = 'ASC'): array {
         global $DB;
 
-        $where = ['a.campaignid = :campaignid', 'a.included = 1'];
-        $params = ['campaignid' => $campaignid, 'item' => vocabulary::RESULT_BILAN . vocabulary::BILAN_RETAINED,
+        // Seuls les agents dont la vérification est validée : les chiffres d'un agent encore en
+        // vérification ne sont pas arrêtés, et ne doivent ni entrer dans les tableaux ni partir à la CNECA.
+        $where = ['a.campaignid = :campaignid', 'a.included = 1', 'v.state = :validated'];
+        $params = ['campaignid' => $campaignid, 'validated' => verif::AGENT_VALIDATED,
+            'item' => vocabulary::RESULT_BILAN . vocabulary::BILAN_RETAINED,
             'kind' => campaign_calculator::KIND_VALIDATED, 'mode' => campaign_calculator::MODE_REALISED];
         if (!empty($filters['deptid'])) {
             $where[] = 'a.deptid = :deptid';
@@ -102,14 +130,20 @@ class bilan {
             $where[] = 'a.id = :agentid';
             $params['agentid'] = (int) $filters['agentid'];
         }
-        $sql = "SELECT a.*, d.name AS deptname, v.state AS verifstate
+        $order = self::SORTS[$sort] ?? self::SORTS['name'];
+        if ($dir === 'DESC') {
+            $order = implode(', ', array_map(static function (string $column): string {
+                return trim($column) . ' DESC';
+            }, explode(',', $order)));
+        }
+        $sql = "SELECT a.*, COALESCE(d.name, '') AS deptname, v.state AS verifstate
                   FROM {ose_agent} a
                   JOIN {ose_result} r ON r.agentid = a.id AND r.campaignid = a.campaignid AND r.kind = :kind
                        AND r.mode = :mode AND r.item = :item
              LEFT JOIN {ose_dept} d ON d.id = a.deptid
-             LEFT JOIN {ose_verif_agent} v ON v.agentid = a.id AND v.campaignid = a.campaignid
+                  JOIN {ose_verif_agent} v ON v.agentid = a.id AND v.campaignid = a.campaignid
                  WHERE " . implode(' AND ', $where) . "
-              ORDER BY a.lastname, a.firstname, a.id";
+              ORDER BY $order";
         return $DB->get_records_sql($sql, $params);
     }
 
@@ -202,10 +236,11 @@ class bilan {
      * @param \stdClass $campaign Campagne.
      * @param settings $settings Paramétrage.
      * @param array $filters deptid, status, agentid, flagged (seulement les écarts à regarder).
+     * @param \stdClass[]|null $agents Agents déjà lus (une page de la liste) ; nul pour ceux du filtre.
      * @return \stdClass[] agent, values, previous (ou nul), diffs, flagged.
      */
-    public static function rows(\stdClass $campaign, settings $settings, array $filters = []): array {
-        $agents = self::agents((int) $campaign->id, $filters);
+    public static function rows(\stdClass $campaign, settings $settings, array $filters = [], ?array $agents = null): array {
+        $agents = $agents ?? self::agents((int) $campaign->id, $filters);
         $values = self::values((int) $campaign->id, array_keys($agents));
         [$previousid, $map] = self::previous($campaign, $agents);
         $oldvalues = $previousid ? self::values($previousid, array_values($map)) : [];
@@ -232,6 +267,43 @@ class bilan {
             $rows[] = $row;
         }
         return $rows;
+    }
+
+    /**
+     * Totaux des colonnes pour des agents, lus en flux : la page n'affiche qu'une page d'agents
+     * mais totalise tout le filtre, sans charger toute la campagne en mémoire.
+     *
+     * @param int $campaignid Campagne.
+     * @param int[] $agentids Agents.
+     * @return decimal[] Résultat => total.
+     */
+    public static function totals(int $campaignid, array $agentids): array {
+        global $DB;
+
+        $totals = [];
+        foreach (array_chunk($agentids, 1000) as $chunk) {
+            [$insql, $params] = $DB->get_in_or_equal($chunk, SQL_PARAMS_NAMED);
+            $params += ['campaignid' => $campaignid, 'kind' => campaign_calculator::KIND_VALIDATED,
+                'mode' => campaign_calculator::MODE_REALISED,
+                'bilan' => $DB->sql_like_escape(vocabulary::RESULT_BILAN) . '%',
+                'pay' => $DB->sql_like_escape(vocabulary::RESULT_PAY) . '%'];
+            $rs = $DB->get_recordset_select(
+                'ose_result',
+                "campaignid = :campaignid AND kind = :kind AND mode = :mode AND agentid $insql
+                 AND (" . $DB->sql_like('item', ':bilan') . " OR " . $DB->sql_like('item', ':pay') . ")",
+                $params,
+                '',
+                'id, item, value'
+            );
+            foreach ($rs as $row) {
+                $value = decimal::of((string) $row->value);
+                if ($value) {
+                    $totals[$row->item] = ($totals[$row->item] ?? decimal::zero())->add($value);
+                }
+            }
+            $rs->close();
+        }
+        return $totals;
     }
 
     /**

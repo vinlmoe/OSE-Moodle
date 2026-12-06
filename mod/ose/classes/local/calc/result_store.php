@@ -16,6 +16,7 @@
 
 namespace mod_ose\local\calc;
 
+use mod_ose\local\declaration\declaration_manager;
 use mod_ose\local\prefill\settings;
 
 /**
@@ -205,24 +206,30 @@ class result_store {
         int $version,
         int $now
     ): void {
-        global $DB;
+        // Lire puis écrire sur un index unique : sous le verrou de l'agent et dans une
+        // transaction, deux calculs simultanés ne créent jamais le même résultat deux fois.
+        declaration_manager::locked($agentid, function () use ($campaignid, $agentid, $kind, $mode, $item, $new, $version, $now) {
+            global $DB;
 
-        $key = ['campaignid' => $campaignid, 'agentid' => $agentid, 'kind' => $kind, 'mode' => $mode, 'item' => $item];
-        $existing = $DB->get_record('ose_result', $key, 'id');
-        if ($new === null) {
-            if ($existing) {
-                $DB->delete_records('ose_result', ['id' => $existing->id]);
+            $transaction = $DB->start_delegated_transaction();
+            $key = ['campaignid' => $campaignid, 'agentid' => $agentid, 'kind' => $kind, 'mode' => $mode, 'item' => $item];
+            $existing = $DB->get_record('ose_result', $key, 'id');
+            if ($new === null) {
+                if ($existing) {
+                    $DB->delete_records('ose_result', ['id' => $existing->id]);
+                }
+            } else {
+                $record = (object) ($key + ['value' => $new['value'], 'error' => $new['error'], 'configversion' => $version,
+                    'timemodified' => $now]);
+                if ($existing) {
+                    $record->id = $existing->id;
+                    $DB->update_record('ose_result', $record);
+                } else {
+                    $DB->insert_record('ose_result', $record);
+                }
             }
-            return;
-        }
-        $record = (object) ($key + ['value' => $new['value'], 'error' => $new['error'], 'configversion' => $version,
-            'timemodified' => $now]);
-        if ($existing) {
-            $record->id = $existing->id;
-            $DB->update_record('ose_result', $record);
-        } else {
-            $DB->insert_record('ose_result', $record);
-        }
+            $transaction->allow_commit();
+        });
     }
 
     /**
@@ -241,27 +248,72 @@ class result_store {
         array $kinds = campaign_calculator::KINDS,
         ?campaign_calculator $calculator = null
     ): int {
-        global $DB;
+        // Calcul et écriture sous le verrou de l'agent : un calcul concurrent attend, puis repart
+        // des résultats enregistrés par celui-ci.
+        return declaration_manager::locked($agentid, function () use ($campaignid, $agentid, $kinds, $calculator): int {
+            global $DB;
 
-        $agent = $DB->get_record('ose_agent', ['id' => $agentid, 'campaignid' => $campaignid]);
-        if (!$agent) {
-            return 0;
+            $agent = $DB->get_record('ose_agent', ['id' => $agentid, 'campaignid' => $campaignid]);
+            if (!$agent) {
+                return 0;
+            }
+            $count = 0;
+            $now = time();
+            $transaction = $DB->start_delegated_transaction();
+            foreach (self::calculators($campaignid, $kinds, $calculator) as [$groupcalculator, $groupkinds]) {
+                $changes = self::diff(
+                    self::compute($groupcalculator, $agent, $groupkinds),
+                    self::stored($campaignid, $agentid, $groupkinds),
+                    $groupkinds
+                );
+                foreach ($changes as $change) {
+                    self::write(
+                        $campaignid,
+                        $agentid,
+                        $change['kind'],
+                        $change['mode'],
+                        $change['item'],
+                        $change['new'],
+                        $groupcalculator->settings->version,
+                        $now
+                    );
+                }
+                $count += count($changes);
+            }
+            $transaction->allow_commit();
+            return $count;
+        });
+    }
+
+    /**
+     * Calculateur de chaque groupe de jeux : le jeu déclaré suit le paramétrage en vigueur ; une fois
+     * la campagne validée, les jeux validé et initial restent calculés sur la version figée à la
+     * validation (settings::of_record()), quel que soit le calculateur donné.
+     *
+     * @param int $campaignid Campagne.
+     * @param string[] $kinds Jeux demandés.
+     * @param campaign_calculator|null $calculator Calculateur du paramétrage en vigueur, s'il est déjà construit.
+     * @return array[] Liste de [calculateur, jeux].
+     */
+    public static function calculators(int $campaignid, array $kinds, ?campaign_calculator $calculator = null): array {
+        $frozen = settings::frozen_version($campaignid);
+        $live = $frozen ? array_values(array_diff($kinds, campaign_calculator::FROZEN_KINDS)) : array_values($kinds);
+        $fixed = $frozen ? array_values(array_intersect($kinds, campaign_calculator::FROZEN_KINDS)) : [];
+        $groups = [];
+        if ($live) {
+            // Un calculateur construit sur la version figée (outils de la vérification) ne sert pas au
+            // jeu déclaré, qui suit la version en vigueur.
+            $stale = $calculator && $frozen && $calculator->settings->version === $frozen
+                && $frozen !== \mod_ose\local\config\config_manager::current_version($campaignid);
+            $groups[] = [$calculator && !$stale ? $calculator : new campaign_calculator(new settings($campaignid)), $live];
         }
-        $calculator = $calculator ?? new campaign_calculator(new settings($campaignid));
-        $changes = self::diff(self::compute($calculator, $agent, $kinds), self::stored($campaignid, $agentid, $kinds), $kinds);
-        $now = time();
-        foreach ($changes as $change) {
-            self::write(
-                $campaignid,
-                $agentid,
-                $change['kind'],
-                $change['mode'],
-                $change['item'],
-                $change['new'],
-                $calculator->settings->version,
-                $now
-            );
+        if ($fixed) {
+            $groups[] = [
+                $calculator && $calculator->settings->version === $frozen ? $calculator
+                    : new campaign_calculator(settings::of_record($campaignid)),
+                $fixed,
+            ];
         }
-        return count($changes);
+        return $groups;
     }
 }

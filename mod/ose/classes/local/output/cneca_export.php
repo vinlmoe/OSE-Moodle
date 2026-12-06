@@ -39,7 +39,7 @@ class cneca_export {
      * @return array [settings, agents].
      */
     private static function agents(\stdClass $campaign, int $deptid): array {
-        $settings = new settings((int) $campaign->id);
+        $settings = settings::of_record((int) $campaign->id);
         $agents = array_filter(bilan::agents((int) $campaign->id, ['deptid' => $deptid]), static function ($agent) use ($settings) {
             return cneca::applies($settings, $agent);
         });
@@ -85,8 +85,9 @@ class cneca_export {
     }
 
     /**
-     * Écrit l'archive des tableaux conformes : chaque tableau est édité (code de vérification) et
-     * versé dans le zip.
+     * Écrit l'archive des tableaux conformes : chaque tableau est versé dans le zip avec son
+     * édition (code de vérification). Une édition déjà faite pour les mêmes chiffres est reprise :
+     * relancer l'archive ne multiplie pas les éditions, et les codes déjà remis restent ceux du PDF.
      *
      * @param \stdClass $campaign Campagne.
      * @param int $deptid Département, 0 pour tous.
@@ -95,13 +96,18 @@ class cneca_export {
      * @return int Nombre d'agents.
      */
     public static function archive(\stdClass $campaign, int $deptid, string $path, int $userid): int {
-        [, $agents] = self::agents($campaign, $deptid);
+        [$settings, $agents] = self::agents($campaign, $deptid);
+        $calculator = new campaign_calculator($settings);
         $context = campaign_manager::context((int) $campaign->oseid);
         $storage = get_file_storage();
         $files = [];
         foreach ($agents as $agent) {
-            $edition = cneca::issue($campaign, $agent, $userid);
-            $file = $storage->get_file($context->id, 'mod_ose', cneca::AREA, $edition->id, '/', cneca::filename($campaign, $agent));
+            $edition = annual_extract::edition($campaign, $agent, cneca::for_agent($agent, $calculator), $userid);
+            $file = self::edition_file($storage, $context, $edition);
+            if (!$file) {
+                // Le PDF d'une édition reprise a disparu (purge manuelle) : on en édite une neuve.
+                $file = self::edition_file($storage, $context, cneca::issue($campaign, $agent, $userid));
+            }
             if ($file) {
                 $name = $file->get_filename();
                 if (isset($files[$name])) {
@@ -123,5 +129,19 @@ class cneca_export {
         }
         get_file_packer('application/zip')->archive_to_pathname($files, $path);
         return count($agents);
+    }
+
+    /**
+     * PDF conservé d'une édition. Il est cherché par son numéro d'édition et non par son nom :
+     * l'agent a pu être renommé depuis l'édition reprise.
+     *
+     * @param \file_storage $storage Stockage des fichiers.
+     * @param \context $context Contexte du module.
+     * @param \stdClass $edition Édition.
+     * @return \stored_file|null
+     */
+    private static function edition_file(\file_storage $storage, \context $context, \stdClass $edition): ?\stored_file {
+        $files = $storage->get_area_files($context->id, 'mod_ose', cneca::AREA, (int) $edition->id, 'id', false);
+        return $files ? reset($files) : null;
     }
 }

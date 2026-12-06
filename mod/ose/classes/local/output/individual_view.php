@@ -30,16 +30,21 @@ use mod_ose\local\prefill\settings;
  */
 class individual_view {
     /**
-     * Construit le contenu.
+     * Construit le contenu. Les rubriques masquées au lecteur (individual::hidden()) en sont
+     * retirées : leurs lignes, et les sections formations, expertises et publications qu'elles
+     * alimentent ; hidden dit quelles sections manquent, pour que la page, le PDF et l'extrait
+     * le signalent au lieu d'afficher « aucun ».
      *
      * @param \stdClass $campaign Campagne.
      * @param \stdClass $agent Agent.
+     * @param string[] $hidden Rubriques masquées au lecteur.
+     * @param bool $sensitive Le lecteur lit-il les arbitrages de congé et de surcharge ?
      * @return \stdClass
      */
-    public static function build(\stdClass $campaign, \stdClass $agent): \stdClass {
+    public static function build(\stdClass $campaign, \stdClass $agent, array $hidden = [], bool $sensitive = true): \stdClass {
         global $DB;
 
-        $settings = new settings((int) $campaign->id);
+        $settings = settings::of_record((int) $campaign->id);
         $output = agent_output::compute(new campaign_calculator($settings), $agent);
         $f = static function (?decimal $value): string {
             return bilan::format($value, 2);
@@ -53,6 +58,12 @@ class individual_view {
         $view->status = (string) $agent->status;
         $view->januaryentry = !empty($agent->januaryentry);
         $view->published = individual::published((int) $campaign->id, (int) $agent->id);
+        $view->hidden = [
+            'trainings' => in_array($settings->text('rubrique_formations'), $hidden, true),
+            'expertises' => in_array($settings->text('rubrique_expertises'), $hidden, true),
+            'publications' => in_array($settings->text('rubrique_publications'), $hidden, true),
+        ];
+        $view->masked = (bool) $hidden;
 
         // Indicateurs en tête.
         $view->cards = [
@@ -81,6 +92,9 @@ class individual_view {
         // Lignes retenues par activité, déclarations non comptées.
         $view->activities = [];
         foreach ($output->retained() as $line) {
+            if (in_array((string) $line->rubric, $hidden, true)) {
+                continue;
+            }
             [$label, $badge] = $output->status_label($line);
             $view->activities[individual::nature($settings, $line)][] = [$line->ref, self::describe($settings, $line), $label,
                 $badge, $f($line->eqtd), $line->paid];
@@ -88,6 +102,9 @@ class individual_view {
         ksort($view->activities);
         $view->notcounted = [];
         foreach ($output->not_counted() as $line) {
+            if (in_array((string) $line->rubric, $hidden, true)) {
+                continue;
+            }
             $view->notcounted[] = [$line->ref, self::describe($settings, $line), $output->not_counted_reason($line),
                 $line->reason, $f($line->lineeqtd ?? $line->declaredeqtd)];
         }
@@ -101,6 +118,10 @@ class individual_view {
                 'timecreated'
             ) as $arbitration
         ) {
+            $sensitivetypes = \mod_ose\local\verification\vocabulary::ARBITRATIONS_SENSITIVE;
+            if (!$sensitive && in_array((string) $arbitration->type, $sensitivetypes, true)) {
+                continue;
+            }
             $view->arbitrations[] = [$arbitration->ref, get_string('arbitrationtype_' . $arbitration->type, 'mod_ose'),
                 $f($arbitration->eqtd !== null ? decimal::of((string) $arbitration->eqtd) : null),
                 (string) $arbitration->reason, userdate($arbitration->timecreated, get_string('strftimedate', 'langconfig'))];
@@ -121,10 +142,14 @@ class individual_view {
         foreach (individual::theses($campaign, $agent, $settings) as $these) {
             $view->theses[] = [$these->campaign, $these->role, $these->student, $these->title, $f($these->eqtd)];
         }
-        $view->trainings = self::rows($settings, $agent, $settings->text('rubrique_formations'));
-        $view->mandatory = individual::mandatory($agent, $settings);
-        $view->expertises = self::rows($settings, $agent, $settings->text('rubrique_expertises'));
-        $view->publications = individual::publications($campaign, $agent, $settings);
+        $none = ['head' => [], 'rows' => []];
+        $view->trainings = $view->hidden['trainings'] ? $none
+            : self::rows($settings, $agent, $settings->text('rubrique_formations'));
+        $view->mandatory = $view->hidden['trainings'] ? [] : individual::mandatory($agent, $settings);
+        $view->expertises = $view->hidden['expertises'] ? $none
+            : self::rows($settings, $agent, $settings->text('rubrique_expertises'));
+        $view->publications = $view->hidden['publications'] ? ['declared' => [], 'hal' => [], 'all' => []]
+            : individual::publications($campaign, $agent, $settings);
 
         // Tableau CNECA.
         $view->cneca = cneca::applies($settings, $agent) ? cneca::table($output) : null;

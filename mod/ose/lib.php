@@ -114,8 +114,9 @@ function ose_delete_instance($id) {
             'ose_line_reassign', 'ose_reassign_proposal', 'ose_prefill_run', 'ose_line_key', 'ose_prefill_line',
             'ose_prefill_proposal', 'ose_line', 'ose_line_initial', 'ose_publication', 'ose_line_history', 'ose_declaration',
             'ose_result', 'ose_recalc_run', 'ose_verif_decision', 'ose_verif_line', 'ose_verif_agent', 'ose_confirm_request',
-            'ose_arbitration', 'ose_export', 'ose_individual', 'ose_cneca_edition', 'ose_cneca_fix', 'ose_mission_agent',
-            'ose_mission', 'ose_referent', 'ose_thesis_role', 'ose_plan_line', 'ose_plan', 'ose_line_change'];
+            'ose_arbitration_piece', 'ose_arbitration', 'ose_export', 'ose_individual', 'ose_cneca_edition', 'ose_cneca_fix',
+            'ose_mission_agent', 'ose_mission', 'ose_referent', 'ose_thesis_role', 'ose_plan_line', 'ose_plan', 'ose_line_change',
+            'ose_publish_run'];
         $DB->delete_records_select('ose_claim_message', "claimid IN (SELECT id FROM {ose_claim} WHERE campaignid $insql)", $params);
         $DB->delete_records_select('ose_claim', "campaignid $insql", $params);
         foreach ($tables as $table) {
@@ -204,6 +205,25 @@ function ose_pluginfile($course, $cm, $context, $filearea, $args, $forcedownload
             return false;
         }
         $file = get_file_storage()->get_file($context->id, 'mod_ose', $filearea, $lineid, '/', (string) array_pop($args));
+        if (!$file || $file->is_directory()) {
+            return false;
+        }
+        send_stored_file($file, 0, 0, true, $options);
+    }
+    if ($filearea === \mod_ose\local\verification\arbitration_evidence::AREA) {
+        // Pièce d'un arbitrage : le validateur et la direction, comme le dossier.
+        $arbitrationid = (int) array_shift($args);
+        $sql = "SELECT r.id
+                  FROM {ose_arbitration} r
+                  JOIN {ose_campaign} c ON c.id = r.campaignid
+                 WHERE r.id = :id AND c.oseid = :oseid";
+        if (
+            !$DB->record_exists_sql($sql, ['id' => $arbitrationid, 'oseid' => $cm->instance])
+                || !has_any_capability(['mod/ose:verify', 'mod/ose:viewall'], $context)
+        ) {
+            return false;
+        }
+        $file = get_file_storage()->get_file($context->id, 'mod_ose', $filearea, $arbitrationid, '/', (string) array_pop($args));
         if (!$file || $file->is_directory()) {
             return false;
         }

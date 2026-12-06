@@ -26,16 +26,25 @@
 require(__DIR__ . '/../../config.php');
 require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
+use mod_ose\local\department_manager;
 use mod_ose\local\verification\request_manager;
 use mod_ose\local\verification\verification_manager;
 use mod_ose\local\verification\verification_view;
 use mod_ose\local\verification\vocabulary;
+use mod_ose\output\list_filters;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
 $state = optional_param('state', '', PARAM_ALPHA);
 $download = optional_param('download', '', PARAM_ALPHA);
 $remind = optional_param('remind', 0, PARAM_INT);
+$remindall = optional_param('remindall', 0, PARAM_BOOL);
+$confirm = optional_param('confirm', 0, PARAM_BOOL);
+$search = trim(optional_param('search', '', PARAM_TEXT));
+$deptid = optional_param('deptid', 0, PARAM_INT);
+$sort = optional_param('tsort', 'recipient', PARAM_ALPHA);
+$dir = optional_param('tdir', 'ASC', PARAM_ALPHA) === 'DESC' ? 'DESC' : 'ASC';
+$page = optional_param('page', 0, PARAM_INT);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -46,7 +55,12 @@ $campaign = ose_require_campaign($ose, $cm, $campaignid);
 $base = ['id' => $cm->id, 'campaignid' => $campaign->id];
 $states = [vocabulary::REQUEST_OPEN, vocabulary::REQUEST_ANSWERED, vocabulary::REQUEST_CLOSED];
 $selected = in_array($state, $states, true) ? [$state] : [vocabulary::REQUEST_OPEN, vocabulary::REQUEST_ANSWERED];
-$pageurl = new moodle_url('/mod/ose/verify_requests.php', $base + ($state !== '' ? ['state' => $state] : []));
+$depts = department_manager::menu((int) $campaign->id);
+$deptid = isset($depts[$deptid]) ? $deptid : 0;
+$sort = array_key_exists($sort, request_manager::SORTS) ? $sort : 'recipient';
+$filters = ['search' => $search, 'deptid' => $deptid];
+$listurl = new moodle_url('/mod/ose/verify_requests.php', $base + array_filter(['state' => $state] + $filters));
+$pageurl = new moodle_url($listurl, ['tsort' => $sort, 'tdir' => $dir, 'page' => $page]);
 $PAGE->set_url($pageurl);
 $PAGE->set_context($context);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('verifrequests', 'mod_ose'));
@@ -55,14 +69,43 @@ $PAGE->set_heading(format_string($course->fullname));
 if ($remind && confirm_sesskey()) {
     try {
         request_manager::remind($campaign, $remind);
-        \mod_ose\local\notification\mailer::send_pending((int) $campaign->id);
+        \mod_ose\local\notification\mailer::send_queued((int) $campaign->id);
         redirect($pageurl, get_string('verifreminded', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
     } catch (moodle_exception $e) {
         redirect($pageurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
     }
 }
 
-$requests = request_manager::list((int) $campaign->id, $selected);
+// Relance de toutes les demandes ouvertes : confirmation chiffrée, puis POST.
+if ($remindall) {
+    verification_manager::require_writable($campaign);
+    $count = request_manager::remindable((int) $campaign->id);
+    if ($confirm && confirm_sesskey()) {
+        $result = request_manager::remind_all($campaign);
+        \mod_ose\local\notification\mailer::send_queued((int) $campaign->id);
+        redirect(
+            $pageurl,
+            get_string('verifremindalldone', 'mod_ose', (object) $result),
+            null,
+            \core\output\notification::NOTIFY_SUCCESS
+        );
+    }
+    echo ose_page_header($cm, $context, get_string('verifremindall', 'mod_ose'));
+    echo $OUTPUT->confirm(
+        get_string('verifremindallconfirm', 'mod_ose', $count),
+        new single_button(
+            new moodle_url($pageurl, ['remindall' => 1, 'confirm' => 1, 'sesskey' => sesskey()]),
+            get_string('verifremindall', 'mod_ose'),
+            'post'
+        ),
+        new single_button($pageurl, get_string('cancel'), 'get')
+    );
+    echo $OUTPUT->footer();
+    die();
+}
+
+$total = request_manager::count((int) $campaign->id, $selected, $filters);
+$requests = request_manager::list((int) $campaign->id, $selected, $filters, $sort, $dir, $page, OSE_LIST_PERPAGE);
 $tools = verification_manager::tools((int) $campaign->id);
 $columns = [
     'recipient' => get_string('verifrecipient', 'mod_ose'),
@@ -118,6 +161,17 @@ foreach (
         + ($value !== '' ? ['state' => $value] : [])), $label);
 }
 echo $OUTPUT->tabtree($tabs, $state === '' ? 'pending' : $state);
+echo $OUTPUT->render(new list_filters($listurl, ['deptid', 'tsort', 'tdir'], $search, get_string('verifsearch', 'mod_ose'), [
+    'deptid' => ['label' => get_string('department', 'mod_ose'), 'options' => [0 => get_string('all')] + $depts,
+        'selected' => $deptid],
+]));
+if (verification_manager::writable($campaign) && request_manager::remindable((int) $campaign->id)) {
+    echo $OUTPUT->single_button(
+        new moodle_url($pageurl, ['remindall' => 1]),
+        get_string('verifremindall', 'mod_ose'),
+        'get'
+    );
+}
 echo $OUTPUT->download_dataformat_selector(
     get_string('verifrequestsexport', 'mod_ose'),
     new moodle_url('/mod/ose/verify_requests.php'),
@@ -134,7 +188,12 @@ $writable = verification_manager::writable($campaign);
 $returnurl = $pageurl->out_as_local_url(false);
 $table = new html_table();
 $table->attributes['class'] = 'generaltable ose-verif-requests';
-$table->head = array_merge(array_values($columns), [get_string('actions')]);
+$sortable = ['recipient' => 'recipient', 'agent' => 'agent', 'ref' => 'ref', 'asked' => 'asked'];
+$head = [];
+foreach ($columns as $key => $label) {
+    $head[] = isset($sortable[$key]) ? ose_sort_header($listurl, $sortable[$key], $label, $sort, $dir) : $label;
+}
+$table->head = array_merge($head, [get_string('actions')]);
 foreach ($requests as $request) {
     $values = array_map('s', $export($request));
     $actions = '';
@@ -152,4 +211,5 @@ foreach ($requests as $request) {
     $table->data[] = array_merge(array_values($values), [$actions]);
 }
 echo html_writer::table($table);
+echo $OUTPUT->paging_bar($total, $page, OSE_LIST_PERPAGE, $pageurl);
 echo $OUTPUT->footer();

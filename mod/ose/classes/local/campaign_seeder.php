@@ -16,8 +16,10 @@
 
 namespace mod_ose\local;
 
+use mod_ose\local\activity\mission_manager;
 use mod_ose\local\config\config_manager;
 use mod_ose\local\connector\hp_rules;
+use mod_ose\local\connector\sync_manager;
 use mod_ose\local\source\source_importer;
 
 /**
@@ -54,11 +56,63 @@ class campaign_seeder {
             'aliases' => ['step' => self::STEP_REFERENTIALS, 'available' => true, 'default' => true],
             'importtemplates' => ['step' => self::STEP_REFERENTIALS, 'available' => false, 'default' => true],
             'hprules' => ['step' => self::STEP_REFERENTIALS, 'available' => true, 'default' => true],
+            'connectors' => ['step' => self::STEP_REFERENTIALS, 'available' => true, 'default' => true],
             'coordinations' => ['step' => self::STEP_SEEDDATA, 'available' => false, 'default' => false],
             'visits' => ['step' => self::STEP_SEEDDATA, 'available' => false, 'default' => false],
-            'missions' => ['step' => self::STEP_SEEDDATA, 'available' => false, 'default' => false],
+            'missions' => ['step' => self::STEP_SEEDDATA, 'available' => true, 'default' => true],
             'forecast' => ['step' => self::STEP_SEEDDATA, 'available' => false, 'default' => false],
         ];
+    }
+
+    /**
+     * Ce que chaque reprise demandée copierait de la campagne reprise : le récapitulatif de
+     * l'assistant le montre avant la création.
+     *
+     * @param \stdClass $previous Campagne reprise.
+     * @param string[] $selected Clés des options cochées.
+     * @return int[] Clé => nombre d'éléments de la campagne reprise, pour les options disponibles cochées.
+     */
+    public static function preview(\stdClass $previous, array $selected): array {
+        global $DB;
+
+        $options = self::options();
+        $counts = [];
+        foreach ($selected as $key) {
+            if (empty($options[$key]['available'])) {
+                continue;
+            }
+            switch ($key) {
+                case 'settings':
+                    $counts[$key] = config_manager::current_version((int) $previous->id) ? 1 : 0;
+                    break;
+                case 'agents':
+                    $counts[$key] = $DB->count_records('ose_agent', ['campaignid' => $previous->id, 'included' => 1]);
+                    break;
+                case 'departments':
+                    $counts[$key] = $DB->count_records('ose_dept', ['campaignid' => $previous->id]);
+                    break;
+                case 'sourcedefs':
+                    $counts[$key] = $DB->count_records('ose_source_def', ['campaignid' => $previous->id]);
+                    break;
+                case 'aliases':
+                    $counts[$key] = $DB->count_records('ose_alias', ['campaignid' => $previous->id]);
+                    break;
+                case 'hprules':
+                    $counts[$key] = count(hp_rules::get_all((int) $previous->id));
+                    break;
+                case 'missions':
+                    $counts[$key] = $DB->count_records('ose_mission', ['campaignid' => $previous->id]);
+                    break;
+                case 'connectors':
+                    $counts[$key] = $DB->count_records_select(
+                        'ose_connector_state',
+                        'campaignid = ? AND options IS NOT NULL',
+                        [$previous->id]
+                    );
+                    break;
+            }
+        }
+        return $counts;
     }
 
     /**
@@ -83,6 +137,8 @@ class campaign_seeder {
      * @return array clé => nombre d'éléments repris, pour les seules options appliquées.
      */
     public static function apply(\stdClass $campaign, \stdClass $previous, array $selected): array {
+        global $USER;
+
         $options = self::options();
         $selected = array_values(array_filter($selected, static function (string $key) use ($options): bool {
             return !empty($options[$key]['available']);
@@ -111,6 +167,14 @@ class campaign_seeder {
         }
         if (in_array('hprules', $selected, true)) {
             $done['hprules'] = hp_rules::copy($campaign, $previous);
+        }
+        // Les affectations aux missions et les options des connecteurs (décisions par agent)
+        // suivent la copie des agents : sans elle, seul le catalogue et les réglages généraux passent.
+        if (in_array('missions', $selected, true)) {
+            $done['missions'] = mission_manager::copy_catalogue($campaign, $previous, $agentmap, (int) $USER->id);
+        }
+        if (in_array('connectors', $selected, true)) {
+            $done['connectors'] = sync_manager::copy_options($campaign, $previous, $agentmap);
         }
         return $done;
     }

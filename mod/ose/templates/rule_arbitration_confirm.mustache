@@ -1,0 +1,71 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_ose/rule_arbitration_confirm
+
+    Confirmation d'un arbitrage par règle : ce qui sera enregistré, agent par agent, avant l'écriture.
+    La saisie repasse en champs cachés et sera contrôlée de nouveau par le serveur.
+
+    Context variables required for this template:
+    * message - Ce qui va être fait, et sur combien d'agents.
+    * actionurl - Adresse du formulaire.
+    * hidden - Liste de {name, value} : saisie, paramètres de la page, sesskey, étape.
+    * hasvalue - La règle demande une valeur ; valueheader - son intitulé.
+    * entries - Liste de {agent, value, linecount, reason, replaces} : replaces liste les arbitrages en vigueur
+      qui seront annulés et remplacés.
+    * cancelurl - Retour à la grille.
+
+    Example context (json):
+    {
+        "message": "2 arbitrations will be recorded, each sealed on its own.",
+        "actionurl": "https://example.com/mod/ose/arbitrate_rule.php",
+        "hidden": [{"name": "step", "value": "record"}],
+        "hasvalue": true,
+        "valueheader": "Leave eqTD",
+        "entries": [{"agent": "Hebrard Claire", "value": "12", "linecount": 0, "reason": "Sick leave",
+            "replaces": "MANUEL-12"}],
+        "cancelurl": "https://example.com/mod/ose/arbitrate_rule.php"
+    }
+}}
+<div class="alert alert-info">{{message}}</div>
+<table class="generaltable">
+    <thead>
+        <tr>
+            <th scope="col">{{#str}} verifagent, mod_ose {{/str}}</th>
+            {{#hasvalue}}<th scope="col">{{valueheader}}</th>{{/hasvalue}}
+            <th scope="col">{{#str}} arbitrationlines, mod_ose {{/str}}</th>
+            <th scope="col">{{#str}} verifreason, mod_ose {{/str}}</th>
+            <th scope="col">{{#str}} rulebatchreplaces, mod_ose {{/str}}</th>
+        </tr>
+    </thead>
+    <tbody>
+        {{#entries}}
+        <tr>
+            <th scope="row">{{agent}}</th>
+            {{#hasvalue}}<td>{{value}}</td>{{/hasvalue}}
+            <td>{{linecount}}</td>
+            <td>{{reason}}</td>
+            <td>{{#replaces}}{{replaces}}{{/replaces}}{{^replaces}}–{{/replaces}}</td>
+        </tr>
+        {{/entries}}
+    </tbody>
+</table>
+<form method="post" action="{{actionurl}}" class="d-inline">
+    {{#hidden}}<input type="hidden" name="{{name}}" value="{{value}}">{{/hidden}}
+    <button type="submit" class="btn btn-primary mr-1">{{#str}} rulebatchrecord, mod_ose {{/str}}</button>
+</form>
+<a href="{{cancelurl}}" class="btn btn-secondary">{{#str}} cancel {{/str}}</a>

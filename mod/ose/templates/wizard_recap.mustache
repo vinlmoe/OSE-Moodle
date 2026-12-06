@@ -1,0 +1,70 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_ose/wizard_recap
+
+    Récapitulatif de la création d'une campagne : libellé, période, campagne reprise et nombre
+    d'éléments copiés par reprise.
+
+    Context variables required for this template:
+    * label - Libellé de la nouvelle campagne.
+    * period - Période, en clair.
+    * hasprevious - Vrai si une campagne est reprise.
+    * previous - Libellé de la campagne reprise.
+    * hasitems - Vrai s'il y a au moins une reprise cochée.
+    * items - Reprises : label, count (éléments de la campagne reprise).
+
+    Example context (json):
+    {
+        "label": "2026-2027",
+        "period": "1 September 2026 to 31 August 2027",
+        "hasprevious": true,
+        "previous": "2025-2026",
+        "hasitems": true,
+        "items": [{"label": "Active staff members", "count": 212}, {"label": "Missions", "count": 14}]
+    }
+}}
+<dl>
+    <dt>{{#str}}campaignlabel, mod_ose{{/str}}</dt>
+    <dd>{{label}}</dd>
+    <dt>{{#str}}wizardrecapdates, mod_ose{{/str}}</dt>
+    <dd>{{period}}</dd>
+    <dt>{{#str}}previouscampaign, mod_ose{{/str}}</dt>
+    <dd>{{#hasprevious}}{{previous}}{{/hasprevious}}{{^hasprevious}}{{#str}}noprevious, mod_ose{{/str}}{{/hasprevious}}</dd>
+</dl>
+{{#hasitems}}
+<table class="generaltable">
+    <caption>{{#str}}wizardrecapcopies, mod_ose{{/str}}</caption>
+    <thead>
+        <tr>
+            <th scope="col">{{#str}}wizardrecapitem, mod_ose{{/str}}</th>
+            <th scope="col">{{#str}}wizardrecapcount, mod_ose{{/str}}</th>
+        </tr>
+    </thead>
+    <tbody>
+        {{#items}}
+        <tr>
+            <td>{{label}}</td>
+            <td>{{count}}</td>
+        </tr>
+        {{/items}}
+    </tbody>
+</table>
+{{/hasitems}}
+{{^hasitems}}
+<p>{{#str}}wizardrecapnothing, mod_ose{{/str}}</p>
+{{/hasitems}}

@@ -86,7 +86,7 @@ class verification_manager {
      * @return \stdClass
      */
     public static function tools(int $campaignid): \stdClass {
-        $settings = new settings($campaignid);
+        $settings = settings::of_record($campaignid);
         $calculator = new campaign_calculator($settings);
         $classifier = new classifier($settings, $calculator->rules);
         $circuits = [];
@@ -106,6 +106,8 @@ class verification_manager {
             'circuits' => $circuits,
             'default' => $settings->text('circuit_defaut'),
             'refuse' => $settings->text('circuit_refus'),
+            // Lignes qui portent une preuve, lues une fois pour toute la campagne au premier besoin.
+            'withfiles' => null,
         ];
     }
 
@@ -246,6 +248,28 @@ class verification_manager {
      * @return bool Vrai si l'agent a été traité.
      */
     public static function refresh_agent(int $campaignid, int $agentid, ?\stdClass $tools = null): bool {
+        // La validation d'office tourne en tâche de fond pendant que les validateurs décident :
+        // elle prend le même verrou qu'eux et écrit dans une seule transaction, pour ne jamais
+        // effacer une décision qui vient d'être prise ni laisser une vérification à moitié réécrite.
+        return declaration_manager::locked($agentid, function () use ($campaignid, $agentid, $tools): bool {
+            global $DB;
+
+            $transaction = $DB->start_delegated_transaction();
+            $done = self::refresh_agent_locked($campaignid, $agentid, $tools);
+            $transaction->allow_commit();
+            return $done;
+        });
+    }
+
+    /**
+     * Corps de refresh_agent(), sous le verrou de l'agent et dans sa transaction.
+     *
+     * @param int $campaignid Campagne.
+     * @param int $agentid Agent.
+     * @param \stdClass|null $tools Outils.
+     * @return bool Vrai si l'agent a été traité.
+     */
+    private static function refresh_agent_locked(int $campaignid, int $agentid, ?\stdClass $tools): bool {
         global $DB;
 
         $declaration = declaration_manager::get($campaignid, $agentid);
@@ -284,6 +308,28 @@ class verification_manager {
                 'nature' => $tools->classifier->nature($d, $i)];
         }
         $proposals = $tools->validator->propose($items);
+        // Une mission dont le justificatif (lettre ou description de l'activité) manque n'est
+        // jamais validée d'office : il fonde les eqTD saisis directement dans cette rubrique.
+        // Une déclaration traitée sur la base de l'initiale n'a pas de ligne déclarée : c'est alors la
+        // mission initiale qui doit être justifiée.
+        $tools->withfiles = $tools->withfiles ?? \mod_ose\local\activity\proof::campaign_files($campaignid);
+        $unjustified = \mod_ose\local\activity\proof::missions_missing($campaignid, array_map(static function (array $item): int {
+            return $item['declared'] ? (int) $item['declared']['id'] : 0;
+        }, $items), $tools->withfiles);
+        $unjustifiedinitial = \mod_ose\local\activity\proof::initial_missions_missing(
+            $campaignid,
+            array_map(static function (array $item): int {
+                return !$item['declared'] && $item['initial'] ? (int) $item['initial']['id'] : 0;
+            }, $items),
+            $tools->withfiles
+        );
+        foreach ($items as $index => $item) {
+            $missing = $item['declared'] ? isset($unjustified[(int) $item['declared']['id']])
+                : ($item['initial'] && isset($unjustifiedinitial[(int) $item['initial']['id']]));
+            if ($missing && $proposals[$index][0] === vocabulary::STATUS_VALIDATED) {
+                $proposals[$index] = [vocabulary::STATUS_TOCHECK, '', $proposals[$index][2]];
+            }
+        }
 
         $existing = [];
         foreach ($DB->get_records('ose_verif_line', $params + ['arbitrationid' => 0]) as $row) {
@@ -355,7 +401,15 @@ class verification_manager {
         }
 
         if ($declaration->state === declaration_manager::STATE_SUBMITTED) {
-            $DB->set_field('ose_declaration', 'state', declaration_manager::STATE_INREVIEW, ['id' => $declaration->id]);
+            // Mise à jour conditionnelle : une déclaration que l'on vient de valider ou de rouvrir
+            // ne repasse pas « en vérification ».
+            $DB->set_field_select(
+                'ose_declaration',
+                'state',
+                declaration_manager::STATE_INREVIEW,
+                'id = :id AND state = :state',
+                ['id' => $declaration->id, 'state' => declaration_manager::STATE_SUBMITTED]
+            );
         }
         self::apply_agent($campaignid, $agentid, $tools);
         return true;
@@ -725,7 +779,7 @@ class verification_manager {
         if (!$rows) {
             return null;
         }
-        $settings = new settings($campaignid);
+        $settings = settings::of_record($campaignid);
         $roles = [];
         foreach ($settings->content['circuits'] ?? [] as $circuit) {
             $roles[(string) $circuit['id']] = (string) $circuit['role'];
@@ -785,6 +839,74 @@ class verification_manager {
     }
 
     /**
+     * Empreinte de l'état des lignes d'un agent : elle change dès qu'une ligne change (sa version
+     * avance), apparaît ou disparaît. La page qui propose une validation la transmet ; la
+     * validation est refusée si elle ne correspond plus.
+     *
+     * @param int $campaignid Campagne.
+     * @param int $agentid Agent.
+     * @return string
+     */
+    public static function agent_token(int $campaignid, int $agentid): string {
+        global $DB;
+
+        $row = $DB->get_record_sql(
+            'SELECT COUNT(1) AS n, COALESCE(SUM(version), 0) AS versions, COALESCE(MAX(id), 0) AS lastid
+               FROM {ose_verif_line}
+              WHERE campaignid = :campaignid AND agentid = :agentid',
+            ['campaignid' => $campaignid, 'agentid' => $agentid]
+        );
+        return (int) $row->n . '-' . (int) $row->versions . '-' . (int) $row->lastid;
+    }
+
+    /**
+     * Empreintes de plusieurs agents en une requête (voir agent_token()).
+     *
+     * @param int $campaignid Campagne.
+     * @param int[] $agentids Agents.
+     * @return string[] Agent => empreinte.
+     */
+    public static function agent_tokens(int $campaignid, array $agentids): array {
+        global $DB;
+
+        $tokens = [];
+        foreach ($agentids as $agentid) {
+            $tokens[(int) $agentid] = '0-0-0';
+        }
+        if (!$tokens) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal(array_keys($tokens), SQL_PARAMS_NAMED);
+        $rs = $DB->get_recordset_sql(
+            "SELECT agentid, COUNT(1) AS n, COALESCE(SUM(version), 0) AS versions, COALESCE(MAX(id), 0) AS lastid
+               FROM {ose_verif_line}
+              WHERE campaignid = :campaignid AND agentid $insql
+           GROUP BY agentid",
+            $params + ['campaignid' => $campaignid]
+        );
+        foreach ($rs as $row) {
+            $tokens[(int) $row->agentid] = (int) $row->n . '-' . (int) $row->versions . '-' . (int) $row->lastid;
+        }
+        $rs->close();
+        return $tokens;
+    }
+
+    /**
+     * Lignes en attente sous la forme « identifiant => version », telles qu'une page les affiche.
+     *
+     * @param \stdClass[] $pending Lignes en attente.
+     * @return int[]
+     */
+    public static function versions(array $pending): array {
+        $versions = [];
+        foreach ($pending as $row) {
+            $versions[(int) $row->id] = (int) $row->version;
+        }
+        ksort($versions);
+        return $versions;
+    }
+
+    /**
      * Valide la vérification d'un agent. Avec des lignes en attente, seulement si le validateur
      * le force : elles sont exclues du paiement et listées.
      *
@@ -792,18 +914,46 @@ class verification_manager {
      * @param int $agentid Agent.
      * @param bool $force Valider malgré les lignes en attente.
      * @param int $userid Validateur.
+     * @param int[]|null $expected Lignes en attente affichées au validateur (identifiant => version) :
+     *     la validation est refusée si elles ont changé depuis. Nul : pas de contrôle.
+     * @param string $token Empreinte des lignes affichées (agent_token()), vide : pas de contrôle.
      * @return \stdClass[] Lignes exclues.
      */
-    public static function validate_agent(\stdClass $campaign, int $agentid, bool $force, int $userid): array {
+    public static function validate_agent(
+        \stdClass $campaign,
+        int $agentid,
+        bool $force,
+        int $userid,
+        ?array $expected = null,
+        string $token = ''
+    ): array {
         global $DB;
 
         self::require_writable($campaign);
-        return declaration_manager::locked($agentid, function () use ($campaign, $agentid, $force, $userid, $DB): array {
+        return declaration_manager::locked($agentid, function () use (
+            $campaign,
+            $agentid,
+            $force,
+            $userid,
+            $expected,
+            $token,
+            $DB
+        ): array {
             $record = self::agent_record((int) $campaign->id, $agentid);
             if ($record->state === vocabulary::AGENT_VALIDATED) {
                 throw new \moodle_exception('error:statechanged', 'mod_ose');
             }
             $pending = self::pending((int) $campaign->id, $agentid);
+            if ($expected !== null) {
+                // Validation forcée : ce qui est exclu doit être exactement ce que le validateur a vu.
+                ksort($expected);
+                if (self::versions($pending) !== array_map('intval', $expected)) {
+                    throw new \moodle_exception('error:statechanged', 'mod_ose');
+                }
+            }
+            if ($token !== '' && $token !== self::agent_token((int) $campaign->id, $agentid)) {
+                throw new \moodle_exception('error:statechanged', 'mod_ose');
+            }
             if ($pending && !$force) {
                 throw new \moodle_exception('error:verifpending', 'mod_ose', '', count($pending));
             }
@@ -830,6 +980,30 @@ class verification_manager {
             ]);
             return $pending;
         });
+    }
+
+    /**
+     * Valide en lot des agents prêts (aucune ligne en attente). Chaque agent est validé sous son
+     * propre verrou ; celui dont les lignes ont changé depuis l'affichage, qui n'est plus prêt
+     * ou qu'un autre validateur vient de valider est refusé, les autres sont validés.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param string[] $tokens Agent => empreinte affichée (agent_token()).
+     * @param int $userid Validateur.
+     * @return array ['validated' => int[] agents, 'refused' => [agent => message]]
+     */
+    public static function validate_ready(\stdClass $campaign, array $tokens, int $userid): array {
+        self::require_writable($campaign);
+        $result = ['validated' => [], 'refused' => []];
+        foreach ($tokens as $agentid => $token) {
+            try {
+                self::validate_agent($campaign, (int) $agentid, false, $userid, [], (string) $token);
+                $result['validated'][] = (int) $agentid;
+            } catch (\moodle_exception $e) {
+                $result['refused'][(int) $agentid] = $e->getMessage();
+            }
+        }
+        return $result;
     }
 
     /**

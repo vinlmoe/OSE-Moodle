@@ -32,6 +32,9 @@ Feature: Connectors
 
   Scenario: A manager sees the connectors and that none is configured yet
     Given I am on the "Service statements" "mod_ose > Administration" page logged in as manager1
+    Then I should see "Timetable rules"
+    And I should see "Publications review"
+    And I should see "Settings versions"
     When I follow "Connectors"
     Then I should see "Timetable (Hyperplanning)"
     And I should see "Publications (HAL)"

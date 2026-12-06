@@ -43,6 +43,7 @@ $importid = optional_param('importid', 0, PARAM_INT);
 $template = optional_param('template', 0, PARAM_BOOL);
 $remap = optional_param('remap', 0, PARAM_BOOL);
 $confirm = optional_param('confirm', 0, PARAM_BOOL);
+$cancel = optional_param('cancel', 0, PARAM_BOOL);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -60,6 +61,9 @@ if (!$manages && !\mod_ose\local\responsibility::can_deposit($context, $sourcede
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
 $pageurl = new moodle_url('/mod/ose/deposit.php', $params + ['sourcedefid' => $sourcedef->id]);
 $listurl = new moodle_url($manages ? '/mod/ose/sources.php' : '/mod/ose/deposits.php', $params);
+// Le retour se fait vers la page appelante, qui suit chaque formulaire de la page.
+$listurl = ose_get_returnurl($listurl);
+$pageurl->param('returnurl', $listurl->out_as_local_url(false));
 $title = get_string('depositof', 'mod_ose', format_string($sourcedef->title));
 $PAGE->set_url(new moodle_url($pageurl, $batchid ? ['batchid' => $batchid, 'importid' => $importid] : []));
 $PAGE->set_title(format_string($ose->name) . ' - ' . $title);
@@ -205,8 +209,16 @@ if ($missing || $remap) {
     die();
 }
 
+// Annuler à l'aperçu : le brouillon, son fichier et sa lecture sont effacés. Sans cela, le fichier
+// déposé mais jamais confirmé resterait stocké sans que personne ne le voie.
+if ($cancel && data_submitted() && confirm_sesskey()) {
+    batch_manager::delete_draft($batch, $context);
+    $DB->delete_records('ose_import', ['id' => $record->id, 'status' => preview::STATUS_UPLOADED]);
+    redirect($listurl, get_string('depositcancelled', 'mod_ose'), null, \core\output\notification::NOTIFY_INFO);
+}
+
 // Étape 4 : confirmation. Le lot est déposé et analysé ; son rapport est la page suivante.
-if ($confirm && confirm_sesskey()) {
+if ($confirm && data_submitted() && confirm_sesskey()) {
     preview::confirm($record, $importer, $campaign);
     redirect($reporturl, get_string('depositdone', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
 }
@@ -251,9 +263,12 @@ if ($lines) {
 } else {
     echo $OUTPUT->notification(get_string('importnothing', 'mod_ose'), 'info');
 }
-echo html_writer::div(ose_render_actions([
-    get_string('importremap', 'mod_ose') => new moodle_url($importurl, ['remap' => 1]),
-    get_string('cancel') => $listurl,
-], 'btn btn-secondary mr-1 mb-1'), 'mt-3');
+echo html_writer::start_div('mt-3');
+echo ose_render_actions(
+    [get_string('importremap', 'mod_ose') => new moodle_url($importurl, ['remap' => 1])],
+    'btn btn-secondary mr-1 mb-1'
+);
+echo $OUTPUT->single_button(new moodle_url($importurl, ['cancel' => 1]), get_string('depositcancel', 'mod_ose'), 'post');
+echo html_writer::end_div();
 
 echo $OUTPUT->footer();

@@ -37,8 +37,8 @@ class behat_mod_ose extends behat_base {
      * My deposits, Sources, Expected sources, Emails, Connectors, Timetable rules, Timetable checks,
      * Publications, Reassign, Pre-filling, My declaration, Declarations, My department, Forecast summary,
      * Full recalculation, Verification, Verification queue, Confirmation requests, My confirmation requests,
-     * Manual arbitrations, Decision history, My individual OSE, Individual OSE publication, Payment bilan,
-     * Exports, Framework, Claims, Missions, Shared tables.
+     * Manual arbitrations, Arbitration by rule, Decision history, My individual OSE, Individual OSE publication, Payment bilan,
+     * Exports, Framework, Claims, Missions, Shared tables, Upstream forecast.
      *
      * @param string $type Type de page.
      * @param string $identifier Nom ou idnumber de l'activité.
@@ -74,9 +74,11 @@ class behat_mod_ose extends behat_base {
             'full recalculation' => 'recalc.php',
             'verification' => 'verification.php',
             'verification queue' => 'verify_queue.php',
+            'ready agents' => 'verify_ready.php',
             'confirmation requests' => 'verify_requests.php',
             'my confirmation requests' => 'confirm_answer.php',
             'manual arbitrations' => 'arbitrations.php',
+            'arbitration by rule' => 'arbitrate_rule.php',
             'decision history' => 'verify_history.php',
             'my individual ose' => 'individual.php',
             'individual ose publication' => 'individual_publish.php',
@@ -86,6 +88,7 @@ class behat_mod_ose extends behat_base {
             'claims' => 'claims.php',
             'missions' => 'missions.php',
             'shared tables' => 'activity_tables.php',
+            'upstream forecast' => 'plan_admin.php',
         ];
         $key = strtolower($type);
         if (!isset($pages[$key])) {

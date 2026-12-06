@@ -21,7 +21,9 @@ use mod_ose\local\calc\decimal;
 use mod_ose\local\calc\recalc_manager;
 use mod_ose\local\calc\result_store;
 use mod_ose\local\campaign_manager;
+use mod_ose\local\config\config_manager;
 use mod_ose\local\declaration\line_editor;
+use mod_ose\local\prefill\settings;
 
 /**
  * Exécution des calculs : résultats enregistrés, recalcul après modification, recalcul complet.
@@ -34,6 +36,8 @@ use mod_ose\local\declaration\line_editor;
  * @covers    \mod_ose\local\calc\recalc_manager
  * @covers    \mod_ose\local\calc\campaign_calculator
  * @covers    \mod_ose\task\recalculate
+ * @covers    \mod_ose\local\prefill\settings
+ * @covers    \mod_ose\local\campaign_manager
  */
 final class calc_runtime_test extends \advanced_testcase {
     /** @var \stdClass Campagne. */
@@ -276,6 +280,173 @@ final class calc_runtime_test extends \advanced_testcase {
         $this->assertSame((int) $admin->id, (int) $run->confirmedby);
         $this->assertSame('1.0000', $this->stored('eqtd_activites'));
         $this->assertEqualsWithDelta(1.0, (float) $DB->get_field('ose_line', 'eqtd', ['id' => $this->meeting->id]), 0.00001);
+    }
+
+    /**
+     * Les totaux appliqués sont ceux du moment de la confirmation : une ligne enregistrée pendant que
+     * le rapport attendait n'est pas effacée par l'instantané du calcul.
+     */
+    public function test_recalc_keeps_fresher_totals(): void {
+        $this->state(campaign_manager::STATE_DECLARATION);
+        result_store::refresh_agent((int) $this->campaign->id, (int) $this->agent->id);
+        $run = $this->change_divider(3);
+        recalc_manager::execute((int) $run->id);
+        $this->generator->create_declaration_line($this->campaign, $this->agent, $this->meeting_data(), 'reunions');
+        result_store::refresh_agent((int) $this->campaign->id, (int) $this->agent->id);
+        // Le paramétrage en vigueur s'applique déjà à l'enregistrement : deux réunions à 1 eqTD.
+        $this->assertSame('2.0000', $this->stored('eqtd_activites'));
+
+        // L'instantané du calcul (une réunion) ne remplace pas ce total plus récent.
+        $this->assertTrue(recalc_manager::confirm(recalc_manager::latest((int) $this->campaign->id), (int) get_admin()->id));
+        recalc_manager::execute((int) $run->id);
+        $this->assertSame('2.0000', $this->stored('eqtd_activites'));
+    }
+
+    /**
+     * Option A de l'audit R5 : la validation de la campagne fige les jeux validé et initial sur la
+     * version de paramétrage en vigueur. Un changement de barème ensuite ne recalcule que le jeu
+     * déclaré ; les sorties lisent la version figée ; un retour en vérification libère le gel tant
+     * qu'aucun OSE n'a été mis à disposition, et le garde sinon.
+     */
+    public function test_validation_freezes_outputs(): void {
+        global $DB;
+
+        $campaignid = (int) $this->campaign->id;
+        $this->state(campaign_manager::STATE_VERIFICATION);
+        // Le jeu validé reprend ici les lignes de la déclaration.
+        result_store::set_provider(campaign_calculator::KIND_VALIDATED, function (int $campaignid, int $agentid): array {
+            return array_values($GLOBALS['DB']->get_records('ose_line', ['agentid' => $agentid], 'id', 'id, ref, rubric, data'));
+        });
+        try {
+            result_store::refresh_agent($campaignid, (int) $this->agent->id);
+            $this->assertSame('1.4286', $this->stored('eqtd_activites', campaign_calculator::KIND_VALIDATED));
+            $this->assertSame(0, settings::frozen_version($campaignid));
+
+            $first = config_manager::current_version($campaignid);
+            $this->campaign = campaign_manager::transition(
+                $campaignid,
+                campaign_manager::STATE_VERIFICATION,
+                campaign_manager::STATE_VALIDEE
+            );
+            $this->assertSame($first, settings::frozen_version($campaignid));
+            $this->assertTrue($DB->record_exists('ose_log', ['campaignid' => $campaignid, 'action' => 'config_frozen']));
+
+            // Nouveau barème : seul le jeu déclaré change.
+            $run = $this->change_divider(3);
+            $this->assertSame([campaign_calculator::KIND_DECLARED], recalc_manager::kinds($campaignid));
+            recalc_manager::execute((int) $run->id);
+            $run = $DB->get_record('ose_recalc_run', ['id' => $run->id]);
+            $this->assertFalse($DB->record_exists_select(
+                'ose_recalc_item',
+                'runid = :runid AND kind <> :line AND kind <> :kind',
+                ['runid' => $run->id, 'line' => 'line', 'kind' => campaign_calculator::KIND_DECLARED]
+            ));
+            $this->assertTrue(recalc_manager::confirm($run, (int) get_admin()->id));
+            recalc_manager::execute((int) $run->id);
+            $this->assertSame('1.0000', $this->stored('eqtd_activites'));
+            $this->assertSame('1.4286', $this->stored('eqtd_activites', campaign_calculator::KIND_VALIDATED));
+            $this->assertFalse(recalc_manager::stale($campaignid), 'Le jeu validé figé n\'est pas « en retard ».');
+
+            // Un recalcul de l'agent (enregistrement d'une ligne, observateur) garde le jeu validé figé.
+            result_store::refresh_agent($campaignid, (int) $this->agent->id);
+            $this->assertSame('1.4286', $this->stored('eqtd_activites', campaign_calculator::KIND_VALIDATED));
+            $this->assertSame((string) $first, (string) $DB->get_field('ose_result', 'configversion', [
+                'campaignid' => $campaignid, 'agentid' => $this->agent->id, 'kind' => campaign_calculator::KIND_VALIDATED,
+                'mode' => campaign_calculator::MODE_REALISED, 'item' => 'eqtd_activites']));
+
+            // Les sorties lisent la version figée ; la déclaration, la version en vigueur.
+            $this->assertSame($first, settings::of_record($campaignid)->version);
+            $this->assertNotSame($first, (new settings($campaignid))->version);
+
+            // Retour en vérification sans OSE mis à disposition : le gel est levé.
+            $this->campaign = campaign_manager::transition(
+                $campaignid,
+                campaign_manager::STATE_VALIDEE,
+                campaign_manager::STATE_VERIFICATION,
+                'Correction du barème avant mise à disposition'
+            );
+            $this->assertSame(0, settings::frozen_version($campaignid));
+            $this->assertSame(campaign_calculator::KINDS, recalc_manager::kinds($campaignid));
+
+            // Validée de nouveau, sur la nouvelle version ; un OSE mis à disposition garde ensuite le gel.
+            $this->campaign = campaign_manager::transition(
+                $campaignid,
+                campaign_manager::STATE_VERIFICATION,
+                campaign_manager::STATE_VALIDEE
+            );
+            $second = config_manager::current_version($campaignid);
+            $this->assertSame($second, settings::frozen_version($campaignid));
+            $DB->insert_record('ose_individual', (object) ['campaignid' => $campaignid, 'agentid' => $this->agent->id,
+                'hash' => str_repeat('b', 64), 'figures' => '{}', 'userid' => get_admin()->id, 'timepublished' => time(),
+                'claimdue' => 0]);
+            $this->campaign = campaign_manager::transition(
+                $campaignid,
+                campaign_manager::STATE_VALIDEE,
+                campaign_manager::STATE_VERIFICATION,
+                'Retour après mise à disposition'
+            );
+            $this->assertSame($second, settings::frozen_version($campaignid));
+        } finally {
+            result_store::set_provider(campaign_calculator::KIND_VALIDATED, null);
+        }
+    }
+
+    /**
+     * Le rapport annonce les OSE individuels déjà mis à disposition dont les totaux validés
+     * changeraient (audit R5) : ni les jeux initial et déclaré, ni un agent non publié n'y comptent.
+     */
+    public function test_recalc_report_counts_published(): void {
+        global $DB;
+
+        $this->state(campaign_manager::STATE_DECLARATION);
+        result_store::refresh_agent((int) $this->campaign->id, (int) $this->agent->id);
+        $run = $this->change_divider(3);
+        recalc_manager::execute((int) $run->id);
+        $run = $DB->get_record('ose_recalc_run', ['id' => $run->id]);
+        $this->assertSame(0, recalc_manager::report($run)['published']);
+
+        $item = ['runid' => $run->id, 'agentid' => $this->agent->id, 'lineid' => 0,
+            'kind' => campaign_calculator::KIND_VALIDATED, 'mode' => campaign_calculator::MODE_REALISED,
+            'item' => 'eqtd_activites', 'oldvalue' => '1.4286', 'newvalue' => '1.0000'];
+        $DB->insert_record('ose_recalc_item', (object) $item);
+        $this->assertSame(0, recalc_manager::report($run)['published'], 'Agent pas encore publié.');
+        $DB->insert_record('ose_individual', (object) ['campaignid' => $this->campaign->id,
+            'agentid' => $this->agent->id, 'hash' => str_repeat('a', 64), 'figures' => '{}',
+            'userid' => get_admin()->id, 'timepublished' => time(), 'claimdue' => 0]);
+        $this->assertSame(1, recalc_manager::report($run)['published']);
+    }
+
+    /**
+     * Un recalcul en attente empêche la clôture, et ne s'applique jamais à une campagne clôturée.
+     */
+    public function test_recalc_never_touches_closed_campaign(): void {
+        global $DB;
+
+        $this->state(campaign_manager::STATE_VALIDEE);
+        result_store::refresh_agent((int) $this->campaign->id, (int) $this->agent->id);
+        $run = $this->change_divider(3);
+        recalc_manager::execute((int) $run->id);
+        $this->assertSame(recalc_manager::STATUS_READY, $DB->get_field('ose_recalc_run', 'status', ['id' => $run->id]));
+        $codes = array_column(campaign_manager::blockers($this->campaign, campaign_manager::STATE_CLOTUREE), 'code');
+        $this->assertContains('error:recalcopen', $codes);
+
+        $this->state(campaign_manager::STATE_CLOTUREE);
+        try {
+            recalc_manager::confirm($DB->get_record('ose_recalc_run', ['id' => $run->id]), (int) get_admin()->id);
+            $this->fail('Recalcul confirmé sur une campagne clôturée.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:campaignclosed', $e->errorcode);
+        }
+        // Une application déjà en file s'arrête d'elle-même.
+        $DB->set_field('ose_recalc_run', 'status', recalc_manager::STATUS_APPLYING, ['id' => $run->id]);
+        recalc_manager::execute((int) $run->id);
+        $this->assertSame(recalc_manager::STATUS_DISCARDED, $DB->get_field('ose_recalc_run', 'status', ['id' => $run->id]));
+        $this->assertSame('1.4286', $this->stored('eqtd_activites'));
+        $this->assertEqualsWithDelta(
+            1.4286,
+            (float) $DB->get_field('ose_line', 'eqtd', ['id' => $this->meeting->id]),
+            0.00001
+        );
     }
 
     /**

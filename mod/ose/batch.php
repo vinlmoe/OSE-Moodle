@@ -54,7 +54,11 @@ $sourcedef = sourcedef_manager::get((int) $batch->sourcedefid, $campaign->id);
 $manages = has_capability('mod/ose:managesources', $context);
 
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$pageurl = new moodle_url('/mod/ose/batch.php', ['id' => $cm->id, 'batchid' => $batch->id, 'show' => $show]);
+// La page d'où l'on vient (liste des sources, Mes actions, dépôts) reste la destination du
+// retour, d'un dépôt contrôlé au suivant.
+$returnurl = ose_get_returnurl(new moodle_url($manages ? '/mod/ose/sources.php' : '/mod/ose/deposits.php', $params));
+$pageurl = new moodle_url('/mod/ose/batch.php', ['id' => $cm->id, 'batchid' => $batch->id, 'show' => $show,
+    'returnurl' => $returnurl->out_as_local_url(false)]);
 $title = get_string('batchreportof', 'mod_ose', format_string($sourcedef->title));
 $PAGE->set_url($pageurl);
 $PAGE->set_title(format_string($ose->name) . ' - ' . $title);
@@ -96,7 +100,8 @@ if ($attachments) {
 
 // Actions : une principale selon le rôle et l'état.
 $actions = [];
-$decideurl = new moodle_url('/mod/ose/batch_decide.php', ['id' => $cm->id, 'batchid' => $batch->id]);
+$decideurl = new moodle_url('/mod/ose/batch_decide.php', ['id' => $cm->id, 'batchid' => $batch->id,
+    'returnurl' => $returnurl->out_as_local_url(false)]);
 $live = !in_array($batch->state, [batch_manager::STATE_REPLACED, batch_manager::STATE_DRAFT], true);
 if ($manages && $batch->state === batch_manager::STATE_CHECKED) {
     $actions[get_string('batchaccept', 'mod_ose')] = new moodle_url($decideurl, ['action' => 'accept']);
@@ -118,7 +123,12 @@ if ($live && \mod_ose\local\source\line_reassigner::can_use($context, $campaign,
 if ($fromconnector && $manages) {
     $actions[get_string('adminconnectors', 'mod_ose')] = new moodle_url('/mod/ose/connectors.php', $params);
 }
-$actions[get_string('back')] = new moodle_url($manages ? '/mod/ose/sources.php' : '/mod/ose/deposits.php', $params);
+$nextid = $manages ? batch_manager::next_to_check((int) $campaign->id, (int) $batch->id) : null;
+if ($nextid) {
+    $actions[get_string('batchnexttocheck', 'mod_ose')] = new moodle_url($pageurl, ['batchid' => $nextid, 'show' => 'issues',
+        'page' => 0]);
+}
+$actions[get_string('back')] = $returnurl;
 echo html_writer::div(ose_render_actions($actions, 'btn btn-secondary mr-1 mb-1'), 'mb-3');
 
 // Compteurs.
@@ -230,3 +240,20 @@ if (count($history) > 1) {
 }
 
 echo $OUTPUT->footer();
+
+/**
+ * Liens vers les fichiers d'un lot de dépôt.
+ *
+ * @param context $context Contexte de l'activité.
+ * @param int $batchid Lot.
+ * @param string $area Zone de fichiers.
+ * @return string[] Liens HTML.
+ */
+function ose_batch_file_links(context $context, int $batchid, string $area): array {
+    $links = [];
+    foreach (get_file_storage()->get_area_files($context->id, 'mod_ose', $area, $batchid, 'filename', false) as $file) {
+        $url = moodle_url::make_pluginfile_url($context->id, 'mod_ose', $area, $batchid, '/', $file->get_filename(), true);
+        $links[] = html_writer::link($url, s($file->get_filename()));
+    }
+    return $links;
+}

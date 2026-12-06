@@ -58,7 +58,7 @@ $closed = $campaign->state === campaign_manager::STATE_CLOTUREE;
 // Lancer, confirmer, écarter : une page de confirmation, puis un envoi en POST.
 $actions = [
     'start' => !$closed,
-    'apply' => $run && $run->status === recalc_manager::STATUS_READY,
+    'apply' => !$closed && $run && $run->status === recalc_manager::STATUS_READY,
     'discard' => $run && in_array($run->status, recalc_manager::OPEN, true),
 ];
 if ($action !== '' && !empty($actions[$action])) {
@@ -75,6 +75,11 @@ if ($action !== '' && !empty($actions[$action])) {
         redirect($pageurl, $message, null, \core\output\notification::NOTIFY_SUCCESS);
     }
     echo ose_page_header($cm, $context, get_string('recalc', 'mod_ose'));
+    $runreport = $run && $run->report ? json_decode($run->report, true) : [];
+    if ($action === 'apply' && !empty($runreport['published'])) {
+        // Des OSE individuels déjà mis à disposition ne correspondraient plus aux totaux validés.
+        echo $OUTPUT->notification(get_string('recalcpublishedwarning', 'mod_ose', (int) $runreport['published']), 'warning');
+    }
     echo $OUTPUT->confirm(
         get_string('recalc' . $action . 'confirm', 'mod_ose'),
         new single_button(
@@ -89,6 +94,10 @@ if ($action !== '' && !empty($actions[$action])) {
 }
 
 echo ose_page_header($cm, $context, get_string('recalcof', 'mod_ose', format_string($campaign->label)));
+$frozen = \mod_ose\local\prefill\settings::frozen_version((int) $campaign->id);
+if ($frozen) {
+    echo $OUTPUT->notification(get_string('configfrozennotice', 'mod_ose', $frozen), 'info', false);
+}
 echo html_writer::tag('p', get_string('recalc_desc', 'mod_ose'));
 $buttons = [];
 foreach (['start' => 'btn btn-secondary', 'apply' => 'btn btn-primary', 'discard' => 'btn btn-secondary'] as $name => $class) {
@@ -143,8 +152,8 @@ if ($report) {
     echo $OUTPUT->heading(get_string('recalcreport', 'mod_ose'), 3);
     $table = new html_table();
     $table->attributes['class'] = 'generaltable w-auto';
-    foreach (['agents', 'agentschanged', 'lineschanged', 'resultschanged'] as $key) {
-        $table->data[] = [get_string('recalcreport_' . $key, 'mod_ose'), (int) $report[$key]];
+    foreach (['agents', 'agentschanged', 'lineschanged', 'resultschanged', 'published'] as $key) {
+        $table->data[] = [get_string('recalcreport_' . $key, 'mod_ose'), (int) ($report[$key] ?? 0)];
     }
     $table->data[] = [get_string('recalcreport_totaldiff', 'mod_ose'), decimal::format($report['totaldiff'], 4)];
     echo html_writer::table($table);

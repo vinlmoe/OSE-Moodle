@@ -80,6 +80,8 @@ class list_filters implements renderable, templatable {
         foreach ($this->formurl->params() as $name => $value) {
             $data->hidden[] = ['name' => $name, 'value' => $value];
         }
+        // Sans texte d'aide, pas de recherche : le formulaire n'est fait que de listes déroulantes.
+        $data->hassearch = $this->placeholder !== '';
         $data->search = $this->search;
         $data->searchplaceholder = $this->placeholder;
         $data->selects = [];

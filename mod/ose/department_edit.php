@@ -26,6 +26,7 @@ require(__DIR__ . '/../../config.php');
 require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\form\department_form;
+use mod_ose\local\agent_manager;
 use mod_ose\local\campaign_manager;
 use mod_ose\local\department_manager;
 
@@ -50,7 +51,8 @@ $PAGE->set_context($context);
 
 campaign_manager::require_not_closed($campaign);
 
-$form = new department_form(null, ['users' => ose_user_menu($context)]);
+$form = new department_form(null, ['users' => ose_user_menu($context), 'dept' => $dept,
+    'campuses' => agent_manager::allowed_values($campaign->id)['campus']]);
 $heads = $dept ? department_manager::heads($dept->id) : [];
 $form->set_data([
     'id' => $cm->id,

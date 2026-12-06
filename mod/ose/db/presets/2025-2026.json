@@ -833,6 +833,13 @@
             "description": "Prévisionnel"
         },
         {
+            "id": "indicateur_total_realise",
+            "label": "Indicateur de synthèse qui donne le total réalisé (avancement des tableaux de bord)",
+            "value": "total_realise",
+            "unit": "",
+            "description": "Tableaux de bord"
+        },
+        {
             "id": "seuil_alerte_verification",
             "label": "Seuil d'alerte de la vérification (déclaré au-delà de l'initial)",
             "value": 10,
@@ -873,13 +880,6 @@
             "value": "surcharge_rh",
             "unit": "",
             "description": "Vérification, arbitrage P2"
-        },
-        {
-            "id": "rubrique_ajustement",
-            "label": "Rubrique des lignes d'ajustement",
-            "value": "missions",
-            "unit": "",
-            "description": "Vérification : rubrique à saisie directe de l'eqTD qui reçoit les lignes d'ajustement arbitrées"
         },
         {
             "id": "champs_type_activite",
@@ -3260,8 +3260,8 @@
         {
             "id": "hc_derogatoires",
             "label": "Heures complémentaires dérogatoires",
-            "formula": "MAX(0; eqtd_derogatoires - MAX(0; obligation_service - total_sous_plafond))",
-            "description": "B8"
+            "formula": "MAX(0; eqtd_derogatoires - MAX(0; obligation_service - total_sous_plafond - eqtd_conges))",
+            "description": "B8 ; le congé comble le service, comme au bilan de paiement"
         },
         {
             "id": "tc_ete_hc",

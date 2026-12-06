@@ -59,8 +59,10 @@ class settings {
      *
      * @param int $campaignid Campagne.
      * @param array|null $content Paramétrage, pour l'essayer sans l'enregistrer.
+     * @param int $version Version d'où vient le contenu donné (0 : essai non enregistré).
      */
-    public function __construct(int $campaignid, ?array $content = null) {
+    public function __construct(int $campaignid, ?array $content = null, int $version = 0) {
+        $this->version = $content !== null ? $version : 0;
         if ($content === null) {
             $current = config_manager::current($campaignid);
             $this->version = $current ? (int) $current->version : 0;
@@ -76,6 +78,37 @@ class settings {
             }
         }
         $this->evaluator = new formula_evaluator($this->version ?: null);
+    }
+
+    /**
+     * Version du paramétrage qui fixe les jeux validé et initial d'une campagne : celle en vigueur
+     * quand la campagne est passée à « validée ». Zéro tant qu'elle n'y est pas passée.
+     *
+     * À partir de la validation, OSE individuels, tableaux CNECA, bilan et tableaux de bord sont
+     * établis sur cette version : un changement de barème ne modifie plus que le jeu déclaré, et un
+     * document mis à disposition ou certifié reste conforme (audit R5, option A).
+     *
+     * @param int $campaignid Campagne.
+     * @return int
+     */
+    public static function frozen_version(int $campaignid): int {
+        global $DB;
+        return (int) $DB->get_field('ose_campaign', 'frozenversion', ['id' => $campaignid]);
+    }
+
+    /**
+     * Paramétrage des jeux validé et initial : la version figée à la validation de la campagne, ou
+     * la version en vigueur tant qu'elle n'est pas validée.
+     *
+     * @param int $campaignid Campagne.
+     * @return self
+     */
+    public static function of_record(int $campaignid): self {
+        $frozen = self::frozen_version($campaignid);
+        if (!$frozen) {
+            return new self($campaignid);
+        }
+        return new self($campaignid, config_manager::content($campaignid, $frozen), $frozen);
     }
 
     /**
@@ -220,6 +253,21 @@ class settings {
         return $this->rubrics;
     }
 
+    /** Noms usuels des champs que le module écrit lui-même (préremplissage, arbitrage, plan). */
+    const CANONICAL_FIELDS = ['cursus', 'module', 'intitule', 'date', 'heures', 'type_heure', 'contexte', 'realise',
+        'commentaire', 'titre', 'etudiant', 'type_encadrement', 'formation', 'annee'];
+
+    /**
+     * Identifiant, dans le paramétrage, d'un champ que le module écrit sous son nom usuel : la variable
+     * « champ_<nom> » quand elle existe, le nom usuel sinon.
+     *
+     * @param string $canonical Nom usuel (CANONICAL_FIELDS).
+     * @return string
+     */
+    public function field_id(string $canonical): string {
+        return $this->text('champ_' . $canonical) ?: $canonical;
+    }
+
     /**
      * Ne garde que les champs de la rubrique, dans son ordre ; les champs absents sont vides.
      *
@@ -231,6 +279,14 @@ class settings {
         $rubric = $this->rubric($rubricid);
         if (!$rubric) {
             return null;
+        }
+        // Les sources et l'arbitrage écrivent les champs sous leur nom usuel (intitule, heures…) ; le
+        // paramétrage peut les nommer autrement (variables champ_*) : la valeur suit.
+        foreach (self::CANONICAL_FIELDS as $canonical) {
+            $id = $this->field_id($canonical);
+            if ($id !== $canonical && array_key_exists($canonical, $values) && !array_key_exists($id, $values)) {
+                $values[$id] = $values[$canonical];
+            }
         }
         $data = [];
         foreach ($rubric['fields'] as $field) {

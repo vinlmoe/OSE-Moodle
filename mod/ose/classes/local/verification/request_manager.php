@@ -17,6 +17,7 @@
 namespace mod_ose\local\verification;
 
 use mod_ose\local\campaign_manager;
+use mod_ose\local\declaration\declaration_manager;
 use mod_ose\local\department_manager;
 use mod_ose\local\journal;
 use mod_ose\local\notification\mailer;
@@ -170,17 +171,36 @@ class request_manager {
                 ''
             );
         }
-        if ($request->state !== vocabulary::REQUEST_OPEN) {
-            throw new \moodle_exception('error:statechanged', 'mod_ose');
-        }
-        $request->answer = $answer;
-        $request->comment = trim($comment);
-        $request->state = vocabulary::REQUEST_ANSWERED;
-        $request->timeanswered = time();
-        $DB->update_record('ose_confirm_request', $request);
-        journal::add($campaign->oseid, $campaign->id, 'verif_request_answered', 'agent', $request->agentid, [
-            'requestid' => (int) $request->id, 'answer' => $answer,
-        ]);
+        // La réponse et la décision du validateur (qui clôt la demande) portent sur la même
+        // ligne : même verrou que les décisions, puis mise à jour conditionnelle sur l'état
+        // attendu. Une demande close entre l'affichage et l'envoi est refusée explicitement.
+        $request = declaration_manager::locked((int) $request->agentid, function () use (
+            $campaign,
+            $request,
+            $answer,
+            $comment,
+            $DB
+        ): \stdClass {
+            $state = $DB->get_field('ose_confirm_request', 'state', ['id' => $request->id], MUST_EXIST);
+            if ($state !== vocabulary::REQUEST_OPEN) {
+                throw new \moodle_exception('error:statechanged', 'mod_ose');
+            }
+            $transaction = $DB->start_delegated_transaction();
+            $now = time();
+            $DB->execute(
+                'UPDATE {ose_confirm_request}
+                    SET answer = :answer, comment = :comment, state = :answered, timeanswered = :now
+                  WHERE id = :id AND state = :open',
+                ['answer' => $answer, 'comment' => trim($comment), 'answered' => vocabulary::REQUEST_ANSWERED, 'now' => $now,
+                    'id' => $request->id, 'open' => vocabulary::REQUEST_OPEN]
+            );
+            $current = $DB->get_record('ose_confirm_request', ['id' => $request->id], '*', MUST_EXIST);
+            journal::add($campaign->oseid, $campaign->id, 'verif_request_answered', 'agent', $current->agentid, [
+                'requestid' => (int) $current->id, 'answer' => $answer,
+            ]);
+            $transaction->allow_commit();
+            return $current;
+        });
         verification_manager::trigger('\mod_ose\event\confirm_answered', $campaign, (int) $request->agentid, (int) $request->id, [
             'answer' => $answer,
         ]);
@@ -214,39 +234,171 @@ class request_manager {
     }
 
     /**
+     * Relance toutes les demandes ouvertes d'une campagne qui peuvent l'être : celles relancées
+     * depuis moins de 24 heures sont laissées de côté.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param int|null $now Instant.
+     * @return int[] ['reminded' => nombre relancé, 'skipped' => nombre laissé de côté]
+     */
+    public static function remind_all(\stdClass $campaign, ?int $now = null): array {
+        global $DB;
+
+        verification_manager::require_writable($campaign);
+        $now = $now ?? time();
+        $result = ['reminded' => 0, 'skipped' => 0];
+        $ids = $DB->get_fieldset_select(
+            'ose_confirm_request',
+            'id',
+            'campaignid = :campaignid AND state = :open',
+            ['campaignid' => $campaign->id, 'open' => vocabulary::REQUEST_OPEN]
+        );
+        foreach ($ids as $id) {
+            try {
+                self::remind($campaign, (int) $id, $now);
+                $result['reminded']++;
+            } catch (\moodle_exception $e) {
+                // Relancée trop récemment, ou close entre-temps : rien à envoyer.
+                $result['skipped']++;
+            }
+        }
+        return $result;
+    }
+
+    /**
+     * Demandes ouvertes qu'une relance générale toucherait.
+     *
+     * @param int $campaignid Campagne.
+     * @param int|null $now Instant.
+     * @return int
+     */
+    public static function remindable(int $campaignid, ?int $now = null): int {
+        global $DB;
+
+        $now = $now ?? time();
+        return $DB->count_records_select(
+            'ose_confirm_request',
+            'campaignid = :campaignid AND state = :open AND (timereminded = 0 OR timereminded <= :limit)',
+            ['campaignid' => $campaignid, 'open' => vocabulary::REQUEST_OPEN, 'limit' => $now - self::REMINDER_DELAY]
+        );
+    }
+
+    /**
      * Demandes en attente de réponse d'un destinataire.
      *
      * @param int $campaignid Campagne.
      * @param int $userid Destinataire.
+     * @param string[] $states États retenus (par défaut, les demandes ouvertes).
      * @return \stdClass[]
      */
-    public static function for_user(int $campaignid, int $userid): array {
+    public static function for_user(int $campaignid, int $userid, array $states = [vocabulary::REQUEST_OPEN]): array {
         global $DB;
 
-        return $DB->get_records('ose_confirm_request', ['campaignid' => $campaignid, 'userid' => $userid,
-            'state' => vocabulary::REQUEST_OPEN], 'timecreated');
+        if (!$states) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal($states, SQL_PARAMS_NAMED, 'st');
+
+        return $DB->get_records_select(
+            'ose_confirm_request',
+            "campaignid = :campaignid AND userid = :userid AND state $insql",
+            $params + ['campaignid' => $campaignid, 'userid' => $userid],
+            'timecreated, id'
+        );
     }
+
+    /** Colonnes triables de la liste des demandes. */
+    const SORTS = ['recipient' => 'u.lastname, u.firstname, r.timecreated, r.id',
+        'agent' => 'a.lastname, a.firstname, r.timecreated, r.id', 'ref' => 'v.ref, r.id', 'asked' => 'r.timecreated, r.id'];
 
     /**
      * Demandes d'une campagne, avec agent, ligne et destinataire.
      *
      * @param int $campaignid Campagne.
      * @param string[] $states États retenus.
+     * @param array $filters search (agent, destinataire ou identifiant), deptid.
+     * @param string $sort Colonne de tri (SORTS).
+     * @param string $dir Sens.
+     * @param int $page Page.
+     * @param int $perpage Lignes par page (0 : toutes).
      * @return \stdClass[]
      */
-    public static function list(int $campaignid, array $states): array {
+    public static function list(
+        int $campaignid,
+        array $states,
+        array $filters = [],
+        string $sort = 'recipient',
+        string $dir = 'ASC',
+        int $page = 0,
+        int $perpage = 0
+    ): array {
         global $DB;
 
-        [$insql, $params] = $DB->get_in_or_equal($states, SQL_PARAMS_NAMED);
-        $params['campaignid'] = $campaignid;
+        [$where, $params] = self::list_where($campaignid, $states, $filters);
+        $order = self::SORTS[$sort] ?? self::SORTS['recipient'];
+        if ($dir === 'DESC') {
+            $order = implode(', ', array_map(static function (string $column): string {
+                return trim($column) . ' DESC';
+            }, explode(',', $order)));
+        }
         $sql = "SELECT r.*, a.lastname AS agentlastname, a.firstname AS agentfirstname, v.ref, v.rubric,
                        u.lastname AS userlastname, u.firstname AS userfirstname
                   FROM {ose_confirm_request} r
                   JOIN {ose_agent} a ON a.id = r.agentid
                   JOIN {ose_verif_line} v ON v.id = r.verifid
              LEFT JOIN {user} u ON u.id = r.userid
-                 WHERE r.campaignid = :campaignid AND r.state $insql
-              ORDER BY u.lastname, u.firstname, r.timecreated, r.id";
-        return $DB->get_records_sql($sql, $params);
+                 WHERE $where
+              ORDER BY $order";
+        return $DB->get_records_sql($sql, $params, $perpage ? $page * $perpage : 0, $perpage);
+    }
+
+    /**
+     * Nombre de demandes de la liste filtrée.
+     *
+     * @param int $campaignid Campagne.
+     * @param string[] $states États retenus.
+     * @param array $filters Filtres (voir list()).
+     * @return int
+     */
+    public static function count(int $campaignid, array $states, array $filters = []): int {
+        global $DB;
+
+        [$where, $params] = self::list_where($campaignid, $states, $filters);
+        return $DB->count_records_sql("SELECT COUNT(1)
+                                         FROM {ose_confirm_request} r
+                                         JOIN {ose_agent} a ON a.id = r.agentid
+                                         JOIN {ose_verif_line} v ON v.id = r.verifid
+                                    LEFT JOIN {user} u ON u.id = r.userid
+                                        WHERE $where", $params);
+    }
+
+    /**
+     * Conditions de la liste des demandes.
+     *
+     * @param int $campaignid Campagne.
+     * @param string[] $states États retenus.
+     * @param array $filters Filtres.
+     * @return array [SQL, paramètres]
+     */
+    private static function list_where(int $campaignid, array $states, array $filters): array {
+        global $DB;
+
+        [$insql, $params] = $DB->get_in_or_equal($states, SQL_PARAMS_NAMED);
+        $params['campaignid'] = $campaignid;
+        $where = ["r.campaignid = :campaignid AND r.state $insql"];
+        if (($filters['search'] ?? '') !== '') {
+            $like = '%' . $DB->sql_like_escape((string) $filters['search']) . '%';
+            $conditions = [];
+            foreach (['a.lastname', 'a.firstname', 'u.lastname', 'u.firstname', 'v.ref'] as $index => $column) {
+                $conditions[] = $DB->sql_like($column, ':s' . $index, false, false);
+                $params['s' . $index] = $like;
+            }
+            $where[] = '(' . implode(' OR ', $conditions) . ')';
+        }
+        if (!empty($filters['deptid'])) {
+            $where[] = 'a.deptid = :deptid';
+            $params['deptid'] = (int) $filters['deptid'];
+        }
+        return [implode(' AND ', $where), $params];
     }
 }

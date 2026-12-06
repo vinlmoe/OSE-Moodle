@@ -59,25 +59,47 @@ $decision = in_array($action, [proposals::ACTION_ACCEPT, proposals::ACTION_DISMI
 if ($decision !== '' && optional_param('confirm', 0, PARAM_BOOL)) {
     require_sesskey();
     $reason = trim(optional_param('reason', '', PARAM_TEXT));
-    $valuetext = trim(optional_param('value', '', PARAM_RAW_TRIMMED));
-    $value = $valuetext !== '' ? unformat_float($valuetext) : null;
+    // Une valeur par proposition P1 / P2 : le repère n'est jamais retenu d'office.
+    $values = [];
+    $invalid = false;
+    foreach (optional_param_array('values', [], PARAM_RAW_TRIMMED) as $proposalid => $valuetext) {
+        $valuetext = trim((string) $valuetext);
+        if ($valuetext === '') {
+            continue;
+        }
+        $parsed = unformat_float($valuetext, true);
+        if ($parsed === false || $parsed === null) {
+            $invalid = true;
+            continue;
+        }
+        $values[(int) $proposalid] = (float) $parsed;
+    }
     if ($reason === '') {
         redirect(
-            new moodle_url($pageurl, ['action' => $decision, 'ids' => $ids, 'sesskey' => sesskey()]),
+            new moodle_url($pageurl, ['action' => $decision, 'ids' => $ids]),
             get_string('error:reasonrequired', 'mod_ose'),
             null,
             \core\output\notification::NOTIFY_ERROR
         );
     }
-    if ($value === false) {
+    if ($invalid) {
         redirect(
-            new moodle_url($pageurl, ['action' => $decision, 'ids' => $ids, 'sesskey' => sesskey()]),
+            new moodle_url($pageurl, ['action' => $decision, 'ids' => $ids]),
             get_string('error:prefillvalue', 'mod_ose'),
             null,
             \core\output\notification::NOTIFY_ERROR
         );
     }
-    $count = proposals::decide($campaign, $ids, $decision, $reason, $value);
+    try {
+        $count = proposals::decide($campaign, $ids, $decision, $reason, $values);
+    } catch (moodle_exception $e) {
+        redirect(
+            new moodle_url($pageurl, ['action' => $decision, 'ids' => $ids]),
+            $e->getMessage(),
+            null,
+            \core\output\notification::NOTIFY_ERROR
+        );
+    }
     redirect(
         $pageurl,
         get_string('prefilldecided_' . $decision, 'mod_ose', $count),
@@ -87,8 +109,8 @@ if ($decision !== '' && optional_param('confirm', 0, PARAM_BOOL)) {
 }
 
 if ($decision !== '') {
-    // Page de confirmation : nombre de propositions et de lignes, motif obligatoire.
-    require_sesskey();
+    // Page de confirmation : nombre de propositions et de lignes, motif obligatoire. Elle ne fait que
+    // lire ; l'écriture, plus haut, exige le sesskey envoyé en POST par son formulaire.
     $selected = [];
     if ($ids) {
         [$insql, $inparams] = $DB->get_in_or_equal($ids, SQL_PARAMS_NAMED);
@@ -119,15 +141,23 @@ if ($decision !== '') {
     foreach (array_keys($selected) as $proposalid) {
         $form .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'ids[]', 'value' => $proposalid]);
     }
-    $single = count($selected) === 1 ? reset($selected) : null;
-    if ($decision === proposals::ACTION_ACCEPT && $single && in_array($single->kind, proposals::WITH_VALUE, true)) {
-        $form .= html_writer::div(
-            html_writer::label(get_string('prefillvalue_' . $single->kind, 'mod_ose'), 'ose-prefill-value')
-            . html_writer::empty_tag('input', ['type' => 'text', 'name' => 'value', 'id' => 'ose-prefill-value',
-                'class' => 'form-control', 'inputmode' => 'decimal', 'size' => 8])
-            . html_writer::div(get_string('prefillvalue_help', 'mod_ose'), 'form-text text-muted'),
-            'form-group'
-        );
+    if ($decision === proposals::ACTION_ACCEPT) {
+        // Le validateur saisit la valeur de chaque proposition P1 / P2 ; le repère reste affiché à côté.
+        foreach ($selected as $proposal) {
+            if (!in_array($proposal->kind, proposals::WITH_VALUE, true)) {
+                continue;
+            }
+            $agent = $DB->get_record('ose_agent', ['id' => $proposal->agentid], 'id, lastname, firstname');
+            $name = trim($agent->lastname . ' ' . $agent->firstname);
+            $fieldid = 'ose-prefill-value-' . $proposal->id;
+            $form .= html_writer::div(
+                html_writer::label(get_string('prefillvaluefor_' . $proposal->kind, 'mod_ose', $name), $fieldid)
+                . html_writer::empty_tag('input', ['type' => 'text', 'name' => 'values[' . $proposal->id . ']', 'id' => $fieldid,
+                    'class' => 'form-control', 'inputmode' => 'decimal', 'size' => 8, 'required' => 'required'])
+                . html_writer::div(s(proposals::describe($proposal)), 'form-text text-muted'),
+                'form-group'
+            );
+        }
     }
     $form .= html_writer::div(
         html_writer::label(get_string('reason', 'mod_ose'), 'ose-prefill-reason')

@@ -22,12 +22,20 @@
 
     Context variables required for this template:
     * groups - Groupes d'identifiants : title (titre du groupe), names (identifiants séparés par des virgules).
+    * hasfunctions - Vrai si les fiches des fonctions suivent (facultatif).
+    * functions - Fiches des fonctions : name, signature, arity (nombre d'arguments en clair),
+      description, example.
 
     Example context (json):
     {
         "groups": [
-            {"title": "Variables", "names": "div_deplacement, plafond_tc_ete"},
-            {"title": "Fonctions", "names": "SI, MIN, MAX"}
+            {"title": "Variables", "names": "div_deplacement, plafond_tc_ete"}
+        ],
+        "hasfunctions": true,
+        "functions": [
+            {"name": "SI", "signature": "SI(condition ; valeur si vrai ; valeur si faux)", "arity": "3 argument(s)",
+             "description": "Donne le deuxième argument si la condition est vraie, le troisième sinon.",
+             "example": "SI(heures > 24; 6; heures * 0,25)"}
         ]
     }
 }}
@@ -40,5 +48,22 @@
             <dd><code>{{names}}</code></dd>
             {{/groups}}
         </dl>
+        {{#hasfunctions}}
+        <h5 class="h6 mt-3">{{#str}}formulafunctions, mod_ose{{/str}}</h5>
+        <div class="row">
+            {{#functions}}
+            <div class="col-md-6 mb-2">
+                <div class="card h-100">
+                    <div class="card-body p-2">
+                        <h6 class="card-title mb-1"><code>{{signature}}</code></h6>
+                        <p class="text-muted small mb-1">{{arity}}</p>
+                        <p class="mb-1">{{description}}</p>
+                        <p class="mb-0 small">{{#str}}formulafnexample, mod_ose{{/str}} <code>{{example}}</code></p>
+                    </div>
+                </div>
+            </div>
+            {{/functions}}
+        </div>
+        {{/hasfunctions}}
     </div>
 </div>

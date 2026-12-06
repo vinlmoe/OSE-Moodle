@@ -16,11 +16,12 @@
 
 namespace mod_ose\local\activity;
 
+use mod_ose\local\calc\decimal;
 use mod_ose\local\campaign_manager;
 use mod_ose\local\prefill\run_context;
 
 /**
- * Missions d'une campagne : catalogue (libellé, eqTD par défaut, description) et affectations
+ * Missions d'une campagne : catalogue (libellé, eqTD par défaut, description, justificatif attendu) et affectations
  * aux agents (eqTD accordés, commentaire). Le connecteur interne « missions » en tire un lot de
  * source C5 ; rien n'est écrit dans les déclarations.
  *
@@ -44,7 +45,8 @@ class mission_manager {
      * Enregistre une mission (ajout si id est vide).
      *
      * @param \stdClass $campaign Campagne.
-     * @param array $data label, eqtd et c2points (texte ou nombre, vide pour aucun), c2group, description, id.
+     * @param array $data label, eqtd et c2points (texte ou nombre, vide pour aucun), c2group, description,
+     *                    proofmode (justificatif attendu, proof::MISSION_*), id.
      * @param int $userid Auteur.
      * @return int Identifiant.
      */
@@ -62,21 +64,98 @@ class mission_manager {
             'c2points' => self::number($data['c2points'] ?? '', 'error:missionc2points'),
             'c2group' => trim((string) ($data['c2group'] ?? '')) === '' ? null
                 : \core_text::substr(trim((string) $data['c2group']), 0, 30),
+            'proofmode' => self::proofmode((string) ($data['proofmode'] ?? '')),
             'usermodified' => $userid, 'timemodified' => $now];
-        if (!empty($data['id'])) {
-            $record->id = (int) $DB->get_field(
-                'ose_mission',
-                'id',
-                ['id' => $data['id'], 'campaignid' => $campaign->id],
-                MUST_EXIST
-            );
-            $DB->update_record('ose_mission', $record);
-            return (int) $record->id;
+        // Les lignes de déclaration rejoignent le catalogue par le libellé normalisé : deux missions de
+        // même libellé seraient indiscernables.
+        $key = proof::normalise($record->label);
+        foreach (self::missions((int) $campaign->id) as $other) {
+            if ((int) $other->id !== (int) ($data['id'] ?? 0) && proof::normalise((string) $other->label) === $key) {
+                throw new \moodle_exception('error:missionlabelduplicate', 'mod_ose', '', s($record->label));
+            }
         }
-        $record->sortorder = (int) $DB->get_field('ose_mission', 'COALESCE(MAX(sortorder), 0)', ['campaignid' => $campaign->id])
-            + 1;
-        $record->timecreated = $now;
-        return (int) $DB->insert_record('ose_mission', $record);
+        $previousmode = proof::MISSION_NONE;
+        if (!empty($data['id'])) {
+            $old = $DB->get_record('ose_mission', ['id' => $data['id'], 'campaignid' => $campaign->id], '*', MUST_EXIST);
+            $record->id = (int) $old->id;
+            $previousmode = (string) $old->proofmode;
+            if (proof::normalise((string) $old->label) !== $key && self::lines_using($campaign, (string) $old->label)) {
+                // Renommer détacherait des lignes déjà déclarées de leur justificatif attendu.
+                throw new \moodle_exception('error:missionrenameused', 'mod_ose', '', s($old->label));
+            }
+            $DB->update_record('ose_mission', $record);
+            $action = 'updated';
+        } else {
+            $record->sortorder = (int) $DB->get_field(
+                'ose_mission',
+                'COALESCE(MAX(sortorder), 0)',
+                ['campaignid' => $campaign->id]
+            ) + 1;
+            $record->timecreated = $now;
+            $record->id = (int) $DB->insert_record('ose_mission', $record);
+            $action = 'created';
+        }
+        proof::reset();
+        self::proof_changed($campaign, $previousmode, (string) $record->proofmode);
+        \mod_ose\event\referential_changed::fire((int) $campaign->oseid, $campaign, 'missions', $action, 1, $record->label);
+        return (int) $record->id;
+    }
+
+    /**
+     * Lignes de déclaration (ou de l'initiale) qui nomment une mission du catalogue.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param string $label Libellé de la mission.
+     * @return int
+     */
+    public static function lines_using(\stdClass $campaign, string $label): int {
+        global $DB;
+
+        $key = proof::normalise($label);
+        $count = 0;
+        foreach (['ose_line', 'ose_line_initial'] as $table) {
+            $rs = $DB->get_recordset(
+                $table,
+                ['campaignid' => $campaign->id, 'rubric' => \mod_ose\local\prefill\line_builder::MISSIONS],
+                '',
+                'id, data'
+            );
+            foreach ($rs as $line) {
+                $data = (array) json_decode((string) $line->data, true);
+                if (proof::normalise((string) ($data['mission'] ?? '')) === $key) {
+                    $count++;
+                }
+            }
+            $rs->close();
+        }
+        return $count;
+    }
+
+    /**
+     * Le justificatif attendu d'une mission a changé : la validation d'office est rejouée, pour
+     * bloquer ou libérer les lignes qui la nomment.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param string $before Justificatif attendu avant.
+     * @param string $after Justificatif attendu après.
+     */
+    private static function proof_changed(\stdClass $campaign, string $before, string $after): void {
+        if ($before !== $after && \mod_ose\local\verification\verification_manager::writable($campaign)) {
+            \mod_ose\local\verification\verification_manager::queue((int) $campaign->id);
+        }
+    }
+
+    /**
+     * Justificatif attendu, contrôlé.
+     *
+     * @param string $mode Valeur saisie.
+     * @return string Un des proof::MISSION_*.
+     */
+    public static function proofmode(string $mode): string {
+        if (!in_array($mode, proof::MISSION_MODES, true)) {
+            throw new \moodle_exception('error:missionproofmode', 'mod_ose');
+        }
+        return $mode;
     }
 
     /**
@@ -89,8 +168,79 @@ class mission_manager {
         global $DB;
 
         campaign_manager::require_not_closed($campaign);
+        $mission = $DB->get_record('ose_mission', ['campaignid' => $campaign->id, 'id' => $missionid], '*', MUST_EXIST);
+        // La mission et ses affectations partent ensemble : une panne entre les deux ne laisse ni
+        // affectation orpheline ni mission vidée de ses agents.
+        $transaction = $DB->start_delegated_transaction();
         $DB->delete_records('ose_mission_agent', ['campaignid' => $campaign->id, 'missionid' => $missionid]);
         $DB->delete_records('ose_mission', ['campaignid' => $campaign->id, 'id' => $missionid]);
+        $transaction->allow_commit();
+        proof::reset();
+        self::proof_changed($campaign, (string) $mission->proofmode, proof::MISSION_NONE);
+        \mod_ose\event\referential_changed::fire(
+            (int) $campaign->oseid,
+            $campaign,
+            'missions',
+            'deleted',
+            1,
+            (string) $mission->label
+        );
+    }
+
+    /**
+     * Nombre d'affectations d'une mission, annoncé avant sa suppression.
+     *
+     * @param int $campaignid Campagne.
+     * @param int $missionid Mission.
+     * @return int
+     */
+    public static function count_assignments(int $campaignid, int $missionid): int {
+        global $DB;
+        return $DB->count_records('ose_mission_agent', ['campaignid' => $campaignid, 'missionid' => $missionid]);
+    }
+
+    /**
+     * Copie dans une nouvelle campagne le catalogue des missions d'une autre et les affectations
+     * des agents repris. À appeler dans la transaction qui crée la campagne : la copie des agents
+     * est déjà faite et donne la correspondance.
+     *
+     * @param \stdClass $campaign Nouvelle campagne.
+     * @param \stdClass $previous Campagne reprise.
+     * @param int[] $agentmap Ancien identifiant d'agent => nouvel identifiant (vide : catalogue seul).
+     * @param int $userid Auteur.
+     * @return int Nombre de missions copiées.
+     */
+    public static function copy_catalogue(\stdClass $campaign, \stdClass $previous, array $agentmap, int $userid): int {
+        global $DB;
+
+        $now = time();
+        $map = [];
+        foreach (self::missions((int) $previous->id) as $mission) {
+            $oldid = (int) $mission->id;
+            unset($mission->id);
+            $mission->campaignid = $campaign->id;
+            $mission->usermodified = $userid;
+            $mission->timecreated = $now;
+            $mission->timemodified = $now;
+            $map[$oldid] = (int) $DB->insert_record('ose_mission', $mission);
+        }
+        $rs = $DB->get_recordset('ose_mission_agent', ['campaignid' => $previous->id], 'id');
+        foreach ($rs as $assignment) {
+            // Un agent non repris perd son affectation : elle désignerait une fiche de l'an passé.
+            if (!isset($map[(int) $assignment->missionid]) || !isset($agentmap[(int) $assignment->agentid])) {
+                continue;
+            }
+            unset($assignment->id);
+            $assignment->campaignid = $campaign->id;
+            $assignment->missionid = $map[(int) $assignment->missionid];
+            $assignment->agentid = $agentmap[(int) $assignment->agentid];
+            $assignment->usermodified = $userid;
+            $assignment->timecreated = $now;
+            $assignment->timemodified = $now;
+            $DB->insert_record('ose_mission_agent', $assignment);
+        }
+        $rs->close();
+        return count($map);
     }
 
     /**
@@ -154,8 +304,17 @@ class mission_manager {
      * @return string Vide si ni l'une ni l'autre n'en donne.
      */
     public static function eqtd(\stdClass $assignment): string {
-        $value = self::granted($assignment, 'eqtd');
-        return $value === null ? '' : format_float($value, -1, false);
+        // Calcul décimal de bout en bout : cette valeur devient la base d'une ligne de mission.
+        if (isset($assignment->eqtd) && $assignment->eqtd !== null) {
+            return decimal::of((string) $assignment->eqtd)->to_string();
+        }
+        $mission = $assignment->missioneqtd ?? null;
+        if ($mission === null) {
+            return '';
+        }
+        $share = isset($assignment->share) && $assignment->share !== null ? (string) $assignment->share : '100';
+        return decimal::of((string) $mission)->mul(decimal::of($share))->div(decimal::of('100'))
+            ->round()->to_string();
     }
 
     /**
@@ -217,12 +376,19 @@ class mission_manager {
             'usermodified' => $userid, 'timemodified' => $now];
         $existing = $DB->get_record('ose_mission_agent', ['missionid' => $missionid, 'agentid' => $agentid], 'id');
         if ($existing) {
-            $record->id = $existing->id;
+            $record->id = (int) $existing->id;
             $DB->update_record('ose_mission_agent', $record);
-            return (int) $existing->id;
+        } else {
+            $record->timecreated = $now;
+            $record->id = (int) $DB->insert_record('ose_mission_agent', $record);
         }
-        $record->timecreated = $now;
-        return (int) $DB->insert_record('ose_mission_agent', $record);
+        \mod_ose\event\referential_changed::fire(
+            (int) $campaign->oseid,
+            $campaign,
+            'mission_assignments',
+            $existing ? 'updated' : 'created'
+        );
+        return (int) $record->id;
     }
 
     /**
@@ -236,6 +402,7 @@ class mission_manager {
 
         campaign_manager::require_not_closed($campaign);
         $DB->delete_records('ose_mission_agent', ['id' => $assignmentid, 'campaignid' => $campaign->id]);
+        \mod_ose\event\referential_changed::fire((int) $campaign->oseid, $campaign, 'mission_assignments', 'deleted');
     }
 
     /**
@@ -261,7 +428,7 @@ class mission_manager {
         }
         $existing = [];
         foreach (self::missions((int) $campaign->id) as $mission) {
-            $existing[\core_text::strtolower($mission->label)] = (int) $mission->id;
+            $existing[proof::normalise((string) $mission->label)] = (int) $mission->id;
         }
         $copied = 0;
         $assigned = 0;
@@ -269,11 +436,11 @@ class mission_manager {
         $transaction = $DB->start_delegated_transaction();
         $map = [];
         foreach (self::missions((int) $previous->id) as $mission) {
-            $key = \core_text::strtolower($mission->label);
+            $key = proof::normalise((string) $mission->label);
             if (!isset($existing[$key])) {
                 $existing[$key] = self::save_mission($campaign, ['label' => $mission->label, 'eqtd' => $mission->eqtd ?? '',
                     'description' => $mission->description, 'c2points' => $mission->c2points ?? '',
-                    'c2group' => (string) $mission->c2group], $userid);
+                    'c2group' => (string) $mission->c2group, 'proofmode' => (string) $mission->proofmode], $userid);
                 $copied++;
             }
             $map[(int) $mission->id] = $existing[$key];
@@ -319,37 +486,62 @@ class mission_manager {
     }
 
     /**
-     * Nombre saisi (virgule admise) ; nul pour une saisie vide.
+     * Erreur de saisie d'un nombre, pour les formulaires : la règle est celle de l'enregistrement,
+     * qui la contrôle de nouveau.
+     *
+     * @param string $value Valeur saisie.
+     * @param string $error Chaîne de l'erreur (error:missioneqtd, error:missionc2points, error:missionshare).
+     * @return string|null Message, nul si la valeur est acceptée.
+     */
+    public static function input_error(string $value, string $error): ?string {
+        try {
+            if ($error === 'error:missionshare') {
+                self::percent($value);
+            } else {
+                self::number($value, $error);
+            }
+        } catch (\moodle_exception $e) {
+            return $e->getMessage();
+        }
+        return null;
+    }
+
+    /**
+     * Nombre saisi (virgule admise) ; nul pour une saisie vide. Il est gardé en texte décimal
+     * jusqu'à la base : un passage par un flottant changerait 0,1 en 0,1000000000000000055.
      *
      * @param mixed $value Valeur.
      * @param string $error Chaîne de l'erreur.
-     * @return float|null
+     * @return string|null Écriture décimale arrondie au dix-millième.
      */
-    private static function number($value, string $error = 'error:missioneqtd'): ?float {
-        $text = str_replace([',', ' ', '%'], ['.', '', ''], trim((string) $value));
+    private static function number($value, string $error = 'error:missioneqtd'): ?string {
+        $text = str_replace([' ', '%'], '', trim((string) $value));
         if ($text === '') {
             return null;
         }
-        if (!is_numeric($text) || (float) $text < 0) {
+        $number = decimal::of($text);
+        if ($number === null || $number->cmp(decimal::zero()) < 0) {
             throw new \moodle_exception($error, 'mod_ose');
         }
-        return (float) $text;
+        return $number->stored();
     }
 
     /**
      * Quote-part saisie, entre 0 (exclu) et 100 ; nulle pour une saisie vide ou 100.
      *
      * @param string $value Valeur.
-     * @return float|null
+     * @return string|null
      */
-    private static function percent(string $value): ?float {
+    private static function percent(string $value): ?string {
         $share = self::number($value, 'error:missionshare');
         if ($share === null) {
             return null;
         }
-        if ($share <= 0 || $share > 100) {
+        $number = decimal::of($share);
+        $whole = decimal::of('100');
+        if ($number->is_zero() || $number->cmp($whole) > 0) {
             throw new \moodle_exception('error:missionshare', 'mod_ose');
         }
-        return abs($share - 100) < 0.00005 ? null : $share;
+        return $number->cmp($whole) === 0 ? null : $share;
     }
 }

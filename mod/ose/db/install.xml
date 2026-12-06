@@ -43,6 +43,7 @@
         <FIELD NAME="plantime" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Date de la derniere transition du previsionnel amont."/>
         <FIELD NAME="planuser" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Auteur de la derniere transition du previsionnel amont."/>
         <FIELD NAME="planoptions" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Parametres du previsionnel amont, en JSON."/>
+        <FIELD NAME="frozenversion" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Version du parametrage figee a la validation pour les jeux valide et initial ; 0 tant que la campagne n est pas validee."/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="usermodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
@@ -699,6 +700,7 @@
         <FIELD NAME="version" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Augmente a chaque enregistrement : un envoi sur une version perimee est refuse."/>
         <FIELD NAME="status" TYPE="char" LENGTH="20" NOTNULL="true" DEFAULT="ok" SEQUENCE="false" COMMENT="ok, toconfirm ou incomplete."/>
         <FIELD NAME="changed" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="1 si une valeur differe de origdata."/>
+        <FIELD NAME="proofnote" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Description de l activite qui justifie une mission."/>
       </FIELDS>
       <KEYS>
         <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
@@ -1007,10 +1009,36 @@
         <FIELD NAME="revokedby" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timerevoked" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="revokereason" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="aids" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Aides affichees au validateur au moment de la decision, figees (JSON)."/>
+        <FIELD NAME="seal" TYPE="char" LENGTH="64" NOTNULL="true" SEQUENCE="false" COMMENT="Empreinte SHA-256 chainee a l arbitrage precedent de la campagne ; vide avant 0.18.0."/>
+        <FIELD NAME="sealversion" TYPE="int" LENGTH="2" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="Contenu scelle : 1 avant 0.22.0, 2 avec agent, auteur et lignes visees."/>
+        <FIELD NAME="revokeseal" TYPE="char" LENGTH="64" NOTNULL="true" SEQUENCE="false" COMMENT="Empreinte SHA-256 de l annulation, chainee au sceau de l arbitrage ; vide tant qu il est en vigueur."/>
       </FIELDS>
       <KEYS>
         <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
         <KEY NAME="campaignid" TYPE="foreign" FIELDS="campaignid" REFTABLE="ose_campaign" REFFIELDS="id"/>
+        <KEY NAME="agentid" TYPE="foreign" FIELDS="agentid" REFTABLE="ose_agent" REFFIELDS="id"/>
+      </KEYS>
+    </TABLE>
+    <TABLE NAME="ose_arbitration_piece" COMMENT="Piece justificative d un arbitrage : ajoutee, jamais modifiee ni retiree ; empreinte du fichier chainee a la piece precedente.">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="campaignid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="arbitrationid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="agentid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="filename" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="filesize" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="mimetype" TYPE="char" LENGTH="100" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="description" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="sha256" TYPE="char" LENGTH="64" NOTNULL="true" SEQUENCE="false" COMMENT="Empreinte du contenu du fichier."/>
+        <FIELD NAME="chain" TYPE="char" LENGTH="64" NOTNULL="true" SEQUENCE="false" COMMENT="Empreinte chainee au sceau de l arbitrage et a la piece precedente."/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="campaignid" TYPE="foreign" FIELDS="campaignid" REFTABLE="ose_campaign" REFFIELDS="id"/>
+        <KEY NAME="arbitrationid" TYPE="foreign" FIELDS="arbitrationid" REFTABLE="ose_arbitration" REFFIELDS="id"/>
         <KEY NAME="agentid" TYPE="foreign" FIELDS="agentid" REFTABLE="ose_agent" REFFIELDS="id"/>
       </KEYS>
     </TABLE>
@@ -1026,6 +1054,7 @@
         <FIELD NAME="agents" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Nombre d agents."/>
         <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timestarted" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Debut de la preparation : un export en cours trop longtemps est declare echoue."/>
         <FIELD NAME="timefinished" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="error" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
       </FIELDS>
@@ -1035,6 +1064,7 @@
       </KEYS>
       <INDEXES>
         <INDEX NAME="campaignid-timecreated" UNIQUE="false" FIELDS="campaignid, timecreated"/>
+        <INDEX NAME="state-timecreated" UNIQUE="false" FIELDS="state, timecreated"/>
       </INDEXES>
     </TABLE>
     <TABLE NAME="ose_individual" COMMENT="Mise a disposition d un OSE individuel valide : une par agent et par version des chiffres.">
@@ -1147,6 +1177,7 @@
         <FIELD NAME="description" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
         <FIELD NAME="c2points" TYPE="number" LENGTH="12" NOTNULL="false" SEQUENCE="false" DECIMALS="4" COMMENT="Points RIPEC C2 de la mission entiere."/>
         <FIELD NAME="c2group" TYPE="char" LENGTH="30" NOTNULL="false" SEQUENCE="false" COMMENT="Groupe RIPEC C2 (cle de la table ripec_c2_groupes)."/>
+        <FIELD NAME="proofmode" TYPE="char" LENGTH="20" NOTNULL="true" SEQUENCE="false" COMMENT="Justificatif attendu : vide, letter, activity ou either."/>
         <FIELD NAME="sortorder" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="usermodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
@@ -1328,6 +1359,29 @@
         <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
         <KEY NAME="recordid" TYPE="foreign" FIELDS="recordid" REFTABLE="ose_record" REFFIELDS="id"/>
       </KEYS>
+    </TABLE>
+    <TABLE NAME="ose_publish_run" COMMENT="Mises a disposition des OSE individuels : avancement enregistre pour reprendre apres une panne.">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="campaignid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="deptid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Departement, zero pour l etablissement."/>
+        <FIELD NAME="state" TYPE="char" LENGTH="10" NOTNULL="true" DEFAULT="queued" SEQUENCE="false" COMMENT="queued, running, done ou failed."/>
+        <FIELD NAME="total" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Agents a traiter au lancement."/>
+        <FIELD NAME="position" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Dernier agent traite."/>
+        <FIELD NAME="published" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="OSE nouvellement mis a disposition."/>
+        <FIELD NAME="message" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Message d echec."/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timestarted" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timefinished" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="campaignid" TYPE="foreign" FIELDS="campaignid" REFTABLE="ose_campaign" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="campaignid-state" UNIQUE="false" FIELDS="campaignid, state"/>
+      </INDEXES>
     </TABLE>
   </TABLES>
 </XMLDB>

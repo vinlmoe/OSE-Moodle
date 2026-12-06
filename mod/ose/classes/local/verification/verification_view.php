@@ -197,7 +197,8 @@ class verification_view {
                 }
             }
         }
-        $tables = ['initial' => ['ose_line_initial', 'id, rubric, data'], 'line' => ['ose_line', 'id, rubric, data, flags'],
+        $tables = ['initial' => ['ose_line_initial', 'id, rubric, data'],
+            'line' => ['ose_line', 'id, campaignid, rubric, data, flags, proofnote'],
             'arbitration' => ['ose_arbitration', 'id, rubric, data']];
         $cache = [];
         foreach ($tables as $kind => [$table, $fields]) {
@@ -397,6 +398,130 @@ class verification_view {
            ORDER BY a.lastname, a.firstname",
             ['campaignid' => $campaignid, 'pending' => vocabulary::AGENT_PENDING] + $inparams
         );
+    }
+
+    /** Colonnes triables de la liste des agents prêts. */
+    const READY_SORTS = ['name' => 'a.lastname, a.firstname, a.id', 'department' => 'deptname, a.lastname, a.firstname, a.id',
+        'declared' => 'declaredsort, a.lastname, a.firstname, a.id'];
+
+    /**
+     * Agents prêts à valider, filtrés, triés et paginés.
+     *
+     * @param int $campaignid Campagne.
+     * @param array $filters search (nom), deptid.
+     * @param string $sort Colonne de tri (READY_SORTS).
+     * @param string $dir Sens.
+     * @param int $page Page.
+     * @param int $perpage Lignes par page (0 : toutes).
+     * @return array [total, agents (id, lastname, firstname, deptname, initialeqtd, declaredeqtd)]
+     */
+    public static function ready_list(
+        int $campaignid,
+        array $filters,
+        string $sort = 'name',
+        string $dir = 'ASC',
+        int $page = 0,
+        int $perpage = 0
+    ): array {
+        global $DB;
+
+        [$insql, $params] = $DB->get_in_or_equal(vocabulary::PENDING, SQL_PARAMS_NAMED);
+        $params += ['campaignid' => $campaignid, 'state' => vocabulary::AGENT_PENDING];
+        $where = ['va.campaignid = :campaignid', 'va.state = :state', "NOT EXISTS (SELECT 1 FROM {ose_verif_line} v
+            WHERE v.campaignid = va.campaignid AND v.agentid = va.agentid AND v.replacedby = 0 AND v.status $insql)"];
+        if (($filters['search'] ?? '') !== '') {
+            $where[] = '(' . $DB->sql_like('a.lastname', ':s1', false, false) . ' OR '
+                . $DB->sql_like('a.firstname', ':s2', false, false) . ')';
+            $like = '%' . $DB->sql_like_escape((string) $filters['search']) . '%';
+            $params += ['s1' => $like, 's2' => $like];
+        }
+        if (!empty($filters['deptid'])) {
+            $where[] = 'a.deptid = :deptid';
+            $params['deptid'] = (int) $filters['deptid'];
+        }
+        $from = '{ose_verif_agent} va
+                  JOIN {ose_agent} a ON a.id = va.agentid
+             LEFT JOIN {ose_dept} d ON d.id = a.deptid';
+        $wheresql = implode(' AND ', $where);
+        $total = $DB->count_records_sql("SELECT COUNT(1) FROM $from WHERE $wheresql", $params);
+        $order = self::READY_SORTS[$sort] ?? self::READY_SORTS['name'];
+        if ($dir === 'DESC') {
+            $order = implode(', ', array_map(static function (string $column): string {
+                return trim($column) . ' DESC';
+            }, explode(',', $order)));
+        }
+        $rows = $DB->get_records_sql(
+            "SELECT a.id, a.lastname, a.firstname, a.deptid, COALESCE(d.name, '') AS deptname, va.initialeqtd,
+                    va.declaredeqtd, COALESCE(va.declaredeqtd, 0) AS declaredsort
+               FROM $from
+              WHERE $wheresql
+           ORDER BY $order",
+            $params,
+            $perpage ? $page * $perpage : 0,
+            $perpage
+        );
+        return [$total, $rows];
+    }
+
+    /**
+     * Agent prêt suivant à valider : le premier, dans l'ordre alphabétique, après celui qu'on
+     * quitte, puis on reprend au début.
+     *
+     * @param int $campaignid Campagne.
+     * @param \stdClass $after Agent que l'on quitte (lastname, firstname, id).
+     * @param int $deptid Département de la file, 0 pour tous.
+     * @return int Agent, 0 s'il n'y en a plus.
+     */
+    public static function next_ready(int $campaignid, \stdClass $after, int $deptid = 0): int {
+        [, $ready] = self::ready_list($campaignid, ['deptid' => $deptid]);
+        $first = 0;
+        foreach ($ready as $agent) {
+            if ((int) $agent->id === (int) $after->id) {
+                continue;
+            }
+            $first = $first ?: (int) $agent->id;
+            $key = [\core_text::strtolower((string) $agent->lastname), \core_text::strtolower((string) $agent->firstname),
+                (int) $agent->id];
+            $ref = [\core_text::strtolower((string) $after->lastname), \core_text::strtolower((string) $after->firstname),
+                (int) $after->id];
+            if ($key > $ref) {
+                return (int) $agent->id;
+            }
+        }
+        return $first;
+    }
+
+    /**
+     * Agents voisins dans la liste des agents en vérification (ordre alphabétique, département
+     * de la file s'il est choisi) : pour « Précédent » et « Suivant ».
+     *
+     * @param int $campaignid Campagne.
+     * @param \stdClass $agent Agent affiché.
+     * @param int $deptid Département, 0 pour tous.
+     * @return int[] [précédent, suivant], 0 en bout de liste.
+     */
+    public static function neighbours(int $campaignid, \stdClass $agent, int $deptid = 0): array {
+        global $DB;
+
+        $params = ['campaignid' => $campaignid];
+        $where = 'va.campaignid = :campaignid';
+        if ($deptid) {
+            $where .= ' AND a.deptid = :deptid';
+            $params['deptid'] = $deptid;
+        }
+        $ids = array_map('intval', $DB->get_fieldset_sql(
+            "SELECT a.id
+               FROM {ose_verif_agent} va
+               JOIN {ose_agent} a ON a.id = va.agentid
+              WHERE $where
+           ORDER BY a.lastname, a.firstname, a.id",
+            $params
+        ));
+        $index = array_search((int) $agent->id, $ids, true);
+        if ($index === false) {
+            return [0, 0];
+        }
+        return [$ids[$index - 1] ?? 0, $ids[$index + 1] ?? 0];
     }
 
     /**
