@@ -70,3 +70,36 @@ Feature: The validator settles a particular rule for every staff member concerne
     And I should see "Intact" in the "Sick leave, certificate kept" "table_row"
     When I click on "File" "link" in the "Sick leave, certificate kept" "table_row"
     Then I should see "Decided in an arbitration by rule (P1 · Leave) covering 2 staff member(s)"
+
+  Scenario: The grid is filled from a workbook pasted from Excel, then a decision in force is replaced
+    Given I am on the "Service statements" "mod_ose > Arbitration by rule" page logged in as admin
+    Then I should see "Export to Excel"
+    When I follow "Import from Excel"
+    And I set the field "Or content pasted from the spreadsheet" to multiline:
+      """
+      Staff member;Arbitrate (yes / no);Value;Reason
+      Hebrard Claire;yes;12;Certificate of November
+      Martin Paul;no;;
+      Nobody Known;yes;3;Unknown
+      """
+    And I press "Read the workbook"
+    # Le classeur ne fait que remplir la grille.
+    Then I should see "Workbook read: 1 staff member(s) ticked."
+    And I should see "benchmark « Nobody Known » unknown"
+    And the field "Value for Hebrard Claire" matches value "12"
+    And the field "Reason for Hebrard Claire" matches value "Certificate of November"
+    When I press "Check before recording"
+    And I press "Record the arbitrations"
+    Then I should see "1 arbitration(s) recorded."
+    # Une nouvelle décision remplace la précédente, qui reste au registre, annulée.
+    When I set the following fields to these values:
+      | Arbitrate Hebrard Claire | 1                  |
+      | Value for Hebrard Claire | 10                 |
+      | Reason for Hebrard Claire | Corrected certificate |
+    And I press "Check before recording"
+    Then I should see "Replaces"
+    When I press "Record the arbitrations"
+    Then I should see "1 arbitration(s) recorded."
+    When I am on the "Service statements" "mod_ose > Manual arbitrations" page
+    Then I should see "Revoked" in the "Certificate of November" "table_row"
+    And I should see "In force" in the "Corrected certificate" "table_row"

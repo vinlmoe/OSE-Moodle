@@ -25,7 +25,8 @@
     * actionurl - Adresse du formulaire.
     * hidden - Liste de {name, value} : saisie, paramètres de la page, sesskey, étape.
     * hasvalue - La règle demande une valeur ; valueheader - son intitulé.
-    * entries - Liste de {agent, value, linecount, reason}.
+    * entries - Liste de {agent, value, linecount, reason, replaces} : replaces liste les arbitrages en vigueur
+      qui seront annulés et remplacés.
     * cancelurl - Retour à la grille.
 
     Example context (json):
@@ -35,7 +36,8 @@
         "hidden": [{"name": "step", "value": "record"}],
         "hasvalue": true,
         "valueheader": "Leave eqTD",
-        "entries": [{"agent": "Hebrard Claire", "value": "12", "linecount": 0, "reason": "Sick leave"}],
+        "entries": [{"agent": "Hebrard Claire", "value": "12", "linecount": 0, "reason": "Sick leave",
+            "replaces": "MANUEL-12"}],
         "cancelurl": "https://example.com/mod/ose/arbitrate_rule.php"
     }
 }}
@@ -47,6 +49,7 @@
             {{#hasvalue}}<th scope="col">{{valueheader}}</th>{{/hasvalue}}
             <th scope="col">{{#str}} arbitrationlines, mod_ose {{/str}}</th>
             <th scope="col">{{#str}} verifreason, mod_ose {{/str}}</th>
+            <th scope="col">{{#str}} rulebatchreplaces, mod_ose {{/str}}</th>
         </tr>
     </thead>
     <tbody>
@@ -56,6 +59,7 @@
             {{#hasvalue}}<td>{{value}}</td>{{/hasvalue}}
             <td>{{linecount}}</td>
             <td>{{reason}}</td>
+            <td>{{#replaces}}{{replaces}}{{/replaces}}{{^replaces}}–{{/replaces}}</td>
         </tr>
         {{/entries}}
     </tbody>

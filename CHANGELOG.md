@@ -11,6 +11,29 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 - Audit du code par acteur (`docs/audit/audit-acteurs/`) : constats sur les parcours de l'agent,
   du gestionnaire, de la direction et de l'administrateur, fiabilité technique, feuille de route.
 
+## mod_ose 0.20.0 — 2026-12-06
+
+Version 2026122004, alpha. Arbitrage par règle entièrement modifiable, export et import Excel. Pas
+de changement de schéma.
+
+### Ajouté
+
+- Arbitrage par règle : export de la grille en classeur xlsx (écrit en flux), une ligne par agent
+  concerné avec son numéro de repère, son repère, ses arbitrages en vigueur et les colonnes à
+  remplir (Arbitrer, Valeur, Type cible, Intitulé, Lignes, Motif).
+- Import du classeur rempli, par fichier (xlsx, xls, ods, csv) ou par contenu collé depuis le
+  tableur : colonnes reconnues dans n'importe quel ordre, en français ou en anglais ; agent
+  reconnu à son numéro de repère ou, à défaut, à son nom ; lignes vides ignorées ; repère inconnu
+  et ligne étrangère rapportés avec leur numéro de ligne. L'import ne fait que remplir la grille :
+  rien n'est enregistré avant la vérification et la confirmation.
+- Un agent déjà arbitré pour la règle reçoit la nouvelle décision : l'ancienne est annulée avec le
+  motif de la nouvelle, et les deux restent au registre. La confirmation indique ce qui est remplacé.
+
+### Modifié
+
+- Arbitrage par règle : le type cible (P3) et l'intitulé de la ligne d'ajustement (P4) se
+  saisissent dans la grille.
+
 ## mod_ose 0.19.0 — 2026-12-06
 
 Version 2026122003, alpha. Arbitrage par règle. Pas de changement de schéma.

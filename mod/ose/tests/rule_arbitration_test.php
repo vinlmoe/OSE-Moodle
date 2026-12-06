@@ -18,6 +18,8 @@ namespace mod_ose;
 
 use mod_ose\local\campaign_manager;
 use mod_ose\local\declaration\declaration_manager;
+use mod_ose\local\import\table_reader;
+use mod_ose\local\output\xlsx_stream;
 use mod_ose\local\prefill\proposals;
 use mod_ose\local\verification\arbitration_evidence;
 use mod_ose\local\verification\rule_arbitration;
@@ -35,6 +37,7 @@ use mod_ose\local\verification\vocabulary;
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers    \mod_ose\local\verification\rule_arbitration
  * @covers    \mod_ose\output\rule_arbitration
+ * @covers    \mod_ose\form\rule_arbitration_import_form
  */
 final class rule_arbitration_test extends \advanced_testcase {
     /** @var \stdClass Campagne. */
@@ -299,5 +302,107 @@ final class rule_arbitration_test extends \advanced_testcase {
         $this->campaign = $DB->get_record('ose_campaign', ['id' => $this->campaign->id]);
         $this->expectException(\moodle_exception::class);
         rule_arbitration::record($this->campaign, proposals::P2, $entries, 'Gardes de l\'été', (int) get_admin()->id);
+    }
+
+    /**
+     * Tout se modifie : un agent déjà arbitré reçoit la nouvelle décision, l'ancienne est annulée
+     * avec le motif, les deux restent au registre ; le type cible P3 se saisit.
+     */
+    public function test_replace_and_edit(): void {
+        global $DB;
+
+        $proposalid = $this->leave('Hébrard');
+        $record = function (string $value, string $reason) use ($proposalid): array {
+            $rows = rule_arbitration::rows($this->campaign, proposals::P1);
+            $input = ['selected' => [$proposalid => 1], 'value' => [$proposalid => $value],
+                'seen' => [$proposalid => $rows[$proposalid]->seen]];
+            [$entries, $errors] = rule_arbitration::prepare($rows, proposals::P1, $input, $reason);
+            $this->assertSame([], $errors);
+            return rule_arbitration::record($this->campaign, proposals::P1, $entries, $reason, (int) get_admin()->id);
+        };
+        [$first] = $record('12', 'Premier certificat');
+        $rows = rule_arbitration::rows($this->campaign, proposals::P1);
+        $this->assertSame([(int) $first[$proposalid]->id], array_map('intval', array_keys($rows[$proposalid]->arbitrations)));
+
+        [$second, $failures] = $record('9,5', 'Certificat rectifié');
+        $this->assertSame([], $failures);
+        $old = $DB->get_record('ose_arbitration', ['id' => $first[$proposalid]->id]);
+        $this->assertSame(1, (int) $old->revoked);
+        $this->assertStringContainsString('Certificat rectifié', $old->revokereason);
+        $this->assertEquals(9.5, (float) $DB->get_field('ose_verif_agent', 'leaveeqtd', ['campaignid' => $this->campaign->id,
+            'agentid' => $this->agents['Hébrard']->id]));
+        $this->assertSame(2, $DB->count_records('ose_arbitration', ['campaignid' => $this->campaign->id]));
+        $this->assertSame(
+            [arbitration_evidence::INTACT, arbitration_evidence::INTACT],
+            array_values(arbitration_evidence::check_campaign((int) $this->campaign->id))
+        );
+
+        // P3 : le type cible proposé se corrige ; vide, il est refusé.
+        $line = current($this->lines('Vasseur'));
+        $conversion = $this->proposal('Vasseur', proposals::P3, ['refs' => [$line->ref], 'hours' => 4.0, 'from' => 'TC',
+            'to' => 'TC été']);
+        $rows = rule_arbitration::rows($this->campaign, proposals::P3);
+        $input = ['selected' => [$conversion => 1], 'target' => [$conversion => 'TD'], 'seen' => [$conversion => 0],
+            'lines' => [$conversion => [(int) $line->id => 1]]];
+        [$entries] = rule_arbitration::prepare($rows, proposals::P3, $input, 'Séance à reclasser');
+        $this->assertSame('TD', $entries[$conversion]->params['type']);
+        $input['target'][$conversion] = ' ';
+        [, $errors] = rule_arbitration::prepare($rows, proposals::P3, $input, 'Séance à reclasser');
+        $this->assertSame(get_string('rulebatcherror:target', 'mod_ose'), $errors[$conversion]);
+    }
+
+    /**
+     * Classeur : l'export se relit tel quel ; rempli, il devient la saisie de la grille, colonnes
+     * dans n'importe quel ordre ; repère inconnu, ligne étrangère et colonne absente sont rapportés.
+     */
+    public function test_export_import(): void {
+        $first = $this->leave('Hébrard');
+        $second = $this->leave('Vasseur');
+        $rows = rule_arbitration::rows($this->campaign, proposals::P1);
+
+        $path = make_request_directory() . '/grille.xlsx';
+        $xlsx = new xlsx_stream($path);
+        rule_arbitration::export($xlsx, $rows, proposals::P1);
+        $xlsx->close();
+        $table = table_reader::read_file($path, 'grille.xlsx');
+        $this->assertSame(get_string('rulebatchcol_proposal', 'mod_ose'), $table['headers'][0]);
+        $this->assertCount(2, $table['rows']);
+        $this->assertSame((string) $first, $table['rows'][0]['cells'][0]);
+
+        // Le classeur rempli, colonnes déplacées et intitulés français, comme collé depuis le tableur.
+        $text = "Motif\tValeur\tArbitrer\tNuméro du repère\n"
+            . "Certificat versé\t12,5\toui\t$first\n"
+            . "\t\t\t\n"
+            . "\t3\tnon\t$second\n"
+            . "Inconnu\t1\toui\t999999\n";
+        $result = rule_arbitration::import(table_reader::read_text($text), $rows);
+        $this->assertSame(1, $result['count']);
+        $this->assertSame([$first => 1], $result['input']['selected']);
+        $this->assertSame('12,5', $result['input']['value'][$first]);
+        $this->assertSame('Certificat versé', $result['input']['reason'][$first]);
+        $this->assertCount(1, $result['problems']);
+        $this->assertStringContainsString('999999', $result['problems'][0]);
+        [$entries, $errors] = rule_arbitration::prepare($rows, proposals::P1, $result['input'], '');
+        $this->assertSame([], $errors);
+        $this->assertSame('12.5', $entries[$first]->params['eqtd']);
+
+        // Sans numéro de repère, l'agent est reconnu à son nom ; sans nom ni numéro, rien n'est lu.
+        $result = rule_arbitration::import(table_reader::read_text("Agent\tValeur\tArbitrer\nhebrard alex\t3\toui\n"), $rows);
+        $this->assertSame([$first => 1], $result['input']['selected']);
+        $result = rule_arbitration::import(table_reader::read_text("Statut\tValeur\nEC\t3\n"), $rows);
+        $this->assertSame([], $result['input']['selected']);
+        $this->assertCount(1, $result['problems']);
+
+        // P3 : une référence qui n'est pas une ligne du repère est signalée.
+        $line = current($this->lines('Lemaire'));
+        $conversion = $this->proposal('Lemaire', proposals::P3, ['refs' => [$line->ref], 'hours' => 4.0, 'from' => 'TC',
+            'to' => 'TC été']);
+        $rows = rule_arbitration::rows($this->campaign, proposals::P3);
+        $result = rule_arbitration::import(
+            table_reader::read_text("Proposal;Lines;Arbitrate\n$conversion;{$line->ref}, XX_1;yes\n"),
+            $rows
+        );
+        $this->assertSame([(int) $line->id => 1], $result['input']['lines'][$conversion]);
+        $this->assertStringContainsString('XX_1', $result['errors'][$conversion]);
     }
 }

@@ -17,7 +17,8 @@
 /**
  * Arbitrage par règle : une règle particulière (P1 à P5) à la fois, pour tous les agents concernés.
  * Le validateur coche les agents qu'il tranche, saisit pour chacun la valeur et, au besoin, un motif
- * propre, confirme, et chaque agent reçoit son propre arbitrage scellé.
+ * propre, confirme, et chaque agent reçoit son propre arbitrage scellé. La grille s'exporte en
+ * classeur et se relit une fois remplie : la relecture ne fait que remplir la grille.
  *
  * @package   mod_ose
  * @copyright 2026 Sébastien Lefebvre
@@ -27,7 +28,10 @@
 require(__DIR__ . '/../../config.php');
 require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
+use mod_ose\form\rule_arbitration_import_form;
 use mod_ose\local\department_manager;
+use mod_ose\local\import\table_reader;
+use mod_ose\local\output\xlsx_stream;
 use mod_ose\local\prefill\proposals;
 use mod_ose\local\verification\rule_arbitration;
 use mod_ose\local\verification\verification_manager;
@@ -37,6 +41,8 @@ $campaignid = optional_param('campaignid', 0, PARAM_INT);
 $kind = optional_param('kind', proposals::P1, PARAM_ALPHANUM);
 $deptid = optional_param('deptid', 0, PARAM_INT);
 $step = optional_param('step', '', PARAM_ALPHA);
+$action = optional_param('action', '', PARAM_ALPHA);
+$download = optional_param('download', 0, PARAM_BOOL);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -60,7 +66,47 @@ $input = [];
 $errors = [];
 $commonreason = '';
 $entries = [];
-if ($step !== '' && $writable && in_array($kind, rule_arbitration::BATCH_KINDS, true)) {
+$batchkind = $writable && in_array($kind, rule_arbitration::BATCH_KINDS, true);
+
+if ($download) {
+    // Classeur de la grille, écrit en flux ; il se remplit hors ligne puis se relit ici.
+    $path = make_request_directory() . '/arbitrage.xlsx';
+    $xlsx = new xlsx_stream($path);
+    rule_arbitration::export($xlsx, $rows, $kind);
+    $xlsx->close();
+    send_temp_file($path, clean_filename(get_string('rulebatchfile', 'mod_ose', (object) [
+        'campaign' => format_string($campaign->label), 'rule' => strtoupper($kind)])) . '.xlsx');
+}
+
+$importform = null;
+$imported = null;
+if ($batchkind && $action === 'import') {
+    $importform = new rule_arbitration_import_form(new moodle_url($pageurl, ['action' => 'import']));
+    $importform->set_data($base + ['kind' => $kind, 'deptid' => $deptid, 'action' => 'import']);
+    if ($importform->is_cancelled()) {
+        redirect($pageurl);
+    }
+    if ($data = $importform->get_data()) {
+        $pasted = trim((string) ($data->pasted ?? ''));
+        try {
+            if ($pasted !== '') {
+                $table = table_reader::read_text($pasted);
+            } else {
+                $filename = (string) $importform->get_new_filename('importfile');
+                $path = make_request_directory() . '/' . clean_filename($filename);
+                $importform->save_file('importfile', $path, true);
+                $table = table_reader::read_file($path, $filename);
+            }
+            $imported = rule_arbitration::import($table, $rows);
+        } catch (moodle_exception $e) {
+            $imported = ['input' => [], 'errors' => [], 'problems' => [$e->getMessage()], 'count' => 0];
+        }
+        $input = $imported['input'];
+        $errors = $imported['errors'];
+        $importform = null;
+    }
+}
+if ($step !== '' && $batchkind) {
     require_sesskey();
     // Lignes cochées : line[<proposition>_<ligne>], regroupées par proposition.
     $lines = [];
@@ -74,6 +120,8 @@ if ($step !== '' && $writable && in_array($kind, rule_arbitration::BATCH_KINDS, 
         'selected' => optional_param_array('selected', [], PARAM_BOOL),
         'value' => optional_param_array('value', [], PARAM_RAW_TRIMMED),
         'reason' => optional_param_array('reason', [], PARAM_TEXT),
+        'target' => optional_param_array('target', [], PARAM_TEXT),
+        'label' => optional_param_array('label', [], PARAM_TEXT),
         'seen' => optional_param_array('seen', [], PARAM_INT),
         'lines' => $lines,
     ];
@@ -114,11 +162,20 @@ if ($step === 'preview' && $entries && !$errors) {
         $hidden['seen[' . $proposalid . ']'] = $row->seen;
         $hidden['value[' . $proposalid . ']'] = $input['value'][$proposalid] ?? '';
         $hidden['reason[' . $proposalid . ']'] = $input['reason'][$proposalid] ?? '';
+        if ($kind === proposals::P3) {
+            $hidden['target[' . $proposalid . ']'] = $entry->target;
+        }
+        if ($kind === proposals::P4) {
+            $hidden['label[' . $proposalid . ']'] = $entry->label;
+        }
         foreach ($entry->lines as $lineid) {
             $hidden['line[' . $proposalid . '_' . $lineid . ']'] = 1;
         }
         $list[] = ['agent' => trim($row->agent->lastname . ' ' . $row->agent->firstname), 'value' => $entry->value,
-            'linecount' => count($entry->lines), 'reason' => $entry->reason];
+            'linecount' => count($entry->lines), 'reason' => $entry->reason,
+            'replaces' => implode(', ', array_map(static function ($arbitration): string {
+                return (string) $arbitration->ref;
+            }, $row->arbitrations))];
     }
     echo $OUTPUT->render_from_template('mod_ose/rule_arbitration_confirm', [
         'message' => get_string('rulebatchconfirm', 'mod_ose', (object) ['count' => count($entries),
@@ -143,6 +200,13 @@ foreach (proposals::KINDS as $name) {
         . ' (' . $counts[$name] . ')');
 }
 echo $OUTPUT->tabtree($tabs, $kind);
+if ($importform) {
+    echo $OUTPUT->heading(get_string('rulebatchimport', 'mod_ose'), 3);
+    echo $OUTPUT->notification(get_string('rulebatchimport_help', 'mod_ose'), 'info', false);
+    $importform->display();
+    echo $OUTPUT->footer();
+    die();
+}
 echo $OUTPUT->notification(get_string(
     $kind === proposals::P5 ? 'rulebatchintro_p5' : 'rulebatchintro',
     'mod_ose'
@@ -160,6 +224,21 @@ if ($depts) {
         null,
         ['label' => get_string('department', 'mod_ose')]
     );
+}
+if ($rows) {
+    $links = [get_string('rulebatchexport', 'mod_ose') => new moodle_url($pageurl, ['download' => 1])];
+    if ($batchkind) {
+        $links[get_string('rulebatchimport', 'mod_ose')] = new moodle_url($pageurl, ['action' => 'import']);
+    }
+    echo html_writer::div(ose_render_actions($links, 'btn btn-secondary mr-1 mb-1'), 'mb-3');
+}
+if ($imported) {
+    // Classeur relu : la grille est remplie, rien n'est encore écrit.
+    $message = get_string('rulebatchimported', 'mod_ose', $imported['count']);
+    if ($imported['problems']) {
+        $message .= html_writer::alist(array_map('s', $imported['problems']));
+    }
+    echo $OUTPUT->notification($message, $imported['problems'] || $imported['errors'] ? 'warning' : 'info', false);
 }
 if (isset($errors[0])) {
     echo $OUTPUT->notification($errors[0], 'error');
