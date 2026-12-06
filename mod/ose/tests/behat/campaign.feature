@@ -114,8 +114,32 @@ Feature: Campaign life cycle
     When I am on the "Service statements" "mod_ose > Activity" page logged in as board1
     Then I should see "Dashboards"
     And I should see "Dashboards — 2025-2026"
-    And I should see "The campaign is not validated yet"
+    And I should see "Progress of the declarations by department"
+    When I follow "By department"
+    Then I should see "The campaign is not validated yet"
     And I should not see "Campaign follow-up"
     When I am on the "Service statements" "mod_ose > Activity" page logged in as manager1
     Then I should see "Current stage: Collection of sources."
     And I should see "Expected sources"
+
+  Scenario: The board follows the progress of the declarations before the validation
+    Given the following "mod_ose > campaigns" exist:
+      | ose                | label     | state       |
+      | Service statements | 2025-2026 | declaration |
+    And the following "mod_ose > departments" exist:
+      | ose                | campaign  | name     |
+      | Service statements | 2025-2026 | Clinique |
+    And the following "mod_ose > agents" exist:
+      | ose                | campaign  | lastname | firstname | status | department |
+      | Service statements | 2025-2026 | Bernard  | Luc       | EC     | Clinique   |
+      | Service statements | 2025-2026 | Martin   | Zoé       | PRAG   |            |
+    And the following "mod_ose > submitted declarations" exist:
+      | ose                | campaign  | agent   |
+      | Service statements | 2025-2026 | Bernard |
+    When I am on the "Service statements" "mod_ose > Dashboards" page logged in as board1
+    Then I should see "Progress of the declarations by department"
+    And I should see "1" in the "Clinique" "table_row"
+    And I should see "No department"
+    When I select "PRAG" from the "Status" singleselect
+    Then "Clinique" "table_row" should not exist
+    And I should see "No department"

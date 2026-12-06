@@ -15,10 +15,11 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Tableaux de bord de la campagne validée : par département (responsable de département,
- * direction), direction générale, direction de la recherche. Chaque graphique est doublé du
- * tableau de ses valeurs ; la bascule eqTD / % est un paramètre d'URL ; chaque tableau
- * s'exporte par l'API dataformat.
+ * Tableaux de bord : avancement de la campagne (avant la validation), puis, sur le jeu validé,
+ * par département (responsable de département, direction), direction générale, direction de la
+ * recherche. Chaque graphique est doublé du tableau de ses valeurs ; le département, le statut
+ * des agents et la bascule eqTD / % sont des paramètres d'URL ; chaque tableau s'exporte par
+ * l'API dataformat.
  *
  * @package   mod_ose
  * @copyright 2026 Sébastien Lefebvre
@@ -29,6 +30,7 @@ require(__DIR__ . '/../../config.php');
 require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\local\calc\decimal;
+use mod_ose\local\campaign_manager;
 use mod_ose\local\department_manager;
 use mod_ose\local\output\bilan;
 use mod_ose\local\output\dashboard;
@@ -36,9 +38,10 @@ use mod_ose\local\responsibility;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
-$tab = optional_param('tab', 'department', PARAM_ALPHA);
+$tab = optional_param('tab', '', PARAM_ALPHA);
 $mode = optional_param('mode', 'eqtd', PARAM_ALPHA);
 $deptid = optional_param('deptid', 0, PARAM_INT);
+$status = optional_param('status', '', PARAM_TEXT);
 $dataformat = optional_param('dataformat', '', PARAM_ALPHA);
 $download = optional_param('table', '', PARAM_ALPHA);
 
@@ -47,6 +50,7 @@ require_login($course, true, $cm);
 $context = context_module::instance($cm->id);
 require_capability('mod/ose:view', $context);
 $campaign = ose_require_campaign($ose, $cm, $campaignid);
+$validated = in_array($campaign->state, [campaign_manager::STATE_VALIDEE, campaign_manager::STATE_CLOTUREE], true);
 
 // La direction voit tout ; un responsable de département ne voit que le tableau de ses départements.
 $all = has_capability('mod/ose:viewdashboard', $context);
@@ -63,12 +67,19 @@ if (!$all) {
 } else {
     $deptid = isset($depts[$deptid]) ? $deptid : 0;
 }
-$tabs = $all ? ['department', 'direction', 'research'] : ['department'];
-$tab = in_array($tab, $tabs, true) ? $tab : 'department';
+core_collator::asort($depts);
+// L'avancement se suit avant la validation : c'est l'onglet ouvert d'office tant qu'elle n'est pas faite.
+$tabs = $all ? ['progress', 'department', 'direction', 'research'] : ['department'];
+if (!in_array($tab, $tabs, true)) {
+    $tab = $all && !$validated ? 'progress' : 'department';
+}
 $mode = $mode === 'pct' ? 'pct' : 'eqtd';
+$statuses = dashboard::statuses((int) $campaign->id);
+$status = isset($statuses[$status]) ? $status : '';
 
 $base = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$pageurl = new moodle_url('/mod/ose/dashboard.php', $base + ['tab' => $tab, 'mode' => $mode, 'deptid' => $deptid]);
+$pageurl = new moodle_url('/mod/ose/dashboard.php', $base + ['tab' => $tab, 'mode' => $mode, 'deptid' => $deptid,
+    'status' => $status]);
 $PAGE->set_url($pageurl);
 $PAGE->set_context($context);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('dashboards', 'mod_ose'));
@@ -96,22 +107,87 @@ function ose_dashboard_cell(?decimal $value, ?decimal $total, bool $raw) {
     return $raw ? round($value->to_float(), 2) : bilan::format($value);
 }
 
+/**
+ * En-tête d'une colonne : en mode %, l'unité est dite, pour que le fichier exporté se lise seul.
+ *
+ * @param string $label Libellé.
+ * @param bool $pct Colonne en pourcentage.
+ * @return string
+ */
+function ose_dashboard_head(string $label, bool $pct): string {
+    return $pct ? get_string('dashboardpctheader', 'mod_ose', $label) : $label;
+}
+
 // Tableaux de l'onglet : clé => [titre, en-têtes, lignes imprimées, lignes brutes, graphique].
 $tables = [];
 $pct = $mode === 'pct';
 $charges = array_map(static function (string $charge): string {
     return get_string('dashboardcharge_' . $charge, 'mod_ose');
 }, array_combine(dashboard::CHARGES, dashboard::CHARGES));
-if ($tab === 'department') {
-    $data = dashboard::department($campaign, $deptid);
+$nodept = get_string('dashboardnodept', 'mod_ose');
+if ($tab === 'progress') {
+    $data = dashboard::progress($campaign, $status);
+    $counts = ['published', 'submitted', 'verified', 'validated'];
+    $head = [get_string('department', 'mod_ose'), get_string('dashboardteacherscount', 'mod_ose')];
+    foreach ($counts as $key) {
+        $head[] = ose_dashboard_head(get_string('dashboardprogress_' . $key, 'mod_ose'), $pct);
+    }
+    $head[] = get_string('dashboardprogress_initial', 'mod_ose');
+    $head[] = get_string('dashboardprogress_declared', 'mod_ose');
+    $printed = $raw = [];
+    $labels = [];
+    $series = array_fill_keys($counts, []);
+    foreach (array_merge($data['rows'], [$data['totals']]) as $index => $row) {
+        $istotal = $index === count($data['rows']);
+        $name = $istotal ? get_string('total') : ($row->dept !== '' ? $row->dept : $nodept);
+        foreach ([false, true] as $israw) {
+            $line = [$name, $row->agents];
+            foreach ($counts as $key) {
+                // En mode %, part des agents du département ; sinon le nombre de déclarations.
+                $line[] = $pct ? ose_dashboard_cell(decimal::of((string) $row->$key), decimal::of((string) $row->agents), $israw)
+                    : $row->$key;
+            }
+            $line[] = ose_dashboard_cell($row->initial, null, $israw);
+            $line[] = ose_dashboard_cell($row->declared, null, $israw);
+            if ($israw) {
+                $raw[] = $line;
+            } else {
+                $printed[] = $line;
+            }
+        }
+        if (!$istotal) {
+            $labels[] = $name;
+            foreach ($counts as $key) {
+                $series[$key][] = (float) $row->$key;
+            }
+        }
+    }
+    $chart = null;
+    if ($labels) {
+        $chart = new \core\chart_bar();
+        $chart->set_labels($labels);
+        foreach ($counts as $key) {
+            $chart->add_series(new \core\chart_series(get_string('dashboardprogress_' . $key, 'mod_ose'), $series[$key]));
+        }
+    }
+    $tables['progress'] = [get_string('dashboardprogress', 'mod_ose'), $head, $printed, $raw, $chart];
+} else if ($tab === 'department') {
+    $data = dashboard::department($campaign, $deptid, $status);
     $head = [get_string('fullname'), get_string('agentstatus', 'mod_ose'), get_string('individualretained', 'mod_ose'),
         get_string('individualobligation', 'mod_ose'), get_string('individualtopay', 'mod_ose')];
+    $withprevious = $data['previous'] !== '';
+    if ($withprevious) {
+        $head[] = get_string('dashboardprevious', 'mod_ose', format_string($data['previous']));
+    }
     $printed = $raw = [];
     foreach ($data['agents'] as $row) {
         foreach ([false, true] as $israw) {
             $line = [$row->name, $row->status];
             foreach (['retained', 'obligation', 'topay'] as $key) {
                 $line[] = ose_dashboard_cell($row->$key, null, $israw);
+            }
+            if ($withprevious) {
+                $line[] = ose_dashboard_cell($row->previous, null, $israw);
             }
             if ($israw) {
                 $raw[] = $line;
@@ -122,28 +198,42 @@ if ($tab === 'department') {
     }
     $tables['teachers'] = [get_string('dashboardteachers', 'mod_ose', count($data['agents'])), $head, $printed, $raw, null];
 
+    // À l'échelle de l'établissement, une ligne et une barre par département ; dans un
+    // département, par enseignant.
+    $bydept = $all && !$deptid;
     foreach (['charges' => array_values($charges), 'natures' => $data['natures']] as $key => $labels) {
+        $items = $key === 'charges' ? array_keys($charges) : $labels;
+        $rows = [];
+        if ($bydept) {
+            foreach (dashboard::by_department($data['agents'], $key) as $group) {
+                $rows[] = [$group->dept !== '' ? $group->dept : $nodept, $group->retained, $group->values];
+            }
+        } else {
+            foreach ($data['agents'] as $agent) {
+                $rows[] = [$agent->name, $agent->retained, $agent->$key];
+            }
+        }
         $printed = $raw = [];
-        $series = array_fill_keys(array_keys($key === 'charges' ? $charges : array_flip($labels)), []);
+        $series = array_fill_keys($items, []);
         $names = [];
-        foreach ($data['agents'] as $row) {
-            $total = $pct ? $row->retained : null;
-            $line = [$row->name];
-            $rawline = [$row->name];
-            foreach (array_keys($series) as $item) {
-                $value = $row->$key[$item] ?? decimal::zero();
+        foreach ($rows as [$name, $retained, $values]) {
+            $total = $pct ? $retained : null;
+            $line = [$name];
+            $rawline = [$name];
+            foreach ($items as $item) {
+                $value = $values[$item] ?? decimal::zero();
                 $line[] = ose_dashboard_cell($value, $total, false);
                 $rawline[] = ose_dashboard_cell($value, $total, true);
                 $series[$item][] = (float) (ose_dashboard_cell($value, $total, true) ?? 0);
             }
-            $names[] = $row->name;
+            $names[] = $name;
             $printed[] = $line;
             $raw[] = $rawline;
         }
         $line = [get_string('total')];
         $rawline = [get_string('total')];
         $total = $pct ? $data['totals']['retained'] : null;
-        foreach (array_keys($series) as $item) {
+        foreach ($items as $item) {
             $value = $data['totals'][$key][$item] ?? decimal::zero();
             $line[] = ose_dashboard_cell($value, $total, false);
             $rawline[] = ose_dashboard_cell($value, $total, true);
@@ -160,17 +250,30 @@ if ($tab === 'department') {
                 $chart->add_series(new \core\chart_series($key === 'charges' ? $charges[$item] : (string) $item, $values));
             }
         }
-        $tables[$key] = [get_string('dashboardby_' . $key, 'mod_ose'), array_merge(
-            [get_string('fullname')],
-            $key === 'charges' ? array_values($charges) : $labels
-        ), $printed, $raw, $chart];
+        $head = [get_string($bydept ? 'department' : 'fullname', $bydept ? 'mod_ose' : 'moodle')];
+        foreach ($labels as $label) {
+            $head[] = ose_dashboard_head((string) $label, $pct);
+        }
+        $tables[$key] = [get_string('dashboardby_' . $key, 'mod_ose'), $head, $printed, $raw, $chart];
     }
 } else if ($tab === 'direction') {
-    $rows = dashboard::direction($campaign);
-    $head = [get_string('department', 'mod_ose'), get_string('dashboardteacherscount', 'mod_ose'),
-        get_string('individualretained', 'mod_ose'), get_string('individualobligation', 'mod_ose'),
-        get_string('individualtopay', 'mod_ose'), get_string('dashboardaverage', 'mod_ose'),
-        get_string('dashboardmandatory', 'mod_ose'), get_string('dashboardtheses', 'mod_ose')];
+    $rows = dashboard::direction($campaign, $status);
+    $amounts = ['retained' => 'individualretained', 'obligation' => 'individualobligation', 'topay' => 'individualtopay'];
+    $head = [get_string('department', 'mod_ose'), get_string('dashboardteacherscount', 'mod_ose')];
+    foreach ($amounts as $string) {
+        $head[] = ose_dashboard_head(get_string($string, 'mod_ose'), $pct);
+    }
+    array_push(
+        $head,
+        get_string('dashboardaverage', 'mod_ose'),
+        get_string('dashboardmandatory', 'mod_ose'),
+        get_string('dashboardtheses', 'mod_ose')
+    );
+    $withprevious = $rows && reset($rows)->previous !== null;
+    if ($withprevious) {
+        $previouslabel = dashboard::previous_retained($campaign, [])['label'];
+        $head[] = get_string('dashboardprevious', 'mod_ose', format_string($previouslabel));
+    }
     $grand = decimal::zero();
     foreach ($rows as $row) {
         $grand = $grand->add($row->retained);
@@ -178,15 +281,18 @@ if ($tab === 'department') {
     $printed = $raw = [];
     $labels = $series = [];
     foreach ($rows as $row) {
-        $dept = $row->dept !== '' ? $row->dept : get_string('dashboardnodept', 'mod_ose');
+        $dept = $row->dept !== '' ? $row->dept : $nodept;
         foreach ([false, true] as $israw) {
             $line = [$dept, $row->teachers];
-            foreach (['retained', 'obligation', 'topay'] as $key) {
+            foreach (array_keys($amounts) as $key) {
                 $line[] = ose_dashboard_cell($row->$key, $pct ? ($key === 'retained' ? $grand : $row->retained) : null, $israw);
             }
             $line[] = ose_dashboard_cell($row->average, null, $israw);
             $line[] = $row->mandatorydue ? $row->mandatory . ' / ' . $row->mandatorydue : '–';
             $line[] = $row->theses;
+            if ($withprevious) {
+                $line[] = ose_dashboard_cell($row->previous, null, $israw);
+            }
             if ($israw) {
                 $raw[] = $line;
             } else {
@@ -194,7 +300,7 @@ if ($tab === 'department') {
             }
         }
         $labels[] = $dept;
-        foreach (['retained', 'obligation', 'topay'] as $key) {
+        foreach (array_keys($amounts) as $key) {
             $series[$key][] = round($row->$key->to_float(), 2);
         }
     }
@@ -202,13 +308,13 @@ if ($tab === 'department') {
     if ($labels) {
         $chart = new \core\chart_bar();
         $chart->set_labels($labels);
-        foreach (['retained', 'obligation', 'topay'] as $index => $key) {
-            $chart->add_series(new \core\chart_series($head[$index + 2], $series[$key]));
+        foreach ($amounts as $key => $string) {
+            $chart->add_series(new \core\chart_series(get_string($string, 'mod_ose'), $series[$key]));
         }
     }
     $tables['departments'] = [get_string('dashboarddepartments', 'mod_ose'), $head, $printed, $raw, $chart];
 } else {
-    $data = dashboard::research($campaign, $deptid);
+    $data = dashboard::research($campaign, $deptid, $status);
     $head = [get_string('fullname'), get_string('department', 'mod_ose'), get_string('dashboarddeclared', 'mod_ose'),
         get_string('dashboardnothal', 'mod_ose'), get_string('dashboardhalonly', 'mod_ose'),
         get_string('individualexpertises', 'mod_ose')];
@@ -235,7 +341,7 @@ if ($tab === 'department') {
             return [$row[0], $row[1] === null ? '–' : ($pct ? format_float($row[1], 1, true, false) . ' %' : $row[1])];
         }, $rows);
         $tables[$key] = [get_string('dashboardby_' . $key, 'mod_ose'), [get_string($label, 'mod_ose'),
-            get_string('dashboardcount', 'mod_ose')], $printed, $rows, $chart];
+            ose_dashboard_head(get_string('dashboardcount', 'mod_ose'), $pct)], $printed, $rows, $chart];
     }
 }
 
@@ -248,18 +354,18 @@ if ($dataformat !== '' && isset($tables[$download])) {
 }
 
 echo ose_page_header($cm, $context, get_string('dashboardsof', 'mod_ose', format_string($campaign->label)));
-if (!in_array($campaign->state, ['validee', 'cloturee'], true)) {
+if (!$validated && $tab !== 'progress') {
     echo $OUTPUT->notification(get_string('dashboardnotvalidated', 'mod_ose'), 'info');
 }
 
-// Onglets, périmètre et bascule eqTD / % : tout passe par l'URL.
+// Onglets, périmètre, statut et bascule eqTD / % : tout passe par l'URL.
 $tabrow = [];
 foreach ($tabs as $name) {
     $tabrow[] = new tabobject($name, new moodle_url($pageurl, ['tab' => $name]), get_string('dashboardtab_' . $name, 'mod_ose'));
 }
 echo $OUTPUT->tabtree($tabrow, $tab);
 $controls = [];
-if ($tab !== 'direction') {
+if ($tab === 'department' || $tab === 'research') {
     $select = $all ? [0 => get_string('exportwhole', 'mod_ose')] + $depts : $depts;
     $controls[] = $OUTPUT->single_select(
         new moodle_url($pageurl),
@@ -270,6 +376,17 @@ if ($tab !== 'direction') {
         null,
         ['label' => get_string('department', 'mod_ose')]
     );
+}
+if ($statuses) {
+    $controls[] = html_writer::div($OUTPUT->single_select(
+        new moodle_url($pageurl),
+        'status',
+        ['' => get_string('dashboardallstatuses', 'mod_ose')] + $statuses,
+        $status,
+        null,
+        null,
+        ['label' => get_string('agentstatus', 'mod_ose')]
+    ), 'ml-3');
 }
 $links = [];
 foreach (['eqtd', 'pct'] as $value) {
@@ -284,6 +401,7 @@ $controls[] = html_writer::div(implode('', $links), 'ml-3', ['role' => 'group',
     'aria-label' => get_string('dashboardmode', 'mod_ose')]);
 echo html_writer::div(implode('', $controls), 'd-flex flex-wrap align-items-center mb-3');
 
+// Chaque graphique est suivi du tableau de ses valeurs : on ne montre jamais l'un sans l'autre.
 foreach ($tables as $key => [$title, $head, $printed, , $chart]) {
     echo $OUTPUT->heading(s($title), 3);
     if (!$printed) {

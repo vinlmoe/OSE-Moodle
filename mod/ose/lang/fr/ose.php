@@ -2840,6 +2840,17 @@ $string['privacy:metadata:ose_cneca_fix:colid'] = 'Colonne du tableau retenue.';
 $string['privacy:metadata:ose_cneca_fix:reason'] = 'Motif de la correction.';
 $string['privacy:metadata:ose_cneca_fix:userid'] = 'Validateur.';
 $string['privacy:metadata:ose_cneca_fix:revokedby'] = 'Personne qui a annulé la correction.';
+$string['dashboardtab_progress'] = 'Avancement';
+$string['dashboardprogress'] = 'Avancement des déclarations par département';
+$string['dashboardprogress_published'] = 'Publiées';
+$string['dashboardprogress_submitted'] = 'Déposées';
+$string['dashboardprogress_verified'] = 'Vérifiées';
+$string['dashboardprogress_validated'] = 'Validées';
+$string['dashboardprogress_initial'] = 'Lignes initiales (eqTD)';
+$string['dashboardprogress_declared'] = 'Lignes déclarées (eqTD)';
+$string['dashboardprevious'] = 'Heures retenues {$a}';
+$string['dashboardpctheader'] = '{$a} (%)';
+$string['dashboardallstatuses'] = 'Tous les statuts';
 
 // Référentiels d'activités : types de formation, missions, référents de stage, thèses.
 $string['configsection_trainings'] = 'Types de formation';
