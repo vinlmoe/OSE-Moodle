@@ -10,6 +10,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 - Audit du code par acteur (`docs/audit/audit-acteurs/`) : constats sur les parcours de l'agent,
   du gestionnaire, de la direction et de l'administrateur, fiabilité technique, feuille de route.
+- Audit technique (`docs/audit/audit-technique/`) : sécurité et cloisonnement, intégrité des
+  données et concurrence, conformité, tests (PHPUnit joué sur Moodle 4.5 et PostgreSQL),
+  suivi de l'audit par acteur et plan d'amélioration en neuf lots.
 
 ## mod_ose 0.17.1 — 2026-12-21
 
