@@ -708,6 +708,7 @@ $string['configsim_kind'] = 'Set';
 $string['configsim_kind_initial'] = 'Initial';
 $string['configsim_kind_declared'] = 'Declared';
 $string['configsim_kind_validated'] = 'Validated';
+$string['configsim_kind_situation'] = 'Staff member situation (no declaration yet)';
 $string['configsim_indicatorcount'] = 'Staff members affected';
 $string['configsim_indicatordiff'] = 'Total difference';
 $string['configsim_indicatormax'] = 'Largest difference (staff member)';

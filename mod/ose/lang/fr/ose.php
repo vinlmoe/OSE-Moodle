@@ -708,6 +708,7 @@ $string['configsim_kind'] = 'Jeu';
 $string['configsim_kind_initial'] = 'Initiale';
 $string['configsim_kind_declared'] = 'Déclarée';
 $string['configsim_kind_validated'] = 'Validée';
+$string['configsim_kind_situation'] = 'Situation de l\'agent (sans déclaration)';
 $string['configsim_indicatorcount'] = 'Agents touchés';
 $string['configsim_indicatordiff'] = 'Écart total';
 $string['configsim_indicatormax'] = 'Plus fort écart (agent)';

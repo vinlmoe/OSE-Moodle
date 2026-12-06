@@ -428,7 +428,9 @@ final class config_test extends \advanced_testcase {
         $new['variables'][0]['value'] = 2.5;
         $report = simulator::run($this->campaign->id, $content, $new);
         $this->assertSame(3, $report['agents']);
-        $this->assertSame(2, $report['agentschanged']);
+        // Marchand n'a aucune ligne, mais un indicateur de sa situation dépend du coefficient :
+        // lui aussi est touché, sans ligne changée.
+        $this->assertSame(3, $report['agentschanged']);
         $this->assertSame(3, $report['lineschanged']);
         $this->assertSame('3.0000', $report['linediff']);
         $this->assertGreaterThan(0, $report['resultschanged']);

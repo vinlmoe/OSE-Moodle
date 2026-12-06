@@ -35,6 +35,9 @@ use mod_ose\local\prefill\settings;
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class simulator {
+    /** @var string Jeu de comparaison d'un agent qui n'a encore aucune ligne. */
+    const KIND_SITUATION = 'situation';
+
     /** Nombre d'agents montrés parmi les plus forts écarts. */
     const TOP = 10;
 
@@ -69,7 +72,15 @@ class simulator {
             $max = null;
             $computedbefore = result_store::compute($before, $agent, $kinds);
             $computedafter = result_store::compute($after, $agent, $kinds);
-            foreach ($kinds as $kind) {
+            $compared = $kinds;
+            if (!$computedbefore && !$computedafter) {
+                // Avant toute publication, l'agent n'a aucun jeu de lignes : ses indicateurs propres
+                // (obligation, plafonds…) se calculent pourtant, et un changement de barème les déplace.
+                $computedbefore = [self::KIND_SITUATION => self::situation($before, $agent)];
+                $computedafter = [self::KIND_SITUATION => self::situation($after, $agent)];
+                $compared = [self::KIND_SITUATION];
+            }
+            foreach ($compared as $kind) {
                 $modes = array_keys(($computedbefore[$kind] ?? []) + ($computedafter[$kind] ?? []));
                 foreach ($modes as $mode) {
                     $items = ($computedbefore[$kind][$mode] ?? []) + ($computedafter[$kind][$mode] ?? []);
@@ -95,7 +106,7 @@ class simulator {
                         }
                         $indicators[$key] = $indicator;
                         $larger = $max === null || $diff->abs()->cmp($max[1]->abs()) > 0;
-                        if ($kind === campaign_calculator::KIND_DECLARED && $larger) {
+                        if (($kind === campaign_calculator::KIND_DECLARED || $kind === self::KIND_SITUATION) && $larger) {
                             $max = [$mode . '|' . $item, $diff];
                         }
                     }
@@ -133,6 +144,17 @@ class simulator {
         }
         $report['linediff'] = $total->stored();
         return $report;
+    }
+
+    /**
+     * Résultats d'un agent calculés sans aucune ligne : sa situation seule.
+     *
+     * @param campaign_calculator $calculator Calculateur.
+     * @param \stdClass $agent Agent.
+     * @return array Période => identifiant => résultat.
+     */
+    private static function situation(campaign_calculator $calculator, \stdClass $agent): array {
+        return campaign_calculator::results($calculator->agent($agent, $calculator->prepare([], $agent)));
     }
 
     /**

@@ -59,7 +59,7 @@ Feature: Calculation settings
     When I follow "Back to the settings"
     And I follow "Simulate and save"
     Then I should see "Simulation on the campaign"
-    And I should see "Staff members whose result would change: 2"
+    And I should see "2" in the "Staff members with a changed line or result" "table_row"
     When I set the field "Reason" to "Coefficient reviewed"
     And I press "Save this version"
     Then I should see "Version 2 of the settings saved"
