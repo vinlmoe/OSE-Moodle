@@ -154,10 +154,11 @@ if ($editable) {
                 \core\output\notification::NOTIFY_SUCCESS
             );
         }
-        \core\notification::error(implode(' ', $result->errors));
         if ($result->stale) {
             redirect($pageurl, get_string('error:linestale', 'mod_ose'), null, \core\output\notification::NOTIFY_ERROR);
         }
+        // Chaque erreur sous le champ fautif, comme celles du contrôle du formulaire.
+        $form->set_errors($result->errors);
     }
 }
 
@@ -218,14 +219,18 @@ if ($proofhtml !== '') {
     }
 }
 
-// Historique de la ligne.
+// Historique de la ligne : chaque geste, son auteur, et avant/après pour chaque champ touché.
+// Un changement venu de la source s'y lit comme une correction de l'agent : valeurs avant et après.
 $history = $DB->get_records('ose_line_history', ['lineid' => $line->id], 'timecreated DESC, id DESC');
 if ($history) {
     echo $OUTPUT->heading(get_string('linehistory', 'mod_ose'), 3);
+    $authorids = array_unique(array_filter(array_map('intval', array_column($history, 'userid'))));
+    $authors = $authorids ? $DB->get_records_list('user', 'id', $authorids, '', 'id, '
+        . implode(', ', \core_user\fields::get_name_fields())) : [];
     $table = new html_table();
     $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('date'), get_string('linehistoryaction', 'mod_ose'), get_string('linehistorychanges', 'mod_ose'),
-        get_string('eqtd', 'mod_ose')];
+    $table->head = [get_string('date'), get_string('linehistoryaction', 'mod_ose'), get_string('linehistoryby', 'mod_ose'),
+        get_string('linehistorychanges', 'mod_ose'), get_string('eqtd', 'mod_ose')];
     foreach ($history as $entry) {
         $before = (array) json_decode((string) $entry->olddata, true);
         $after = (array) json_decode((string) $entry->newdata, true);
@@ -233,18 +238,36 @@ if ($history) {
         foreach ($rubric['fields'] as $field) {
             $old = (string) ($before[$field['id']] ?? '');
             $new = (string) ($after[$field['id']] ?? '');
-            if ($old !== $new && $entry->action === 'update') {
-                $changes[] = get_string('linehistorychange', 'mod_ose', (object) ['field' => format_string($field['label']),
-                    'old' => s($old), 'new' => s($new)]);
+            if ($old === $new) {
+                continue;
+            }
+            $label = format_string($field['label']);
+            if ($entry->action === 'add') {
+                $changes[] = get_string('linehistoryvalue', 'mod_ose', (object) ['field' => $label, 'value' => s($new)]);
+            } else if ($entry->action === 'delete') {
+                $changes[] = get_string('linehistoryvalue', 'mod_ose', (object) ['field' => $label, 'value' => s($old)]);
+            } else {
+                $changes[] = get_string('linehistorychange', 'mod_ose', (object) ['field' => $label,
+                    'old' => s($old === '' ? '–' : $old), 'new' => s($new === '' ? '–' : $new)]);
             }
         }
+        // Un ajout de l'établissement (préremplissage ou complément) n'est pas un ajout de l'agent.
+        $action = $entry->action === 'add' && line_rules::is_prefilled($line) ? 'add_' . (string) $line->origin : $entry->action;
+        if (!get_string_manager()->string_exists('linehistory_' . $action, 'mod_ose')) {
+            $action = $entry->action;
+        }
+        $author = $authors[$entry->userid] ?? null;
+        $oldeqtd = $entry->oldeqtd === null ? '–' : line_presenter::eqtd($entry->oldeqtd);
+        $neweqtd = $entry->neweqtd === null ? '–' : line_presenter::eqtd($entry->neweqtd);
         $table->data[] = [
             userdate((int) $entry->timecreated),
-            get_string('linehistory_' . $entry->action, 'mod_ose'),
-            $changes ? html_writer::alist($changes) : '',
-            line_presenter::eqtd($entry->neweqtd),
+            get_string('linehistory_' . $action, 'mod_ose'),
+            $author ? fullname($author) : get_string('linehistorysystem', 'mod_ose'),
+            $changes ? html_writer::alist($changes) : '–',
+            in_array($entry->action, ['update', 'source'], true) && $oldeqtd !== $neweqtd ? $oldeqtd . ' → ' . $neweqtd
+                : ($entry->action === 'delete' ? $oldeqtd : $neweqtd),
         ];
     }
-    echo html_writer::table($table);
+    echo html_writer::div(html_writer::table($table), 'table-responsive');
 }
 echo $OUTPUT->footer();

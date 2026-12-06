@@ -34,6 +34,8 @@
       image (data URI), imagefile, imagealt, conform, code
     * researchtiles (label, value, detail), theses, hastheses, declaredpubs, haldocs, mandatory
     * trainings, expertises : head (label), rows (cells : value), empty
+    * showpublications, showtrainings, showexpertises : sections lisibles par le lecteur ;
+      confidential : mention des rubriques masquées, vide sinon
     * breakdowns : key, title, chart (SVG), rows (label, value, share), share, empty ; modules
     * activities : activity, count, total, rows (ref, description, status, eqtd, paid)
     * notcounted, arbitrations
@@ -49,6 +51,7 @@
         "paymentchart": "", "paymentlegend": [], "calculation": [], "cneca": null, "cnecaprevious": null,
         "researchtiles": [], "theses": [], "hastheses": false, "declaredpubs": [], "haldocs": [], "mandatory": [],
         "trainings": {"head": [], "rows": [], "empty": true}, "expertises": {"head": [], "rows": [], "empty": true},
+        "showpublications": true, "showtrainings": true, "showexpertises": true, "confidential": "",
         "breakdowns": [], "modules": [], "activities": [], "notcounted": [], "arbitrations": []
     }
 }}
@@ -116,6 +119,7 @@
     <div class="tiles">
       {{#researchtiles}}<div class="tile"><div class="k">{{label}}</div><div class="v">{{value}}</div><div class="d">{{detail}}</div></div>{{/researchtiles}}
     </div>
+    {{#confidential}}<p class="note">{{confidential}}</p>{{/confidential}}
   </section>
 
   {{#hastheses}}
@@ -129,6 +133,7 @@
   </section>
   {{/hastheses}}
 
+  {{#showpublications}}
   <section class="card">
     <h2>{{str.individualpublications}}</h2>
     {{#declaredpubs.0}}
@@ -147,16 +152,23 @@
     </table></div>
     {{/haldocs.0}}
   </section>
+  {{/showpublications}}
 
+  {{#showtrainings}}
   <section class="card">
     <h2>{{str.individualmandatory}}</h2>
     {{#mandatory.0}}<ul class="obligatoires">{{#mandatory}}<li>{{#done}}<span class="ok-hal">{{label}}</span> · {{str.yes}}{{/done}}{{^done}}<span class="warn">{{label}}</span> · {{str.no}}{{/done}}</li>{{/mandatory}}</ul>{{/mandatory.0}}
     {{^mandatory.0}}<p class="small">{{str.none}}</p>{{/mandatory.0}}
     <h3>{{str.individualtrainings}}</h3>
     {{#trainings}}{{> mod_ose/annual_extract_table }}{{/trainings}}
-    <h3>{{str.individualexpertises}}</h3>
+  </section>
+  {{/showtrainings}}
+  {{#showexpertises}}
+  <section class="card">
+    <h2>{{str.individualexpertises}}</h2>
     {{#expertises}}{{> mod_ose/annual_extract_table }}{{/expertises}}
   </section>
+  {{/showexpertises}}
 
   <section class="card">
     <h2>{{str.individualbreakdowns}}</h2>

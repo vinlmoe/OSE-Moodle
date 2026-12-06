@@ -20,6 +20,8 @@ defined('MOODLE_INTERNAL') || die();
 
 require_once($CFG->libdir . '/formslib.php');
 
+use mod_ose\local\notification\mailer;
+
 /**
  * Texte d'un courriel de la collecte : objet et corps, avec des variables entre accolades.
  *
@@ -42,6 +44,35 @@ class mail_template_form extends \moodleform {
         $mform->addRule('body', null, 'required', null, 'client');
         $mform->addElement('static', 'placeholders', get_string('mailplaceholders', 'mod_ose'), $this->_customdata['placeholders']);
 
-        $this->add_action_buttons();
+        // L'aperçu renvoie le formulaire tel qu'il est saisi, sans rien enregistrer.
+        $buttons = [
+            $mform->createElement('submit', 'submitbutton', get_string('savechanges')),
+            $mform->createElement('submit', 'previewbutton', get_string('mailpreview', 'mod_ose')),
+            $mform->createElement('cancel'),
+        ];
+        $mform->registerNoSubmitButton('previewbutton');
+        $mform->addGroup($buttons, 'buttonar', '', [' '], false);
+        $mform->closeHeaderBefore('buttonar');
+    }
+
+    /**
+     * Contrôle : une variable que ce courriel ne connaît pas partirait telle quelle chez le
+     * destinataire ; elle est refusée sur le champ qui l'emploie.
+     *
+     * @param array $data Données soumises.
+     * @param array $files Fichiers.
+     * @return array Erreurs.
+     */
+    public function validation($data, $files) {
+        $errors = parent::validation($data, $files);
+        foreach (['subject', 'body'] as $field) {
+            $unknown = mailer::unknown_placeholders($this->_customdata['type'], (string) ($data[$field] ?? ''));
+            if ($unknown) {
+                $errors[$field] = get_string('error:mailplaceholder', 'mod_ose', implode(', ', array_map(static function ($name) {
+                    return '{' . $name . '}';
+                }, $unknown)));
+            }
+        }
+        return $errors;
     }
 }

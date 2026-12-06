@@ -174,5 +174,8 @@ foreach ($lines as $line) {
         line_presenter::eqtd($line->eqtd)];
 }
 echo $table->data ? html_writer::table($table) : html_writer::tag('p', get_string('submitrecapnone', 'mod_ose'));
+// Les totaux, au regard de l'obligation de service : l'agent atteste en connaissance de cause.
+echo $OUTPUT->heading(get_string('submittotals', 'mod_ose'), 3);
+echo $OUTPUT->render_from_template('mod_ose/declaration_summary', declaration_view::summary($access, true));
 $form->display();
 echo $OUTPUT->footer();

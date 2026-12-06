@@ -133,6 +133,24 @@ class declaration_line_form extends \moodleform {
     }
 
     /**
+     * Rattache à leur champ les erreurs rendues à l'enregistrement (ligne modifiée ailleurs,
+     * règle vérifiée sous verrou) ; une erreur qui ne vise aucun champ affiché va sous les boutons.
+     *
+     * @param string[] $errors Champ => message, « _line » pour la ligne entière.
+     */
+    public function set_errors(array $errors): void {
+        $mform = $this->_form;
+        foreach ($errors as $fieldid => $message) {
+            $name = self::PREFIX . $fieldid;
+            if ($fieldid === '_line' || !$mform->elementExists($name)) {
+                $name = 'buttonar';
+            }
+            $current = $mform->getElementError($name);
+            $mform->setElementError($name, $current ? $current . ' ' . $message : $message);
+        }
+    }
+
+    /**
      * Contrôle : les règles de la déclaration, sans rien enregistrer.
      *
      * @param array $data Données soumises.

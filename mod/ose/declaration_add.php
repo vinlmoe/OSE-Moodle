@@ -100,7 +100,8 @@ if ($data = $form->get_data()) {
             $incomplete ? \core\output\notification::NOTIFY_WARNING : \core\output\notification::NOTIFY_SUCCESS
         );
     }
-    \core\notification::error(implode(' ', $result->errors));
+    // Chaque erreur sous le champ fautif, comme celles du contrôle du formulaire.
+    $form->set_errors($result->errors);
 }
 
 echo ose_page_header($cm, $context, $title);

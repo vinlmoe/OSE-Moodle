@@ -45,6 +45,18 @@ require_capability('mod/ose:view', $context);
 $campaign = ose_require_campaign($ose, $cm, $campaignid);
 $access = declaration_view::access($context, $campaign, (int) $USER->id, $agentid);
 $agent = $access->agent;
+if (!$agent) {
+    // Sans fiche d'agent dans cette campagne, il n'y a rien à détailler.
+    $PAGE->set_url(new moodle_url('/mod/ose/declaration_calc.php', ['id' => $cm->id, 'campaignid' => $campaign->id,
+        'item' => $item]));
+    $PAGE->set_context($context);
+    $PAGE->set_heading(format_string($course->fullname));
+    $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('calctrace', 'mod_ose'));
+    echo ose_page_header($cm, $context, get_string('calctrace', 'mod_ose'));
+    echo $OUTPUT->notification(get_string('declarationnosheet', 'mod_ose'), 'info');
+    echo $OUTPUT->footer();
+    die();
+}
 if (!in_array($mode, campaign_calculator::MODES, true)) {
     $mode = campaign_calculator::MODE_REALISED;
 }

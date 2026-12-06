@@ -123,6 +123,22 @@ Feature: Agents check, correct, complete and submit their declaration
     And I should not see "Formations suivies"
     And "Save" "button" should not exist
 
+  Scenario: From the landing page, an agent fixes the lines left to do in a single grid
+    Given I am on the "Service statements" "mod_ose > Activity" page logged in as agent1
+    Then I should see "Your declaration: 1 line(s) to confirm and 0 incomplete line(s)."
+    And I should see "Submit your declaration before"
+    When I follow "Process these lines"
+    Then I should see "Lines to confirm or incomplete"
+    And I should see "Physics"
+    And I should not see "Chemistry"
+    And I should see "Changes are only kept once you press \"Save\""
+    When I set the following fields to these values:
+      | Réalisé, line COURS_00002     | Oui  |
+      | Commentaire, line COURS_00002 | Done |
+    And I press "Save"
+    Then I should see "1 line(s) saved."
+    And I should see "Nothing left to confirm or complete."
+
   Scenario: An agent only sees their own lines
     Given I am on the "Service statements" "mod_ose > My declaration" page logged in as agent2
     When I click on "Heures d'enseignement" "link" in the ".nav-tabs" "css_element"

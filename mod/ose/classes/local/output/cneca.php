@@ -277,6 +277,9 @@ class cneca {
 
     /**
      * Édite le tableau conforme d'un agent : code de vérification, empreinte et PDF conservé.
+     * Une édition de mêmes chiffres (même empreinte), dont le PDF est conservé, est reprise telle
+     * quelle : rééditer un tableau inchangé ne multiplie ni les codes de vérification ni les
+     * fichiers, et un export relancé après une panne ne crée pas de doublon.
      *
      * @param \stdClass $campaign Campagne.
      * @param \stdClass $agent Agent.
@@ -287,6 +290,18 @@ class cneca {
         global $DB;
 
         $table = self::for_agent($agent);
+        $context = campaign_manager::context((int) $campaign->oseid);
+        $editions = $DB->get_records(
+            'ose_cneca_edition',
+            ['campaignid' => $campaign->id, 'agentid' => $agent->id, 'hash' => self::hash($table)],
+            'timecreated DESC, id DESC'
+        );
+        $filename = self::filename($campaign, $agent);
+        foreach ($editions as $edition) {
+            if (get_file_storage()->file_exists($context->id, 'mod_ose', self::AREA, $edition->id, '/', $filename)) {
+                return $edition;
+            }
+        }
         do {
             $token = bin2hex(random_bytes(16));
         } while ($DB->record_exists('ose_cneca_edition', ['token' => $token]));
@@ -294,7 +309,6 @@ class cneca {
             'hash' => self::hash($table), 'userid' => $userid, 'timecreated' => time()];
         $edition->id = $DB->insert_record('ose_cneca_edition', $edition);
         $pdf = new \mod_ose\pdf\cneca_pdf($campaign, $agent, $table, $edition);
-        $context = campaign_manager::context((int) $campaign->oseid);
         get_file_storage()->create_file_from_string([
             'contextid' => $context->id, 'component' => 'mod_ose', 'filearea' => self::AREA, 'itemid' => $edition->id,
             'filepath' => '/', 'filename' => self::filename($campaign, $agent), 'userid' => $userid,

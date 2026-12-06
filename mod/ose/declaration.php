@@ -92,7 +92,8 @@ $presenter = (new line_presenter($rules))->with_proofs((int) $context->id);
 
 // Enregistrement de la grille : seules les lignes de la page affichée, seules celles qui ont changé.
 $failed = [];
-if ($access->own && $settings->rubric($tab) && optional_param('save', 0, PARAM_BOOL) && data_submitted() && confirm_sesskey()) {
+$gridtab = $settings->rubric($tab) || $tab === declaration_view::TAB_TODO;
+if ($access->own && $gridtab && optional_param('save', 0, PARAM_BOOL) && data_submitted() && confirm_sesskey()) {
     $posted = isset($_POST['line']) && is_array($_POST['line']) ? clean_param_array($_POST['line'], PARAM_RAW_TRIMMED, true) : [];
     $versions = optional_param_array('version', [], PARAM_INT);
     $saved = 0;
@@ -207,7 +208,8 @@ if ($tab === declaration_view::TAB_SUMMARY) {
 $returnurl = $pageurl->out_as_local_url(false);
 
 if ($tab === declaration_view::TAB_TODO) {
-    // Reste à faire : les lignes à confirmer ou incomplètes de toutes les rubriques.
+    // Reste à faire : les lignes à confirmer ou incomplètes, groupées par rubrique, dans la même
+    // grille que l'onglet de la rubrique : on les corrige ici, sans les ouvrir une à une.
     $statuses = in_array($filter, [line_rules::STATUS_TOCONFIRM, line_rules::STATUS_INCOMPLETE], true) ? [$filter]
         : [line_rules::STATUS_TOCONFIRM, line_rules::STATUS_INCOMPLETE];
     echo $OUTPUT->heading(get_string('todo_' . ($statuses === [$filter] ? $filter : 'all') . '_title', 'mod_ose'), 3);
@@ -218,27 +220,79 @@ if ($tab === declaration_view::TAB_TODO) {
         $inparams + ['campaignid' => $campaign->id, 'agentid' => $agent->id],
         'rubric, ref'
     );
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('lineref', 'mod_ose'), get_string('rubric', 'mod_ose'), get_string('linestate', 'mod_ose'),
-        get_string('actions')];
+    $byrubric = [];
     foreach ($lines as $line) {
-        $rubric = $settings->rubric((string) $line->rubric);
-        if (!$rubric || in_array($line->rubric, $access->hidden, true)) {
-            continue;
+        if ($settings->rubric((string) $line->rubric) && !in_array($line->rubric, $access->hidden, true)) {
+            $byrubric[(string) $line->rubric][] = $line;
         }
-        $table->data[] = [
-            s($line->ref),
-            html_writer::link(new moodle_url('/mod/ose/declaration.php', $base + ['tab' => $line->rubric,
-                'filter' => $line->status]), format_string($rubric['label'])),
-            $OUTPUT->render_from_template('mod_ose/declaration_line_state', $presenter->state($line, $agent)),
-            ose_render_actions([get_string('linedetails', 'mod_ose') => new moodle_url(
-                '/mod/ose/declaration_line.php',
-                $base + ['lineid' => $line->id, 'returnurl' => $returnurl]
-            )]),
-        ];
     }
-    echo $table->data ? html_writer::table($table) : $OUTPUT->notification(get_string('todonone', 'mod_ose'), 'success');
+    if (!$byrubric) {
+        echo $OUTPUT->notification(get_string('todonone', 'mod_ose'), 'success');
+        echo $OUTPUT->footer();
+        die();
+    }
+    $hidden = [];
+    foreach ($listparams + ['sesskey' => sesskey()] as $name => $value) {
+        $hidden[] = ['name' => $name, 'value' => $value];
+    }
+    $anyeditable = false;
+    $grids = [];
+    foreach ($byrubric as $rubricid => $rubriclines) {
+        $rubric = $settings->rubric($rubricid);
+        $inputs = 0;
+        foreach (array_unique(array_column($rubriclines, 'origin')) as $origin) {
+            $inputs = max($inputs, count($rules->editable_fields($rubricid, (string) $origin, $mode)));
+        }
+        // Une rubrique au plus par page de grille : le formulaire reste sous max_input_vars.
+        $perpage = declaration_view::per_page($inputs);
+        $shown = array_slice($rubriclines, 0, $perpage);
+        $columns = [];
+        foreach ($presenter->columns($rubricid) as $column) {
+            $column['header'] = $column['label'];
+            $columns[] = $column;
+        }
+        $rows = [];
+        $editable = false;
+        foreach ($shown as $line) {
+            $actions = [['label' => get_string('linedetails', 'mod_ose'), 'class' => 'btn btn-sm btn-secondary mr-1 mb-1',
+                'url' => (new moodle_url('/mod/ose/declaration_line.php', $base + ['lineid' => $line->id,
+                    'returnurl' => $returnurl]))->out(false)]];
+            $row = $presenter->row(
+                $line,
+                $agent,
+                $mode,
+                $failed[$line->id]['values'] ?? [],
+                $failed[$line->id]['errors'] ?? [],
+                $actions
+            );
+            foreach ($row['cells'] as $cell) {
+                $editable = $editable || $cell['editable'];
+            }
+            $rows[] = $row;
+        }
+        $anyeditable = $anyeditable || $editable;
+        $html = $OUTPUT->heading(format_string($rubric['label']), 4);
+        if (count($rubriclines) > count($shown)) {
+            $html .= html_writer::tag('p', get_string('todomore', 'mod_ose', (object) ['shown' => count($shown),
+                'total' => count($rubriclines)]), ['class' => 'small text-muted']);
+        }
+        $grids[] = $html . $OUTPUT->render_from_template('mod_ose/declaration_grid', [
+            'formurl' => (new moodle_url('/mod/ose/declaration.php'))->out(false),
+            'hidden' => $hidden,
+            'editable' => $editable,
+            'refheader' => get_string('lineref', 'mod_ose'),
+            'eqtdheader' => get_string('eqtd', 'mod_ose'),
+            'columns' => $columns,
+            'rows' => $rows,
+            'colspan' => count($columns) + 4,
+            'cmid' => $cm->id,
+        ]);
+    }
+    if ($anyeditable) {
+        // Une grille par rubrique, chacune avec son bouton : l'enregistrement ne vaut que pour la sienne.
+        echo html_writer::tag('p', get_string('gridunsavedwarning', 'mod_ose'), ['class' => 'small text-muted']);
+    }
+    echo implode('', $grids);
     echo $OUTPUT->footer();
     die();
 }
@@ -337,6 +391,10 @@ if ($rows) {
     $hidden = [];
     foreach ($listparams + ['page' => $page, 'sesskey' => sesskey()] as $name => $value) {
         $hidden[] = ['name' => $name, 'value' => $value];
+    }
+    if ($editable) {
+        // Sans JavaScript, rien ne retient une saisie non enregistrée : on le dit en clair.
+        echo html_writer::tag('p', get_string('gridunsavedwarning', 'mod_ose'), ['class' => 'small text-muted']);
     }
     echo $OUTPUT->render_from_template('mod_ose/declaration_grid', [
         'formurl' => (new moodle_url('/mod/ose/declaration.php'))->out(false),

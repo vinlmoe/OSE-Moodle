@@ -273,6 +273,76 @@ final class notification_test extends \advanced_testcase {
     }
 
     /**
+     * Variables : chaque courriel n'accepte que les siennes (régression : une faute de frappe
+     * partait telle quelle) ; les textes par défaut, en anglais comme en français, s'y tiennent ;
+     * l'aperçu remplace chaque variable par une valeur d'exemple.
+     */
+    public function test_template_placeholders(): void {
+        $this->assertSame(['question'], mailer::unknown_placeholders(mailer::TYPE_REMINDER, 'Bonjour {firstname}, {question}'));
+        $this->assertSame([], mailer::unknown_placeholders(mailer::TYPE_REJECTED, '{source} : {reason} ({url})'));
+        $this->assertSame(['decison'], mailer::unknown_placeholders(mailer::TYPE_CLAIMDECIDED, '{{decison}} {reason}'));
+        try {
+            mailer::save_template($this->ose->id, mailer::TYPE_REMINDER, 'Rappel', 'Bonjour {prenom}');
+            $this->fail('Variable inconnue enregistrée.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:mailplaceholder', $e->errorcode);
+        }
+        $this->assertFalse(mailer::template($this->ose->id, mailer::TYPE_REMINDER)->custom);
+
+        global $CFG;
+        foreach (['en', 'fr'] as $lang) {
+            $string = [];
+            include($CFG->dirroot . '/mod/ose/lang/' . $lang . '/ose.php');
+            foreach (mailer::TEMPLATES as $type) {
+                foreach (['subject', 'body'] as $part) {
+                    $key = 'mail:' . $type . ':' . $part;
+                    $this->assertArrayHasKey($key, $string, $lang);
+                    $this->assertSame([], mailer::unknown_placeholders($type, $string[$key]), $lang . ' ' . $key);
+                }
+            }
+        }
+
+        $this->setUser($this->head);
+        [$subject, $body] = mailer::preview(mailer::TYPE_PLANREFUSED, 'Ligne refusée : {campaign}', '{firstname} {line} {reason}');
+        $this->assertSame('Ligne refusée : ' . get_string('mailsample_campaign', 'mod_ose'), $subject);
+        $this->assertStringStartsWith('Camille ', $body);
+        $this->assertStringContainsString(get_string('mailsample_line', 'mod_ose'), $body);
+        $this->assertStringNotContainsString('{', $body);
+    }
+
+    /**
+     * Un envoi qui lève une exception ne bloque pas la file : il compte comme une tentative et
+     * reste en attente, les suivants partent ; à la dernière tentative, il est abandonné.
+     */
+    public function test_failing_send_is_retried_then_skipped(): void {
+        global $DB;
+
+        $this->campaign = $this->generator->transition($this->campaign, campaign_manager::STATE_COLLECTE);
+        // Une ligne de prévisionnel corrompue (valeur non scalaire) fait échouer la composition du texte.
+        $lineid = $DB->insert_record('ose_plan_line', (object) ['campaignid' => $this->campaign->id, 'planid' => 0,
+            'agentid' => 0, 'rubric' => 'enseignement', 'data' => json_encode(['intitule' => ['corrompu']]), 'origdata' => '',
+            'origin' => 'agent', 'state' => 'rejected', 'reason' => 'Refus', 'deleted' => 0, 'decidedby' => 2,
+            'timedecided' => time(), 'usermodified' => 2, 'timecreated' => time(), 'timemodified' => time()]);
+        mailer::queue($this->campaign, mailer::TYPE_PLANREFUSED, 0, $this->head->id, $lineid);
+        mailer::queue($this->campaign, mailer::TYPE_MANUAL, $this->sourcedef->id, $this->second->id, 7);
+        $this->sink->clear();
+
+        $this->assertSame(1, mailer::send_pending());
+        $this->assertDebuggingCalled();
+        $failed = $DB->get_record('ose_notification', ['type' => mailer::TYPE_PLANREFUSED]);
+        $this->assertSame(mailer::STATUS_PENDING, $failed->status);
+        $this->assertSame(1, (int) $failed->attempts);
+        $this->assertCount(1, $this->received($this->second), 'L\'envoi suivant est parti.');
+
+        for ($attempt = 2; $attempt <= mailer::MAX_ATTEMPTS; $attempt++) {
+            mailer::send_pending();
+            $this->assertDebuggingCalled();
+        }
+        $this->assertSame(mailer::STATUS_SKIPPED, $DB->get_field('ose_notification', 'status', ['id' => $failed->id]));
+        $this->assertSame(0, mailer::send_pending(), 'Abandonné, il ne repart plus.');
+    }
+
+    /**
      * Un destinataire supprimé ne bloque pas la file : son envoi est abandonné.
      */
     public function test_deleted_recipient_is_skipped(): void {

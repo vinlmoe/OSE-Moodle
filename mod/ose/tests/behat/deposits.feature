@@ -161,3 +161,29 @@ Feature: Source collection
     Then I should see "\"Reminder before the due date\" email saved."
     And I should see "Customised" in the "Reminder before the due date" "table_row"
     And I should see "Please deposit {source}"
+    # A placeholder of another email, or a typo, is refused; the preview shows sample values.
+    When I click on "Edit" "link" in the "Reminder before the due date" "table_row"
+    Then I should see "{duedate}"
+    And I should not see "{question}"
+    When I set the field "Subject" to "Please deposit {sourse}"
+    And I press "Save changes"
+    Then I should see "Unknown placeholder(s) for this email: {sourse}."
+    When I set the field "Subject" to "Please deposit {source}"
+    And I set the field "Body" to "Hello {firstname}, {source} is due on {duedate}."
+    And I press "Preview"
+    Then I should see "Please deposit Timetable"
+    And I should see "is due on 15/10/2025"
+
+  Scenario: A depositor cancels a deposit at the preview, and nothing is kept
+    Given I am on the "Service statements" "mod_ose > My deposits" page logged in as head1
+    When I click on "Deposit" "link" in the "Department meetings" "table_row"
+    And I set the field "Or pasted content" to multiline:
+      """
+      Attendees;Duration in hours;DATE;Meeting
+      Bernard Luc;2;10/02/2026;Council
+      """
+    And I press "Read the file"
+    Then I should see "Preview before import"
+    When I press "Cancel this deposit"
+    Then I should see "Deposit cancelled: the file has been removed."
+    And I should see "To deposit" in the "Department meetings" "table_row"
