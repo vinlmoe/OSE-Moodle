@@ -56,7 +56,7 @@
   \large Sécurité, intégrité des données, conformité, tests,\\
   et plan d'amélioration}
 \author{Sébastien Lefebvre}
-\date{Version 1.0 du rapport --- module en version 0.17.1 (2026122100) --- 6 décembre 2026}
+\date{Version 1.1 du rapport --- module en version 0.17.2 (2026122101) --- 6 décembre 2026}
 
 \begin{document}
 
@@ -68,6 +68,7 @@
   Version & Date & Objet \\
   \midrule
   1.0 & 6 décembre 2026 & Première édition, sur la version 0.17.1 du module \\
+  1.1 & 6 décembre 2026 & Suivi des corrections des lots 1 à 7 (version 0.17.2) \\
   \bottomrule
 \end{tabular}
 \end{center}
@@ -558,5 +559,62 @@ la feuille de route de l'audit précédent.
   certifiés. Ils sont à traiter avant toute mise en production, y compris une recette sur
   données réelles ouverte aux agents.
 \end{attention}
+
+%======================================================================
+\section{Suivi des corrections (version 0.17.2)}
+
+Les lots 1 à 7 ont été appliqués dans la version 0.17.2 (2026122101). Chaque correction a son
+test de régression ; le détail est dans \fic{CHANGELOG.md}.
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.6cm} >{\raggedright\arraybackslash}p{6.4cm}
+  >{\raggedright\arraybackslash}p{4.6cm} >{\raggedright\arraybackslash}p{3.2cm}}
+  \toprule
+  Lot & Fait & Reste & Tests \\
+  \midrule
+  \endhead
+  1 & Aide commune \texttt{mod\_ose\textbackslash local\textbackslash atomic} : verrou pris, transaction
+  ouverte, validée, puis verrou rendu ; verrous d'agent réentrants et pris dans l'ordre ; état
+  relu sous le verrou dans la décision, l'arbitrage, la validation d'office, l'appel, la
+  réattribution, la résolution d'un nom, HAL et les connecteurs ; décisions d'une ligne disparue
+  révoquées. \traite{} &
+  Le test à deux connexions simultanées n'est pas écrit : PHPUnit ne tient qu'une connexion. &
+  \fic{atomic_test.php}, \fic{verification_test.php}, \fic{outputs_test.php},
+  \fic{hal_connector_test.php} \\
+  2 & OSE lu par le responsable après sa mise à disposition, sans congés ni motifs ; rubriques
+  confidentielles ; édition CNECA réservée à l'agent et au validateur, réutilisée par
+  empreinte ; tableau de bord sans charge « congés » ; feuille des arbitrages filtrée ; appel
+  en lecture seule ; risque « données personnelles » sur \texttt{viewdashboard}. \traite{} &
+  --- & \fic{outputs_test.php} \\
+  3 & Cellules texte dans \texttt{xlsx\_stream} et \fic{forecast.php} ; apostrophe devant les
+  textes commençant par un opérateur dans les exports dataformat. \traite{} &
+  --- & \fic{spreadsheet_text_test.php} \\
+  4 & Recalculs non confirmés écartés à la clôture et par la tâche ; confirmation refusée ;
+  mise à disposition, appels et corrections CNECA refusés dans une campagne close ; résultats et
+  état des connecteurs sauvegardés (sans le cache). \traite{} &
+  --- & \fic{calc_runtime_test.php}, \fic{backup_restore_test.php} \\
+  5 & File des courriels qui compte la tentative sur exception ; exports « en cours » depuis six
+  heures passés en échec ; mise à disposition et courriels sous le verrou de l'agent, en
+  transaction ; préremplissage qui relit l'état de la campagne. \partiel{} &
+  La mise à disposition reste synchrone, sans tâche ad hoc. &
+  \fic{notification_test.php}, \fic{outputs_test.php}, \fic{prefill_test.php} \\
+  6 & \fic{record.php} : confirmation puis POST pour chaque écriture ; import xlsx de la
+  déclaration appliqué sous verrou après relecture de son état ; plus de clé de session dans les
+  redirections des propositions. \partiel{} &
+  Pas de test automatique qui interdise une clé de session dans un lien ; scénario Behat du
+  dossier permanent à écrire. & --- \\
+  7 & Dates du CHANGELOG ramenées aux publications ; moodle-cs fixé à 3.9 ; BCMath en
+  intégration continue ; chaînes inutilisées retirées ; script en ligne remplacé par
+  \texttt{core/checkbox-toggleall} ; README et INSTALL complétés. \partiel{} &
+  Faux modules \texttt{mod\_stage} et \texttt{mod\_these} pour \fic{activity_test.php}. & --- \\
+  8, 9 & Non commencés. & Rendu, parcours, guides. & --- \\
+  \bottomrule
+\end{longtable}
+
+\paragraph{Pourquoi BCMath en intégration continue.} Le module n'exige pas l'extension BCMath.
+La classe \texttt{mod\_ose\textbackslash local\textbackslash calc\textbackslash decimal} s'en
+sert quand elle est présente, et sinon calcule en entiers exacts par tranches de sept
+chiffres, avec des résultats identiques. Les tests qui comparent les deux calculs
+(\fic{calc_preset_test.php}, \fic{calc_interpreter_test.php}) sont sautés sans l'extension : la
+déclarer dans l'intégration continue les fait réellement jouer.
 
 \end{document}

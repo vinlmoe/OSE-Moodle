@@ -25,7 +25,7 @@ jobs:
       - name: Installer le standard Moodle
         run: |
           composer global config --no-plugins allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
-          composer global require moodlehq/moodle-cs
+          composer global require moodlehq/moodle-cs:^3.9
           echo "$(composer global config bin-dir --absolute --quiet)" >> "$GITHUB_PATH"
 
       - name: phpcs
@@ -93,7 +93,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: pgsql, pdo_pgsql, mysqli, gd, intl, mbstring, soap, zip
+          extensions: pgsql, pdo_pgsql, mysqli, gd, intl, mbstring, soap, zip, bcmath
           # Le compilateur à la volée écrit un avertissement sur la sortie d'erreur, ce qui fait
           # échouer moodle-plugin-ci.
           ini-values: max_input_vars=5000, opcache.jit=disable

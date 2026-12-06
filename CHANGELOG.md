@@ -4,7 +4,16 @@ Toutes les modifications notables du module `mod_ose` sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet suit le
 [versionnage sémantique](https://semver.org/lang/fr/).
 
+Les dates sont celles de la publication. Le numéro technique de `version.php` (`AAAAMMJJNN`) ne
+fait que croître : il a pris de l'avance sur le calendrier et ne peut plus revenir en arrière
+sans bloquer la mise à jour des sites installés. Il ne date donc pas la version.
+
 ## Non publié
+
+## mod_ose 0.17.2 — 2026-12-06
+
+Version 2026122101, alpha. Schéma inchangé. La capacité `mod/ose:viewdashboard` porte le
+risque « données personnelles ».
 
 ### Corrigé
 
@@ -44,6 +53,34 @@ Constats de l'audit technique (`docs/audit/audit-technique/`), tests de régress
   `mod/ose:viewdashboard` porte le risque « données personnelles ».
 - CNECA : éditer de nouveau un tableau dont les chiffres n'ont pas changé rend l'édition
   existante au lieu de mettre un second code de vérification en circulation.
+- Campagne clôturée : un recalcul en attente de confirmation est écarté à la clôture, et ne se
+  confirme plus ensuite ; mise à disposition des OSE, appels (ouverture, réponse, décision) et
+  corrections de la ventilation CNECA y sont refusés.
+- Sauvegarde : avec les données utilisateur, les résultats enregistrés et l'état des
+  connecteurs (décisions HAL, réglages ; pas le cache) suivent. Une campagne clôturée restaurée
+  n'avait plus de résultats, et ne pouvait plus les recalculer.
+- Courriels : un envoi qui échouait par une exception arrêtait la file à chaque passage de la
+  tâche sans jamais compter de tentative. Il compte désormais une tentative, n'empêche plus les
+  suivants, et finit abandonné au plafond.
+- Exports : un export resté « en cours » plus de six heures (processus arrêté) est affiché en
+  échec au lieu de rester en préparation pour toujours.
+- Mise à disposition d'un OSE : l'enregistrement et ses courriels s'écrivent ensemble, sous le
+  verrou de l'agent.
+- Préremplissage : une génération reprise par la tâche après que la campagne a changé d'état
+  n'écrit plus rien ; elle est notée en échec avec la raison.
+- Dossier permanent : suppression, rétablissement, validation et « tout valider » passent par
+  une page de confirmation puis un envoi en POST (les liens portaient la clé de session et
+  écrivaient en GET).
+- Import xlsx d'une déclaration : la confirmation est appliquée sous verrou, en transaction,
+  après avoir relu l'état de l'import ; un double envoi n'ajoute plus deux fois les lignes
+  nouvelles.
+- Propositions du préremplissage : une erreur de saisie réaffiche la confirmation au lieu de
+  rediriger vers une adresse portant la clé de session ; « tout cocher » utilise le module de
+  Moodle au lieu d'un script écrit dans la page.
+
+### Retiré
+
+- Chaînes inutilisées `planstatus`, `planlockedsubmitted` et `planlockedstate`.
 
 ### Documentation
 
@@ -52,8 +89,17 @@ Constats de l'audit technique (`docs/audit/audit-technique/`), tests de régress
 - Audit technique (`docs/audit/audit-technique/`) : sécurité et cloisonnement, intégrité des
   données et concurrence, conformité, tests (PHPUnit joué sur Moodle 4.5 et PostgreSQL),
   suivi de l'audit par acteur et plan d'amélioration en neuf lots.
+- Dates des versions ramenées aux dates de publication ; le numéro technique, qui ne fait que
+  croître, ne date pas la version.
+- `INSTALL.md` et `README.md` : droits du responsable de département, sauvegarde des résultats
+  et des connecteurs, exports interrompus, tableau des tests complété.
 
-## mod_ose 0.17.1 — 2026-12-21
+### Contrôle continu
+
+- `moodlehq/moodle-cs` fixé à la version 3.9 ou plus récente ; extension BCMath installée pour
+  que les tests comparent les deux calculs décimaux (le module n'en a pas besoin).
+
+## mod_ose 0.17.1 — 2026-12-06
 
 Version 2026122100, alpha. Schéma : le champ `corps` de `ose_agent` passe de 50 à 255 caractères.
 
@@ -79,7 +125,7 @@ Défauts révélés par le rejeu du préremplissage 2025-2026 sur les fichiers r
   aucune correspondance n'était demandée et le déplacement n'était pas calculé),
   « id_personne » pour l'identifiant RH.
 
-## mod_ose 0.17.0 — 2026-12-20
+## mod_ose 0.17.0 — 2026-12-06
 
 Version 2026122000, alpha. Schéma : le champ `lines` de `ose_arbitration` devient `verifids`.
 
@@ -93,7 +139,7 @@ Version 2026122000, alpha. Schéma : le champ `lines` de `ose_arbitration` devie
 - Feuille de style sans `!important`, refusé par stylelint : les messages d'erreur d'une ligne ou
   d'une cellule prennent la classe `ose-error-text` au lieu de `text-danger`.
 
-## mod_ose 0.16.1 — 2026-12-19
+## mod_ose 0.16.1 — 2026-12-05
 
 Version 2026121900, alpha.
 
@@ -105,7 +151,7 @@ Version 2026121900, alpha.
   Enseignant comme « gestionnaire et direction » et l'Enseignant non éditeur comme rôle de
   lecture ; le tableau des capacités et celui de la navigation sont complétés.
 
-## mod_ose 0.16.0 — 2026-12-18
+## mod_ose 0.16.0 — 2026-12-05
 
 Version 2026121800, alpha. Schéma : champ `filedby` de `ose_claim`. Nouvelle capacité
 `mod/ose:manageappeals` (gestionnaire ; reprise des droits de `mod/ose:managecampaign`). Nouvelle
@@ -128,7 +174,7 @@ encore lue à défaut.
   la décision revient au gestionnaire (le validateur lit et répond).
 - La clôture de la campagne attend que chaque OSE mis à disposition soit définitif.
 
-## mod_ose 0.15.1 — 2026-12-17
+## mod_ose 0.15.1 — 2026-12-05
 
 Version 2026121700, alpha. Schéma : champs `validated` et `validatedby` de `ose_record` ; à la
 mise à jour, les entrées saisies par la direction, et celles d'un agent qu'elle a déjà modifiées,
@@ -146,7 +192,7 @@ sont marquées validées.
   supprimable par l'agent : seule la direction la met à jour. Une adresse de modification forcée
   renvoie au dossier avec un message.
 
-## mod_ose 0.15.0 — 2026-12-16
+## mod_ose 0.15.0 — 2026-12-05
 
 Version 2026121600, alpha. Schéma : tables `ose_record` et `ose_record_history`. Nouvelle capacité
 `mod/ose:managerecords` (direction ; reprise des droits de `mod/ose:managecampaign`). Nouvelle
@@ -170,7 +216,7 @@ variable du paramétrage `rubriques_permanentes`.
 - La reprise de l'année précédente et le prévisionnel amont ne reprennent plus les rubriques du
   dossier permanent ; « Ajouter une ligne » dans ces rubriques mène au dossier.
 
-## mod_ose 0.14.1 — 2026-12-15
+## mod_ose 0.14.1 — 2026-12-05
 
 Version 2026121500, alpha. Schéma : table `ose_line_change` (changements des sources sur les
 lignes publiées).
@@ -195,7 +241,7 @@ lignes publiées).
 - La suppression d'une activité efface aussi les tables du prévisionnel amont (`ose_plan`,
   `ose_plan_line`).
 
-## mod_ose 0.14.0 — 2026-12-14
+## mod_ose 0.14.0 — 2026-12-05
 
 Version 2026121400, alpha. Pas de changement de schéma. Trois réglages du site s'ajoutent :
 `mod_ose/institution`, `mod_ose/extractlogo` et `mod_ose/watermarklogo`.
@@ -223,7 +269,7 @@ Version 2026121400, alpha. Pas de changement de schéma. Trois réglages du site
   message de débogage ; l'installation de la suite de tests échouait sur ce message. Le schéma
   installé est inchangé.
 
-## mod_ose 0.13.0 — 2026-12-13
+## mod_ose 0.13.0 — 2026-12-05
 
 Version 2026121301, alpha. Schéma : champs `selfdeposit`, `restrictions` et `instructions` des
 sources attendues, `planstate`, `plantime`, `planuser` et `planoptions` des campagnes, tables
@@ -250,7 +296,7 @@ sources attendues, `planstate`, `plantime`, `planuser` et `planoptions` des camp
   direction examinera ; grille de saisie sans codes de source pour l'enseignant.
 - Jeu de paramétrage 2025-2026 : cursus « Master extérieur » (niveau master au CNECA).
 
-## mod_ose 0.12.0 — 2026-12-12
+## mod_ose 0.12.0 — 2026-12-05
 
 Version 2026121200, alpha. Aucune modification du schéma. La charge par type et par nature du
 tableau de bord est enregistrée avec le bilan de chaque agent au prochain recalcul ; d'ici là,
@@ -299,7 +345,7 @@ livré ou saisissez les plafonds en euros, puis ajoutez la variable `ripec_c2_en
 - Téléphone : les champs de la page des missions, les graphiques, les listes de définitions et
   les indicateurs de la déclaration ne débordent plus de l'écran.
 
-## mod_ose 0.11.0 — 2026-12-11
+## mod_ose 0.11.0 — 2026-12-05
 
 Version 2026121100, alpha. La mise à niveau depuis 0.10.0 ajoute à `ose_mission` les colonnes
 `c2points` et `c2group`, et à `ose_mission_agent` les colonnes `share` et `c2points`. Le jeu livré
@@ -316,7 +362,7 @@ paramétrée les reçoit en rechargeant le jeu livré ou en les ajoutant dans so
   agent pour chaque groupe ; synthèse par agent sur la page des missions, dépassements signalés
   au validateur ; export RH par affectation (API dataformat).
 
-## mod_ose 0.10.0 — 2026-12-10
+## mod_ose 0.10.0 — 2026-12-05
 
 Version 2026121000, alpha. La mise à niveau depuis 0.9.0 crée les tables `ose_mission`,
 `ose_mission_agent`, `ose_referent` et `ose_thesis_role`. Le jeu livré 2025-2026 gagne la section
@@ -347,7 +393,7 @@ Tant que la section « Types de formation » est vide, la liste `formations_obli
 - Événements `referents_snapshot_saved` et `theses_snapshot_saved` ; sauvegarde, restauration
   et confidentialité des nouvelles tables et des preuves.
 
-## mod_ose 0.9.0 — 2026-12-09
+## mod_ose 0.9.0 — 2026-12-05
 
 Version 2026120900, alpha. La mise à niveau depuis 0.8.0 crée les tables `ose_export`,
 `ose_individual`, `ose_claim`, `ose_claim_message`, `ose_cneca_edition` et `ose_cneca_fix`, puis
@@ -406,7 +452,7 @@ les ajoutant dans son paramétrage.
   imprimable seulement.
 - Suite testée sur PostgreSQL seulement.
 
-## mod_ose 0.8.0 — 2026-12-08
+## mod_ose 0.8.0 — 2026-12-05
 
 Version 2026120800, alpha. La mise à niveau depuis 0.7.0 crée les tables `ose_verif_agent`,
 `ose_verif_line`, `ose_verif_decision`, `ose_confirm_request` et `ose_arbitration`, puis met en
@@ -458,7 +504,7 @@ déjà paramétrée les reçoit en rechargeant le jeu livré ou en les ajoutant 
 - Le validateur sans déclaration arrive sur la page de la vérification pendant la vérification.
 - Le test des valeurs métier tolère les identifiants de rubrique employés comme clés de table.
 
-## mod_ose 0.7.0 — 2026-12-07
+## mod_ose 0.7.0 — 2026-12-05
 
 Version 2026120700, alpha. La mise à niveau depuis 0.6.0 crée les tables `ose_result`,
 `ose_recalc_run` et `ose_recalc_item`, puis lance, pour chaque campagne qui a des lignes, un
@@ -519,7 +565,7 @@ le fichier de paramétrage `db/presets/2025-2026.json` : les corriger ne demande
 modification du code, et une campagne déjà en cours les reçoit par une nouvelle version de son
 paramétrage, suivie du recalcul complet.
 
-## mod_ose 0.6.0 — 2026-12-06
+## mod_ose 0.6.0 — 2026-12-05
 
 Version 2026120600, alpha. La mise à niveau depuis 0.5.0 ajoute à `ose_line` les champs
 `origdata`, `version`, `status` et `changed`, et crée les tables `ose_line_history` et
@@ -648,7 +694,7 @@ faite devient une proposition acceptée.
 - Le bas de la page de réattribution liste les propositions (en attente d'abord) puis les
   décisions appliquées.
 
-## mod_ose 0.4.1 — 2026-12-05
+## mod_ose 0.4.1 — 2026-12-04
 
 Version 2026120404, alpha. La mise à niveau depuis 0.4.0 crée la table `ose_line_reassign` et
 ajoute la colonne `reassignid` à `ose_source_line` ; aucune donnée existante n'est modifiée.
