@@ -188,10 +188,10 @@ final class referential_test extends \advanced_testcase {
         $content = self::content();
         $content['referential'][4]['text'] = 'forfait';
         $places = \mod_ose\local\config\config_usage::references($content, 'forfait', 'tables');
-        $this->assertSame([['section' => 'referential', 'item' => 'jury', 'field' => 'ref', 'formula' => false]],
-            array_values(array_filter($places, static function (array $place): bool {
-                return $place['section'] === 'referential';
-            })));
+        $inreferential = array_values(array_filter($places, static function (array $place): bool {
+            return $place['section'] === 'referential';
+        }));
+        $this->assertSame([['section' => 'referential', 'item' => 'jury', 'field' => 'ref', 'formula' => false]], $inreferential);
         $renamed = \mod_ose\local\config\config_usage::rename($content, 'types', 'types_bis', 'lists');
         $this->assertSame('types_bis', $renamed['referential'][0]['list']);
         $this->assertSame('forfait', $renamed['referential'][4]['text']);
