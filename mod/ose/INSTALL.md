@@ -103,6 +103,7 @@ qu'elles n'existent pas.
 | Sources | `sources.php` | `mod/ose:managesources` |
 | Préremplissage | `prefill.php` | `mod/ose:prefill` |
 | Prévisionnel amont | `plan_admin.php` | `mod/ose:validateplan` ou `mod/ose:managecampaign` |
+| Déclarations | `declarations.php` | `mod/ose:managecampaign`, `mod/ose:verify` ou `mod/ose:viewall` |
 | Vérification | `verification.php` | `mod/ose:verify` |
 | Mon OSE | `individual.php` | `mod/ose:declare` et fiche d'agent dans la campagne |
 | Bilan et sorties | `bilan.php` | `mod/ose:export` ou `mod/ose:verify` |
@@ -112,8 +113,10 @@ qu'elles n'existent pas.
 | Administration | `administration.php` | `mod/ose:managecampaign` ou `mod/ose:managehr` |
 
 À l'ouverture de l'activité, chacun arrive sur sa page : le gestionnaire sur le suivi de la
-campagne (il y retrouve les gestes de la direction), la personne en lecture sur les tableaux de
-bord, l'agent sur sa déclaration. Pendant la
+campagne, qui commence par « Mes actions » (ce qui l'attend, le plus pressant d'abord, chaque
+ligne menant à la liste déjà filtrée), la personne en lecture sur les tableaux de bord, l'agent
+sur sa déclaration, où un encadré lui signale les sources qu'il doit déposer et les déclarations
+de son département s'il en est responsable. Pendant la
 vérification et jusqu'à la clôture, le validateur (`mod/ose:verify`) qui n'a pas de
 déclaration arrive sur la page de la vérification.
 
@@ -126,14 +129,20 @@ déclaration arrive sur la page de la vérification.
 3. **Activité.** Ajouter une activité « OSE » au cours. Une seule instance suffit pour
    l'établissement : elle contient toutes les campagnes successives, et les reprises d'une année
    sur l'autre exigent qu'elles partagent le même espace. Ne pas créer une instance par année.
-4. **Première campagne.** Depuis l'activité, « Nouvelle campagne » ouvre un assistant en quatre
+4. **Première campagne.** Depuis l'activité, « Nouvelle campagne » ouvre un assistant en cinq
    étapes : libellé et dates de l'année universitaire, échéances ; barèmes et listes ;
-   référentiels ; données d'amorçage. Les trois dernières étapes proposent de reprendre la
-   campagne précédente ; pour une première campagne il n'y a rien à reprendre. Les reprises qui
+   référentiels ; données d'amorçage (missions et réglages des connecteurs compris) ;
+   récapitulatif de ce qui va être créé et repris, avant le bouton « Créer la campagne ». Les
+   étapes 2 à 4 proposent de reprendre la campagne précédente ; pour une première campagne il
+   n'y a rien à reprendre. Tant que le fuseau horaire du site n'est pas imposé
+   (`forcetimezone`), l'assistant le rappelle : les dates d'une campagne sont des jours. Les reprises qui
    dépendent d'étapes à venir du module sont affichées mais non disponibles.
 5. **Faire avancer la campagne.** La page « Suivi de la campagne » montre la frise des états,
-   les compteurs et les transitions permises. Chaque transition passe par une page de
-   confirmation ; un retour en arrière exige un motif, consigné au journal. Une seule campagne
+   « Mes actions », les échéances (une échéance dépassée est signalée en toutes lettres), les
+   compteurs et les transitions permises. Une transition entravée (déclarations non soumises,
+   vérification inachevée…) reste visible, désactivée, avec son motif. Chaque transition passe
+   par une page de confirmation qui annonce ses effets ; un retour en arrière exige un motif,
+   consigné au journal. Une seule campagne
    peut se trouver entre la collecte et la vérification à un instant donné.
 
 ### États d'une campagne
@@ -401,13 +410,20 @@ tables, agrégats (critères, nombre de lignes, valeur) et version du paramétra
 2. Le **banc d'essai** calcule une formule sur des valeurs d'exemple (`identifiant = valeur`, une
    par ligne) et affiche le résultat et le détail du calcul : valeurs utilisées, lectures de
    tables.
-3. « Simuler et enregistrer » affiche les différences du brouillon et la **simulation** sur la
-   campagne : agents et indicateurs dont le résultat changerait, écart total. Tant que les lignes
-   de déclaration n'existent pas, la simulation porte sur les indicateurs de synthèse calculables
-   à partir des données des agents.
+3. « Simuler et enregistrer » affiche les différences du brouillon et la **simulation à blanc**
+   sur la campagne, sans rien écrire : lignes de déclaration dont l'eqTD ou l'état changerait,
+   écart total des eqTD, indicateurs des trois jeux (initial, déclaré, validé) et agents aux plus
+   forts écarts. Un agent qui n'a encore aucune ligne est comparé sur sa situation seule
+   (obligation, plafonds et autres indicateurs calculables sans ligne). Les agents sont lus un à
+   un : la mémoire ne dépend pas de la taille de la campagne.
 4. « Enregistrer cette version » crée une **version** : auteur, date, motif, différences. Les
-   versions précédentes restent consultables en lecture seule depuis l'onglet « Versions », et
-   exportables en JSON.
+   versions précédentes restent consultables en lecture seule depuis l'onglet « Versions »,
+   exportables en JSON, comparables deux à deux, et restaurables : la restauration charge la
+   version dans le brouillon, qui repasse par la simulation.
+5. Avant de supprimer une variable, une table ou une liste, la page dit où elle est employée
+   (formules, rubriques, autres paramètres) ; « Renommer partout » change un identifiant dans
+   toutes les formules qui l'emploient. Chaque fonction du langage a sa fiche, et le banc d'essai
+   peut partir d'une ligne réelle de la campagne.
 
 À partir de l'état « Déclaration », un motif est obligatoire et l'enregistrement est consigné au
 journal comme appelant le recalcul de la campagne. Une campagne clôturée garde la version qui a
@@ -694,6 +710,7 @@ publications, agents toujours contrôlés par auteur.
 |---|---|---|
 | `\mod_ose\task\sync_hyperplanning` | chaque nuit, vers 3 h | Synchronise l'emploi du temps |
 | `\mod_ose\task\sync_hal` | chaque nuit, vers 4 h | Synchronise les publications |
+| `\mod_ose\task\purge_exports` | chaque heure | Déclare échoués les exports bloqués et supprime les exports anciens (section 17) |
 
 Elles ne traitent que les campagnes en collecte ou en contrôle, ne font rien tant que le
 connecteur n'est pas réglé, et se désactivent dans l'administration du site (Serveur → Tâches
@@ -1106,6 +1123,7 @@ clôture). Page « Prévisionnel amont » (`plan_admin.php`, `mod/ose:managecamp
   lignes de la campagne précédente annoncées au prévisionnel (`champs_previsionnel` à « Oui ») et
   celles des rubriques reprises d'une année sur l'autre (coordination, visites, formations,
   expertises). La date de l'an passé n'est pas reprise. Relancé, il n'ajoute que ce qui manque.
+  Une page de confirmation dit, avant d'écrire, combien d'agents il touche.
 - **Saisie** (« Mon prévisionnel », `plan.php`) : l'enseignant ajoute, modifie ou supprime des
   lignes dans les rubriques du paramétrage, sans les champs de réalisation ni de prévisionnel, voit
   l'eqTD prévu, puis soumet. Une proposition de l'administration rendue à ses valeurs d'origine
@@ -1278,6 +1296,11 @@ paiement.
   à la page d'où l'on vient. Une décision en lot ou de groupe passe par une page de
   confirmation (`verify_bulk.php`) qui donne le nombre de lignes, l'effet en eqTD et les lignes
   qui gardent leur décision propre.
+- **Agents prêts** (`verify_ready.php`) : agents dont toutes les lignes sont décidées, filtrés
+  par département ; validation d'une sélection ou de tous les agents du filtre
+  (`verify_validate.php`), après une page de confirmation qui en donne le nombre. Un agent dont
+  une ligne a changé entre l'affichage et l'envoi est refusé, et nommé. Depuis la page d'un
+  agent, « Agent suivant » enchaîne, et une validation mène au prochain agent prêt.
 - **Historique des décisions** (`verify_history.php`) et **demandes de confirmation**
   (`verify_requests.php`) : consultables et exportables, jamais modifiables.
 
@@ -1424,6 +1447,11 @@ publications HAL non déclarées proposées), tableau CNECA et réclamations. Le
 un conteneur `table-responsive`. Le PDF (`?format=pdf`, classe `mod_ose\pdf\ose_pdf`) imprime
 les mêmes blocs ; un test compare ses chiffres à ceux de la page.
 
+La mise à disposition (`individual_publish.php`) d'un département ou de l'établissement est
+confiée à la tâche ad hoc `publish_individuals` : la page suit son avancement (table
+`ose_publish_run`), et une mise à disposition interrompue par une panne reprend où elle s'était
+arrêtée, sans renvoyer de notification à un agent déjà prévenu.
+
 Logo et mentions des PDF : Administration du site › Plugins › Modules d'activité › OSE
 (`mod_ose/pdflogo`, zone de fichiers ; `mod_ose/pdfmentions`).
 
@@ -1521,10 +1549,12 @@ le PDF et la version imprimable.
 
 ## 16. Tableaux de bord
 
-`dashboard.php`, trois onglets ; la bascule eqTD / % et le département sont des paramètres
+`dashboard.php`, quatre onglets ; la bascule eqTD / % et le département sont des paramètres
 d'URL ; chaque graphique est doublé de son tableau, chaque tableau s'exporte par l'API
 dataformat.
 
+- Avancement : déclarations publiées, soumises, vérifiées et validées par département,
+  filtrables par statut d'agent, comparées à la campagne précédente.
 - Par département (direction ; un responsable de département voit les siens) : enseignants,
   heures retenues, obligation, heures à payer ; charge par type (sous plafond, congés, non
   vérifiées, formation continue `circuit_fc`, TC été, surcharge RH `circuit_surcharge`, autres
@@ -1550,6 +1580,13 @@ annuels HTML des enseignants-chercheurs (zip : un extrait par agent des statuts 
 (100), il est préparé par la tâche ad hoc `generate_export`. Les fichiers sont écrits en flux
 (OpenSpout), un agent à la fois : l'export de 300 agents prend environ 8 Mo de mémoire. Le
 téléchargement passe par `ose_pluginfile`, qui vérifie la capacité.
+
+Un export encore en attente ou en cours au-delà de `mod_ose/exporttimeout` minutes (réglage du
+site) est déclaré échoué ; il se relance d'un bouton. La tâche planifiée `purge_exports` supprime,
+avec leur fichier, les exports prêts ou échoués plus anciens que `mod_ose/exportretentiondays`
+jours (0 : tout conserver) ; les éditions CNECA et leurs codes de vérification sont gardées.
+L'archive des tableaux CNECA reprend une édition existante quand les chiffres de l'agent n'ont
+pas changé, au lieu d'en créer une nouvelle.
 
 Événements : `bilan_exported`, `individual_published`, `individual_viewed`, `cneca_issued`,
 `claim_opened`, `claim_decided`.
@@ -1789,6 +1826,12 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/behat/outputs.feature` | Un agent ne voit son OSE qu'une fois mis à disposition, le lit et télécharge son PDF ; un gestionnaire consulte le bilan et l'exporte |
 | `tests/activity_test.php` | Formation obligatoire réalisée dans l'OSE individuel ; preuve de l'agent manquante puis versée ; lot S13 en lignes de formation à preuve versée ; deux affectations de mission en deux lignes préremplies avec leurs eqTD ; quotes-parts (eqTD et points C2 au prorata, valeur saisie prioritaire, quote-part refusée hors de ]0 ; 100], somme au-delà de 100 %), RIPEC C2 (plafond le plus élevé des groupes de l'agent, montant plafonné, enveloppe répartie au prorata des points avec report de ce que les plafonds retiennent, reliquat), export RH, quote-part dans la ligne préremplie ; reprise des missions ; instantané des référents sur deux activités `mod_stage`, rejoué sans nouveau lot, enseignant sans fiche signalé ; thèses filtrées par période et état minimal, titre confidentiel non copié ; confidentialité ; services web refusés à un tiers |
 | `tests/behat/activities.feature` | Un gestionnaire constitue le catalogue des missions, affecte deux agents (eqTD par défaut et accordé), verse au préremplissage puis rejoue sans nouveau lot ; une mission partagée à 60/40 donne eqTD, points C2 et montant par quote-part, un montant au-delà du plafond G1 est ramené à 18 000 € ; tableaux partagés vides puis onglet des thèses ; un agent ne voit que ses lignes et n'atteint pas les missions |
+| `tests/campaign_counters_test.php` | Compteurs d'une campagne ; « Mes actions » du gestionnaire par priorité, chacune avec sa liste filtrée ; échéances dépassées ; transitions entravées et leur motif ; impacts annoncés avant une transition ; liste des déclarations filtrée |
+| `tests/individual_publisher_test.php` | Mise à disposition des OSE individuels en tâche ad hoc : file, traitement, reprise après une panne sans double envoi, refus tant que la campagne n'est pas validée ; totaux du bilan |
+| `tests/verification_scale_test.php` | Liste des agents prêts et enchaînement d'un agent au suivant ; validation en lot refusée pour un agent changé entre l'affichage et l'envoi ; validation forcée sur les lignes affichées ; réponse refusée après la clôture ; relance de toutes les demandes ; verrous réentrants ; mise à jour conditionnelle de la déclaration |
+| `tests/behat/campaign_actions.feature` | Le gestionnaire ouvre une action en attente depuis sa page d'arrivée ; une transition entravée dit pourquoi, une transition possible annonce ses effets |
+| `tests/behat/verification_bulk.feature` | Le validateur valide une sélection puis tous les agents prêts du filtre ; il passe à l'agent suivant et, après une validation, arrive sur le prochain agent prêt |
+| `tests/behat/plan.feature` | Le préremplissage du prévisionnel amont passe par une confirmation qui dit combien d'agents il touche ; annulé, il n'écrit rien |
 
 Les scénarios Behat n'utilisent pas JavaScript, sauf celui marqué `@javascript` dans
 `declaration.feature`, qui demande un navigateur.

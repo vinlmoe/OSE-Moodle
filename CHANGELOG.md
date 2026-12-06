@@ -13,7 +13,64 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## mod_ose 0.17.0 — 2026-12-20
 
-Version 2026122000, alpha. Schéma : le champ `lines` de `ose_arbitration` devient `verifids`.
+Version 2026122001, alpha. Corrections issues de l'audit par acteur. Schéma : le champ `lines` de
+`ose_arbitration` devient `verifids` (étape 2026122000) ; nouvelle table `ose_publish_run`
+(mises à disposition des OSE individuels en tâche de fond), champ `timestarted` et index
+`state`-`timecreated` de `ose_export` (étape 2026122001). Nouvelle tâche ad hoc
+`publish_individuals` ; nouvelle tâche planifiée `purge_exports`. Nouveaux réglages du site
+`exporttimeout` et `exportretentiondays`.
+
+### Ajouté
+
+- Gestionnaire : page d'arrivée « Mes actions », classées par priorité, chacune menant à la
+  liste déjà filtrée ; échéances dépassées signalées ; transitions entravées désactivées avec
+  leur motif et l'impact annoncé avant confirmation.
+- Vérification : liste des agents prêts à valider, validation en lot confirmée, enchaînement
+  d'un agent au suivant, refus explicite quand un autre vérificateur a agi entre-temps.
+- OSE individuels : mise à disposition en tâche de fond, suivie, reprenable après une panne
+  sans double envoi.
+- Sources : propositions de rapprochement des noms acceptées d'un clic quand elles sont
+  uniques, passage au dépôt suivant, génération confirmée.
+- Agent : page d'arrivée « Ma déclaration » avec le reste à faire dans la grille et
+  l'historique complet de ses lignes ; prévisionnel avec rappel, soumission confirmée et motif
+  du retour.
+- Courriels : réouverture de la déclaration, réponse et décision d'un appel, prévisionnel
+  rendu ou refusé ; variables propres à chaque courriel et aperçu dans la page « Courriels ».
+- Paramétrage : simulation à blanc d'une version sur les lignes et les résultats de la
+  campagne, y compris pour les agents qui n'ont encore aucune ligne ; restauration et
+  comparaison des versions ; avertissement d'emploi avant la suppression d'une variable et
+  renommage partout ; fiches des fonctions et banc d'essai sur une ligne réelle.
+- Tableaux de bord : onglet « Avancement », filtre par statut, comparaison avec l'année
+  précédente, agrégats par département.
+- Nouvelle année : assistant en cinq étapes, récapitulatif avant création, reprise des missions
+  et des réglages de connecteurs, rappel du fuseau horaire du site.
+- Exports : un export bloqué au-delà du délai réglable est déclaré échoué et peut être relancé ;
+  les fichiers anciens sont purgés par une tâche planifiée.
+- Prévisionnel amont : le préremplissage passe par une page de confirmation qui dit combien
+  d'agents il touche.
+
+### Modifié
+
+- La direction (rôle Enseignant) voit et règle tout ; les restrictions ne portent que sur le
+  responsable de département et sur les agents entre eux : un responsable lit les OSE
+  individuels, le tableau CNECA et les appels de son département seulement.
+- Toutes les écritures passent par POST avec `sesskey` ; les actions en lot passent par une
+  confirmation qui dit sur combien de lignes elles portent ; chaque action revient à la page
+  appelante.
+- Bilan, arbitrages et appels : filtres, tri et pagination comme les autres listes.
+- Agents : statut et campus choisis dans les listes de la campagne ; l'aperçu d'un import
+  montre l'ancienne et la nouvelle valeur.
+- Missions : formulaires `moodleform`, suppression confirmée avec le nombre d'affectations,
+  eqTD décimal.
+- CNECA : l'archive reprend les éditions dont les chiffres n'ont pas changé au lieu de les
+  régénérer.
+- Administration : liens vers les règles d'emploi du temps, la revue HAL et les versions du
+  paramétrage.
+
+### Supprimé
+
+- Chaînes de langue inutilisées : `pendingactions`, `pendingbatches`, `planstatus`,
+  `planlockedstate`, `planlockedsubmitted`.
 
 ### Corrigé
 
@@ -24,6 +81,7 @@ Version 2026122000, alpha. Schéma : le champ `lines` de `ose_arbitration` devie
   sous le `Gruntfile` de Moodle.
 - Feuille de style sans `!important`, refusé par stylelint : les messages d'erreur d'une ligne ou
   d'une cellule prennent la classe `ose-error-text` au lieu de `text-danger`.
+- Générateur de tests : une déclaration soumise compte une soumission, comme dans l'interface.
 
 ## mod_ose 0.16.1 — 2026-12-19
 
