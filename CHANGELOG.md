@@ -11,6 +11,42 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 - Audit du code par acteur (`docs/audit/audit-acteurs/`) : constats sur les parcours de l'agent,
   du gestionnaire, de la direction et de l'administrateur, fiabilité technique, feuille de route.
 
+## mod_ose 0.21.0 — 2026-12-06
+
+Version 2026122005, alpha. Justificatif de mission ; plus d'ajustement global ; la surcharge RH
+est un contexte de décompte.
+
+### Schéma
+
+- `ose_mission.proofmode` : justificatif exigé (vide, `letter`, `activity`, `either`).
+- `ose_line.proofnote` : description de l'activité qui justifie une mission.
+
+### Ajouté
+
+- Justificatif de mission : chaque mission du catalogue peut exiger la lettre de mission, une
+  description de l'activité réalisée, ou l'une ou l'autre. L'agent le verse depuis le détail de sa
+  ligne ; tant qu'il manque, la ligne porte « Preuve manquante », n'est jamais validée d'office et
+  ne peut pas être validée par le validateur (seule ou en groupe), qui peut la refuser, demander
+  une confirmation ou verser le justificatif lui-même. La validation d'office est rejouée dès que
+  le justificatif est versé.
+- Le justificatif exigé suit la mission dans la reprise de la campagne précédente et dans la
+  sauvegarde ; la description de l'activité suit la ligne dans la sauvegarde et dans l'export des
+  données personnelles.
+
+### Modifié
+
+- Plus d'ajustement global : l'arbitrage « Ligne d'ajustement » n'est plus proposé et est refusé
+  à l'enregistrement ; le paramètre `rubrique_ajustement` disparaît du préréglage. Les arbitrages
+  d'ajustement déjà enregistrés restent au registre.
+- P4 : chaque séance signalée retenue devient sa propre ligne d'enseignement prévue (cursus,
+  intitulé, date, heures, type d'heure, contexte `contexte_defaut`, réalisé `realise_defaut`), dont
+  l'eqTD est calculé par le barème. La grille de l'arbitrage par règle liste les séances à cocher.
+- P2 : la surcharge RH est un contexte de décompte (`contexte_surcharge`), pas seulement une
+  activité clinique. L'arbitrage par règle liste, pour chaque agent, ses lignes de ce contexte,
+  quel que soit le service, même sans proposition du préremplissage ; le repère clinique reste
+  une aide. Un agent déjà arbitré reste dans la grille pour que sa décision se reprenne.
+- Classeur de l'arbitrage par règle : la colonne « Intitulé » disparaît.
+
 ## mod_ose 0.20.0 — 2026-12-06
 
 Version 2026122004, alpha. Arbitrage par règle entièrement modifiable, export et import Excel. Pas

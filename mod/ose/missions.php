@@ -155,6 +155,7 @@ $missionform->set_data($params + ['missionid' => $editing->id ?? 0] + ($editing 
     'missiondescription' => $editing->description,
     'missionc2points' => decimal::format($editing->c2points, 4),
     'missionc2group' => (string) $editing->c2group,
+    'missionproofmode' => (string) $editing->proofmode,
 ] : []));
 if (!$closed && $missionform->is_cancelled()) {
     redirect($pageurl);
@@ -163,7 +164,7 @@ if (!$closed && ($data = $missionform->get_data())) {
     try {
         mission_manager::save_mission($campaign, ['id' => (int) $data->missionid, 'label' => $data->missionlabel,
             'eqtd' => $data->missioneqtd, 'description' => $data->missiondescription, 'c2points' => $data->missionc2points,
-            'c2group' => $data->missionc2group], (int) $USER->id);
+            'c2group' => $data->missionc2group, 'proofmode' => $data->missionproofmode], (int) $USER->id);
     } catch (moodle_exception $error) {
         redirect($pageurl, $error->getMessage(), null, notification::NOTIFY_ERROR);
     }
@@ -261,8 +262,8 @@ if ($missions) {
     $table->attributes['class'] = 'generaltable ose-missions';
     $table->head = [get_string('missionlabel', 'mod_ose'), get_string('missioneqtd', 'mod_ose'),
         get_string('missionc2points', 'mod_ose'), get_string('missionc2group', 'mod_ose'),
-        get_string('missiondescription', 'mod_ose'), get_string('missionagents', 'mod_ose'),
-        get_string('missionshares', 'mod_ose'), get_string('actions')];
+        get_string('missiondescription', 'mod_ose'), get_string('missionproofmode', 'mod_ose'),
+        get_string('missionagents', 'mod_ose'), get_string('missionshares', 'mod_ose'), get_string('actions')];
     $counts = [];
     foreach (mission_manager::assignments((int) $campaign->id) as $assignment) {
         $counts[$assignment->missionid] = ($counts[$assignment->missionid] ?? 0) + 1;
@@ -293,6 +294,7 @@ if ($missions) {
             $mission->c2points === null ? '–' : decimal::format($mission->c2points, 4),
             s((string) $mission->c2group),
             s($mission->description),
+            get_string('missionproofmode_' . ($mission->proofmode !== '' ? $mission->proofmode : 'none'), 'mod_ose'),
             (int) ($counts[$mission->id] ?? 0),
             $sharecell($shares[$mission->id] ?? null),
             $actions,

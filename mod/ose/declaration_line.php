@@ -98,23 +98,38 @@ if ($action === 'delete') {
     die();
 }
 
-// Preuve de formation versée par l'agent : enregistrée à part des valeurs de la ligne.
+// Preuve de formation ou justificatif de mission versé par l'agent : enregistré à part des valeurs
+// de la ligne, qui restent celles de la déclaration.
 $proofform = null;
 if (proof::expected($settings, $line) && proof::can_manage($context, $agent, (int) $USER->id)) {
-    $proofform = new line_proof_form($pageurl);
-    $draftid = file_get_submitted_draft_itemid('proof_filemanager');
-    file_prepare_draft_area($draftid, $context->id, 'mod_ose', proof::AREA, $line->id, line_proof_form::options());
-    $proofform->set_data(['id' => $cm->id, 'campaignid' => $campaign->id, 'agentid' => $access->own ? 0 : $agent->id,
-        'lineid' => $line->id, 'returnurl' => $returnurl->out_as_local_url(false), 'proof_filemanager' => $draftid]);
+    [$acceptfiles, $acceptnote] = proof::accepts($settings, $line);
+    $ismission = proof::mission_mode($line) !== proof::MISSION_NONE;
+    $proofform = new line_proof_form($pageurl, ['files' => $acceptfiles, 'note' => $acceptnote, 'mission' => $ismission]);
+    $proofdefaults = ['id' => $cm->id, 'campaignid' => $campaign->id, 'agentid' => $access->own ? 0 : $agent->id,
+        'lineid' => $line->id, 'returnurl' => $returnurl->out_as_local_url(false), 'proofnote' => (string) $line->proofnote];
+    if ($acceptfiles) {
+        $draftid = file_get_submitted_draft_itemid('proof_filemanager');
+        file_prepare_draft_area($draftid, $context->id, 'mod_ose', proof::AREA, $line->id, line_proof_form::options());
+        $proofdefaults['proof_filemanager'] = $draftid;
+    }
+    $proofform->set_data($proofdefaults);
     if (optional_param('proofsave', 0, PARAM_INT) && ($proofdata = $proofform->get_data())) {
-        file_save_draft_area_files(
-            $proofdata->proof_filemanager,
-            $context->id,
-            'mod_ose',
-            proof::AREA,
-            $line->id,
-            line_proof_form::options()
-        );
+        if ($ismission) {
+            \mod_ose\local\campaign_manager::require_not_closed($campaign);
+        }
+        if ($acceptfiles) {
+            file_save_draft_area_files(
+                $proofdata->proof_filemanager,
+                $context->id,
+                'mod_ose',
+                proof::AREA,
+                $line->id,
+                line_proof_form::options()
+            );
+        }
+        if ($acceptnote) {
+            $DB->set_field('ose_line', 'proofnote', trim((string) ($proofdata->proofnote ?? '')), ['id' => $line->id]);
+        }
         \mod_ose\local\journal::add(
             (int) $ose->id,
             (int) $campaign->id,
@@ -123,6 +138,10 @@ if (proof::expected($settings, $line) && proof::can_manage($context, $agent, (in
             (int) $line->id,
             ['ref' => $line->ref]
         );
+        if ($ismission && \mod_ose\local\verification\verification_manager::writable($campaign)) {
+            // Le justificatif lève, ou rétablit, le blocage de la validation d'office de la ligne.
+            \mod_ose\local\verification\verification_manager::refresh_agent((int) $campaign->id, (int) $agent->id);
+        }
         redirect($pageurl, get_string('proofsaved', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
     }
 }
@@ -208,11 +227,16 @@ if ($form) {
     $form->display();
 }
 
-// Preuve de formation : versée par l'agent, ou réputée versée par une attestation déposée.
+// Preuve de formation (versée par l'agent, ou réputée versée par une attestation déposée) ou
+// justificatif de mission.
 $withfiles = proof::lines_with_files((int) $context->id);
 $proofhtml = proof::html($context, $settings, $line, $withfiles);
 if ($proofhtml !== '') {
-    echo $OUTPUT->heading(get_string('proofheading', 'mod_ose'), 3);
+    $missionproof = proof::mission_mode($line) !== proof::MISSION_NONE;
+    echo $OUTPUT->heading(get_string($missionproof ? 'proofheadingmission' : 'proofheading', 'mod_ose'), 3);
+    if ($missionproof) {
+        echo $OUTPUT->notification(get_string('proofmission_' . proof::mission_mode($line), 'mod_ose'), 'info', false);
+    }
     echo html_writer::div($proofhtml, 'mb-2');
     if ($proofform) {
         $proofform->display();

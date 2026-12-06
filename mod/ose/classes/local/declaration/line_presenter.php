@@ -53,7 +53,7 @@ class line_presenter {
     }
 
     /**
-     * Badge de preuve d'une ligne de formation, s'il y a lieu.
+     * Badge de preuve d'une ligne de formation ou de justificatif d'une mission, s'il y a lieu.
      *
      * @param \stdClass $line Ligne.
      * @return array|null {label, class}
@@ -69,7 +69,7 @@ class line_presenter {
         if (!\mod_ose\local\activity\proof::expected($settings, $line)) {
             return null;
         }
-        return empty($this->withfiles[(int) $line->id])
+        return \mod_ose\local\activity\proof::missing($settings, $line, $this->withfiles)
             ? ['label' => get_string('proofmissing', 'mod_ose'), 'class' => 'badge-warning']
             : ['label' => get_string('proofgiven', 'mod_ose'), 'class' => 'badge-success'];
     }

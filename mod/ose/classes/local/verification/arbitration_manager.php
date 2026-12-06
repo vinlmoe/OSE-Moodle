@@ -41,7 +41,6 @@ class arbitration_manager {
      * - convert : lines, type ;
      * - replace : lines, rubric, values, circuit ;
      * - reclass : lines, circuit ;
-     * - adjust : eqtd (signé), label, circuit ;
      * - force : lines, action (validate ou refuse), circuit.
      *
      * @param \stdClass $campaign Campagne.
@@ -68,7 +67,7 @@ class arbitration_manager {
         global $DB;
 
         verification_manager::require_writable($campaign);
-        if (!in_array($type, vocabulary::ARBITRATIONS, true)) {
+        if (!in_array($type, vocabulary::ARBITRATIONS, true) || in_array($type, vocabulary::ARBITRATIONS_RETIRED, true)) {
             throw new \moodle_exception('error:verifarbitration', 'mod_ose');
         }
         if (trim($reason) === '') {
@@ -126,25 +125,6 @@ class arbitration_manager {
                 $arbitration->rubric = $line['rubric'];
                 $arbitration->data = json_encode($line['data']);
                 $arbitration->circuit = self::circuit($tools, $tools->settings->text('circuit_surcharge'));
-                break;
-            case vocabulary::ARBITRATION_ADJUST:
-                $value = decimal::of((string) ($params['eqtd'] ?? ''));
-                $rubric = $tools->settings->text('rubrique_ajustement');
-                $base = $tools->classifier->base_field($rubric);
-                if (!$value || $base === '') {
-                    throw new \moodle_exception('error:verifbase', 'mod_ose');
-                }
-                $values = [$base => $value->to_string()];
-                $label = trim((string) ($params['label'] ?? ''));
-                foreach ($tools->settings->rubric($rubric)['fields'] ?? [] as $field) {
-                    if ($label !== '' && $field['type'] === 'text' && $field['id'] !== $base) {
-                        $values[$field['id']] = $label;
-                        break;
-                    }
-                }
-                $arbitration->rubric = $rubric;
-                $arbitration->data = json_encode($values);
-                $arbitration->circuit = self::circuit($tools, (string) ($params['circuit'] ?? $tools->default));
                 break;
             case vocabulary::ARBITRATION_LEAVE:
                 $value = decimal::of((string) ($params['eqtd'] ?? ''));

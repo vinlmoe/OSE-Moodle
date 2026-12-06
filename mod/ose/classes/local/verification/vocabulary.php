@@ -227,7 +227,11 @@ class vocabulary {
     /** Arbitrage : circuit de financement reclassé. */
     const ARBITRATION_RECLASS = 'reclass';
 
-    /** Arbitrage : ligne d'ajustement positive ou négative. */
+    /**
+     * Arbitrage : ligne d'ajustement positive ou négative. Retiré : chaque ligne doit être prévue,
+     * aucun total ne se corrige par une ligne globale. Le type ne sert plus qu'à lire et annuler les
+     * arbitrages déjà enregistrés.
+     */
     const ARBITRATION_ADJUST = 'adjust';
 
     /** Arbitrage : validation ou refus forcé d'une ligne. */
@@ -237,6 +241,9 @@ class vocabulary {
     const ARBITRATIONS = [self::ARBITRATION_MANUAL, self::ARBITRATION_LEAVE, self::ARBITRATION_SURCHARGE,
         self::ARBITRATION_CONVERT, self::ARBITRATION_REPLACE, self::ARBITRATION_RECLASS, self::ARBITRATION_ADJUST,
         self::ARBITRATION_FORCE];
+
+    /** Types d'arbitrage qui ne s'enregistrent plus. */
+    const ARBITRATIONS_RETIRED = [self::ARBITRATION_ADJUST];
 
     /** Arbitrages qui créent une ligne. */
     const ARBITRATIONS_WITH_LINE = [self::ARBITRATION_MANUAL, self::ARBITRATION_SURCHARGE, self::ARBITRATION_REPLACE,

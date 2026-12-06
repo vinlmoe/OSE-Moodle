@@ -27,13 +27,13 @@
     * hidden - Liste de {name, value} : champs cachés (paramètres de la page, sesskey, étape).
     * batch - Saisie possible.
     * hasvalue - La règle demande une valeur ; valueheader - son intitulé.
-    * haslines - La règle porte sur des lignes en vérification.
-    * istarget - La règle a un type cible (P3) ; islabel - un intitulé de ligne d'ajustement (P4).
+    * istarget - La règle a un type cible (P3).
+    * haslines - La règle porte sur des lignes cochées : lignes en vérification (P2, P3) ou séances signalées (P4).
     * commonreason - Motif commun saisi.
     * rows - Liste de {proposalid, agent, agenturl, status, summary, prefill, prefillreason, hasarbitrations,
       arbitrations: [{ref, eqtd, url}], editable, blocked, selected, value, reason, seen, haslines,
-      lines: [{name, label, checked}], target, label, replaces, error, selectlabel, valuelabel, reasonlabel,
-      targetlabel, labellabel}. replaces : l'agent a déjà un arbitrage de la règle, que la saisie remplacera.
+      lines: [{name, label, checked}], target, replaces, error, selectlabel, valuelabel, reasonlabel,
+      targetlabel}. proposalid est la clé de la ligne : « p » et le numéro du repère, ou « a » et l'agent (P2). replaces : l'agent a déjà un arbitrage de la règle, que la saisie remplacera.
 
     Example context (json):
     {
@@ -44,14 +44,12 @@
         "valueheader": "Leave eqTD",
         "haslines": false,
         "istarget": false,
-        "islabel": false,
         "commonreason": "",
-        "rows": [{"proposalid": 7, "agent": "Hebrard Claire", "agenturl": "https://example.com/mod/ose/verify_agent.php",
+        "rows": [{"proposalid": "p7", "agent": "Hebrard Claire", "agenturl": "https://example.com/mod/ose/verify_agent.php",
             "status": "EC", "summary": "Leave from 2025-11-03 to 2025-11-30 (28 days)", "prefill": "Pending",
             "prefillreason": "", "hasarbitrations": false, "arbitrations": [], "editable": true, "blocked": "",
             "selected": false, "value": "", "reason": "", "seen": 0, "haslines": false, "lines": [], "target": "",
-            "label": "", "replaces": false, "targetlabel": "Target type for Hebrard Claire",
-            "labellabel": "Title for Hebrard Claire", "error": "", "selectlabel": "Arbitrate Hebrard Claire", "valuelabel": "Value for Hebrard Claire",
+            "replaces": false, "targetlabel": "Target type for Hebrard Claire", "error": "", "selectlabel": "Arbitrate Hebrard Claire", "valuelabel": "Value for Hebrard Claire",
             "reasonlabel": "Reason for Hebrard Claire"}]
     }
 }}
@@ -67,7 +65,6 @@
                     <th scope="col">{{#str}} aidproposalstate, mod_ose {{/str}}</th>
                     <th scope="col">{{#str}} rulebatchinforce, mod_ose {{/str}}</th>
                     {{#istarget}}<th scope="col">{{#str}} rulebatchtarget, mod_ose {{/str}}</th>{{/istarget}}
-                    {{#islabel}}<th scope="col">{{#str}} arbitrationlabel, mod_ose {{/str}}</th>{{/islabel}}
                     {{#haslines}}<th scope="col">{{#str}} arbitrationlines, mod_ose {{/str}}</th>{{/haslines}}
                     {{#batch}}
                     {{#hasvalue}}<th scope="col">{{valueheader}}</th>{{/hasvalue}}
@@ -109,15 +106,6 @@
                         {{^editable}}{{target}}{{/editable}}
                     </td>
                     {{/istarget}}
-                    {{#islabel}}
-                    <td>
-                        {{#editable}}
-                        <label for="ose-label-{{proposalid}}" class="sr-only">{{labellabel}}</label>
-                        <input type="text" size="20" class="form-control form-control-sm" name="label[{{proposalid}}]" id="ose-label-{{proposalid}}" value="{{label}}">
-                        {{/editable}}
-                        {{^editable}}{{label}}{{/editable}}
-                    </td>
-                    {{/islabel}}
                     {{#haslines}}
                     <td>
                         {{#lines}}

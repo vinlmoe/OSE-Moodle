@@ -134,8 +134,7 @@ if ($data = $form->get_data()) {
             $params += ['rubric' => $rubric, 'values' => $line ? $line['data'] : []];
             break;
         case vocabulary::ARBITRATION_LEAVE:
-        case vocabulary::ARBITRATION_ADJUST:
-            $params += ['eqtd' => (string) $data->base, 'label' => trim((string) $data->label)];
+            $params += ['eqtd' => (string) $data->base];
             break;
         case vocabulary::ARBITRATION_SURCHARGE:
             $params += ['hours' => (string) $data->base];

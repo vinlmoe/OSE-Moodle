@@ -796,7 +796,7 @@ final class backup_restore_test extends \advanced_testcase {
         $generator->create_config($campaign, $generator->config_fixture('preset:2025-2026'));
         $agent = $generator->create_agent($campaign, ['lastname' => 'Activités', 'userid' => $agentuser->id]);
         $mission = \mod_ose\local\activity\mission_manager::save_mission($campaign, ['label' => 'Tutorat', 'eqtd' => '4',
-            'c2points' => '10', 'c2group' => 'G2'], 2);
+            'c2points' => '10', 'c2group' => 'G2', 'proofmode' => \mod_ose\local\activity\proof::MISSION_EITHER], 2);
         \mod_ose\local\activity\mission_manager::assign($campaign, $mission, (int) $agent->id, '', 'Note', 2, '50', '7');
         $now = time();
         $DB->insert_record('ose_referent', (object) ['campaignid' => $campaign->id, 'stageid' => 7, 'stagename' => 'A1',
@@ -811,6 +811,8 @@ final class backup_restore_test extends \advanced_testcase {
         get_file_storage()->create_file_from_string(['contextid' => \context_module::instance($ose->cmid)->id,
             'component' => 'mod_ose', 'filearea' => \mod_ose\local\activity\proof::AREA, 'itemid' => $line->id,
             'filepath' => '/', 'filename' => 'attestation.pdf'], '%PDF-1.4');
+        $missionline = $generator->create_declaration_line($campaign, $agent, ['mission' => 'Tutorat', 'eqtd' => '4'], 'missions');
+        $DB->set_field('ose_line', 'proofnote', 'Suivi de six étudiants', ['id' => $missionline->id]);
         return $campaign;
     }
 
@@ -829,7 +831,9 @@ final class backup_restore_test extends \advanced_testcase {
         $agent = $DB->get_record('ose_agent', ['campaignid' => $campaign->id, 'lastname' => 'Activités'], '*', MUST_EXIST);
         $mission = $DB->get_record('ose_mission', ['campaignid' => $campaign->id], '*', MUST_EXIST);
         $this->assertSame('Tutorat', $mission->label);
-        $this->assertEquals([10, 'G2'], [$mission->c2points, $mission->c2group]);
+        $this->assertEquals([10, 'G2', 'either'], [$mission->c2points, $mission->c2group, $mission->proofmode]);
+        $this->assertSame('Suivi de six étudiants', $DB->get_field('ose_line', 'proofnote', ['campaignid' => $campaign->id,
+            'rubric' => 'missions']));
         $assignment = $DB->get_record('ose_mission_agent', ['campaignid' => $campaign->id], '*', MUST_EXIST);
         $this->assertEquals([$mission->id, $agent->id], [$assignment->missionid, $assignment->agentid]);
         $this->assertEquals([50, 7], [$assignment->share, $assignment->c2points]);

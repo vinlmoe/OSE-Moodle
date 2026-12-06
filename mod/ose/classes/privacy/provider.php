@@ -73,7 +73,7 @@ class provider implements
             'ose_prefill_proposal' => ['agentid', 'data', 'reason', 'decidedby'],
             'ose_publication' => ['agentid', 'userid', 'timepublished'],
             'ose_line_initial' => ['agentid', 'data', 'eqtd'],
-            'ose_line' => ['agentid', 'data', 'origdata', 'eqtd', 'usermodified'],
+            'ose_line' => ['agentid', 'data', 'origdata', 'eqtd', 'proofnote', 'usermodified'],
             'ose_line_history' => ['agentid', 'olddata', 'newdata', 'userid', 'timecreated'],
             'ose_declaration' => ['agentid', 'state', 'timesubmitted', 'submittedby', 'attestation', 'usermodified'],
             'ose_result' => ['agentid', 'kind', 'item', 'value'],
@@ -415,7 +415,7 @@ class provider implements
             }
 
             // Sa déclaration : l'initiale publiée et la copie de travail.
-            $sql = "SELECT l.id, c.label, l.rubric, l.ref, l.origin, l.data, l.eqtd, i.data AS initialdata
+            $sql = "SELECT l.id, c.label, l.rubric, l.ref, l.origin, l.data, l.eqtd, l.proofnote, i.data AS initialdata
                       FROM {ose_line} l
                       JOIN {ose_agent} a ON a.id = l.agentid
                       JOIN {ose_campaign} c ON c.id = l.campaignid
@@ -432,6 +432,7 @@ class provider implements
                     'values' => json_decode((string) $row->data, true),
                     'initial' => $row->initialdata !== null ? json_decode((string) $row->initialdata, true) : null,
                     'eqtd' => $row->eqtd,
+                    'proofnote' => $row->proofnote,
                 ];
             }
             $sql = "SELECT d.id, c.label, d.state, d.timesubmitted, d.attestation, d.timerecalled

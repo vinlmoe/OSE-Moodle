@@ -21,7 +21,7 @@ use mod_ose\local\campaign_manager;
 use mod_ose\local\prefill\run_context;
 
 /**
- * Missions d'une campagne : catalogue (libellé, eqTD par défaut, description) et affectations
+ * Missions d'une campagne : catalogue (libellé, eqTD par défaut, description, justificatif attendu) et affectations
  * aux agents (eqTD accordés, commentaire). Le connecteur interne « missions » en tire un lot de
  * source C5 ; rien n'est écrit dans les déclarations.
  *
@@ -45,7 +45,8 @@ class mission_manager {
      * Enregistre une mission (ajout si id est vide).
      *
      * @param \stdClass $campaign Campagne.
-     * @param array $data label, eqtd et c2points (texte ou nombre, vide pour aucun), c2group, description, id.
+     * @param array $data label, eqtd et c2points (texte ou nombre, vide pour aucun), c2group, description,
+     *                    proofmode (justificatif attendu, proof::MISSION_*), id.
      * @param int $userid Auteur.
      * @return int Identifiant.
      */
@@ -63,6 +64,7 @@ class mission_manager {
             'c2points' => self::number($data['c2points'] ?? '', 'error:missionc2points'),
             'c2group' => trim((string) ($data['c2group'] ?? '')) === '' ? null
                 : \core_text::substr(trim((string) $data['c2group']), 0, 30),
+            'proofmode' => self::proofmode((string) ($data['proofmode'] ?? '')),
             'usermodified' => $userid, 'timemodified' => $now];
         if (!empty($data['id'])) {
             $record->id = (int) $DB->get_field(
@@ -72,12 +74,27 @@ class mission_manager {
                 MUST_EXIST
             );
             $DB->update_record('ose_mission', $record);
+            proof::reset();
             return (int) $record->id;
         }
         $record->sortorder = (int) $DB->get_field('ose_mission', 'COALESCE(MAX(sortorder), 0)', ['campaignid' => $campaign->id])
             + 1;
         $record->timecreated = $now;
+        proof::reset();
         return (int) $DB->insert_record('ose_mission', $record);
+    }
+
+    /**
+     * Justificatif attendu, contrôlé.
+     *
+     * @param string $mode Valeur saisie.
+     * @return string Un des proof::MISSION_*.
+     */
+    public static function proofmode(string $mode): string {
+        if (!in_array($mode, proof::MISSION_MODES, true)) {
+            throw new \moodle_exception('error:missionproofmode', 'mod_ose');
+        }
+        return $mode;
     }
 
     /**
@@ -96,6 +113,7 @@ class mission_manager {
         $DB->delete_records('ose_mission_agent', ['campaignid' => $campaign->id, 'missionid' => $missionid]);
         $DB->delete_records('ose_mission', ['campaignid' => $campaign->id, 'id' => $missionid]);
         $transaction->allow_commit();
+        proof::reset();
     }
 
     /**
@@ -343,7 +361,7 @@ class mission_manager {
             if (!isset($existing[$key])) {
                 $existing[$key] = self::save_mission($campaign, ['label' => $mission->label, 'eqtd' => $mission->eqtd ?? '',
                     'description' => $mission->description, 'c2points' => $mission->c2points ?? '',
-                    'c2group' => (string) $mission->c2group], $userid);
+                    'c2group' => (string) $mission->c2group, 'proofmode' => (string) $mission->proofmode], $userid);
                 $copied++;
             }
             $map[(int) $mission->id] = $existing[$key];

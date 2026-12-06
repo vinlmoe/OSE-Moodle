@@ -448,5 +448,20 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026122002, 'ose');
     }
 
+    if ($oldversion < 2026122005) {
+        // Justificatif de mission : attendu par la mission du catalogue, versé sur la ligne de l'agent.
+        $table = new xmldb_table('ose_mission');
+        $field = new xmldb_field('proofmode', XMLDB_TYPE_CHAR, '20', null, XMLDB_NOTNULL, null, null, 'c2group');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $table = new xmldb_table('ose_line');
+        $field = new xmldb_field('proofnote', XMLDB_TYPE_TEXT, null, null, null, null, null, 'changed');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026122005, 'ose');
+    }
+
     return true;
 }

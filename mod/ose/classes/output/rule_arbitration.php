@@ -36,7 +36,7 @@ class rule_arbitration implements renderable, templatable {
     /** @var string Règle. */
     private $kind;
 
-    /** @var \stdClass[] Repères (logic::rows). */
+    /** @var \stdClass[] Lignes de la grille, par clé (logic::rows). */
     private $rows;
 
     /** @var array Saisie à reprendre (selected, value, reason, lines). */
@@ -121,8 +121,8 @@ class rule_arbitration implements renderable, templatable {
                     'checked' => $this->input ? !empty($this->input['lines'][$proposalid][$lineid]) : true,
                 ];
             }
-            $prefill = get_string('prefillproposalstate_' . $proposal->state, 'mod_ose');
-            if ($proposal->value !== null) {
+            $prefill = $proposal ? get_string('prefillproposalstate_' . $proposal->state, 'mod_ose') : '–';
+            if ($proposal && $proposal->value !== null) {
                 $prefill .= ' — ' . verification_view::number($proposal->value);
             }
             $editable = $batch && $row->blocked === '';
@@ -134,7 +134,7 @@ class rule_arbitration implements renderable, templatable {
                 'status' => (string) $row->agent->status,
                 'summary' => $row->summary,
                 'prefill' => $prefill,
-                'prefillreason' => (string) $proposal->reason,
+                'prefillreason' => $proposal ? (string) $proposal->reason : '',
                 'arbitrations' => $arbitrations,
                 'hasarbitrations' => (bool) $arbitrations,
                 'editable' => $editable,
@@ -146,10 +146,8 @@ class rule_arbitration implements renderable, templatable {
                 'lines' => $lines,
                 'haslines' => (bool) $lines,
                 'target' => (string) ($this->input['target'][$proposalid] ?? $row->target),
-                'label' => (string) ($this->input['label'][$proposalid] ?? $row->label),
                 'replaces' => $editable && $row->arbitrations,
                 'targetlabel' => get_string('rulebatchtargetfor', 'mod_ose', $name),
-                'labellabel' => get_string('rulebatchlabelfor', 'mod_ose', $name),
                 'error' => $this->errors[$proposalid] ?? '',
                 'selectlabel' => get_string('rulebatchselectfor', 'mod_ose', $name),
                 'valuelabel' => get_string('rulebatchvaluefor', 'mod_ose', $name),
@@ -164,7 +162,6 @@ class rule_arbitration implements renderable, templatable {
             'valueheader' => $hasvalue ? get_string('rulebatchvalue_' . $this->kind, 'mod_ose') : '',
             'haslines' => $haslines,
             'istarget' => $this->kind === proposals::P3,
-            'islabel' => $this->kind === proposals::P4,
             'rows' => $rows,
             'commonreason' => $this->commonreason,
         ];

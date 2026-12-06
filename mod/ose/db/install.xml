@@ -699,6 +699,7 @@
         <FIELD NAME="version" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Augmente a chaque enregistrement : un envoi sur une version perimee est refuse."/>
         <FIELD NAME="status" TYPE="char" LENGTH="20" NOTNULL="true" DEFAULT="ok" SEQUENCE="false" COMMENT="ok, toconfirm ou incomplete."/>
         <FIELD NAME="changed" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="1 si une valeur differe de origdata."/>
+        <FIELD NAME="proofnote" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Description de l activite qui justifie une mission."/>
       </FIELDS>
       <KEYS>
         <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
@@ -1173,6 +1174,7 @@
         <FIELD NAME="description" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
         <FIELD NAME="c2points" TYPE="number" LENGTH="12" NOTNULL="false" SEQUENCE="false" DECIMALS="4" COMMENT="Points RIPEC C2 de la mission entiere."/>
         <FIELD NAME="c2group" TYPE="char" LENGTH="30" NOTNULL="false" SEQUENCE="false" COMMENT="Groupe RIPEC C2 (cle de la table ripec_c2_groupes)."/>
+        <FIELD NAME="proofmode" TYPE="char" LENGTH="20" NOTNULL="true" SEQUENCE="false" COMMENT="Justificatif attendu : vide, letter, activity ou either."/>
         <FIELD NAME="sortorder" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="usermodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>

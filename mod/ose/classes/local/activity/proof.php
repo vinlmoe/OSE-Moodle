@@ -20,11 +20,17 @@ use mod_ose\local\prefill\line_builder;
 use mod_ose\local\prefill\settings;
 
 /**
- * Preuves de formation versées par l'agent : une zone de fichiers par ligne de déclaration.
+ * Preuves versées par l'agent : une zone de fichiers par ligne de déclaration, et pour les missions
+ * une description de l'activité.
  *
  * Une ligne de la rubrique des formations attend une preuve de l'agent quand son intitulé
  * relève d'un type de formation « preuve versée par l'agent » et qu'elle n'est pas arrivée
  * d'une attestation déposée (S13).
+ *
+ * Une ligne de mission attend un justificatif quand la mission du catalogue le demande : la lettre
+ * de mission (fichier), une description de l'activité réalisée (texte), ou l'une ou l'autre. Tant
+ * qu'il manque, la ligne n'est validée ni d'office ni par le validateur : c'est le justificatif qui
+ * fonde les eqTD saisis directement dans cette rubrique.
  *
  * @package   mod_ose
  * @copyright 2026 Sébastien Lefebvre
@@ -36,6 +42,134 @@ class proof {
 
     /** Nombre de fichiers admis par ligne. */
     const MAXFILES = 5;
+
+    /** Mission sans justificatif. */
+    const MISSION_NONE = '';
+
+    /** Mission justifiée par sa lettre (fichier). */
+    const MISSION_LETTER = 'letter';
+
+    /** Mission justifiée par une description de l'activité (texte). */
+    const MISSION_ACTIVITY = 'activity';
+
+    /** Mission justifiée par l'une ou l'autre. */
+    const MISSION_EITHER = 'either';
+
+    /** Justificatifs possibles d'une mission. */
+    const MISSION_MODES = [self::MISSION_NONE, self::MISSION_LETTER, self::MISSION_ACTIVITY, self::MISSION_EITHER];
+
+    /** @var array[] Campagne => libellé de mission en minuscules => justificatif attendu. */
+    private static $modes = [];
+
+    /**
+     * Oublie les justificatifs lus : à appeler quand le catalogue des missions change.
+     */
+    public static function reset(): void {
+        self::$modes = [];
+    }
+
+    /**
+     * Justificatif attendu d'une ligne de mission, d'après la mission du catalogue qu'elle nomme.
+     *
+     * @param \stdClass $line Ligne (campaignid, rubric, data).
+     * @return string Un des MISSION_*, MISSION_NONE pour une autre rubrique ou une mission hors catalogue.
+     */
+    public static function mission_mode(\stdClass $line): string {
+        global $DB;
+
+        if ((string) $line->rubric !== line_builder::MISSIONS || empty($line->campaignid)) {
+            return self::MISSION_NONE;
+        }
+        $campaignid = (int) $line->campaignid;
+        if (!isset(self::$modes[$campaignid])) {
+            self::$modes[$campaignid] = [];
+            $missions = $DB->get_records('ose_mission', ['campaignid' => $campaignid], 'id', 'id, label, proofmode');
+            foreach ($missions as $mission) {
+                if ((string) $mission->proofmode !== self::MISSION_NONE) {
+                    self::$modes[$campaignid][\core_text::strtolower(trim($mission->label))] = (string) $mission->proofmode;
+                }
+            }
+        }
+        $data = (array) json_decode((string) $line->data, true);
+        $label = \core_text::strtolower(trim((string) ($data['mission'] ?? '')));
+        return self::$modes[$campaignid][$label] ?? self::MISSION_NONE;
+    }
+
+    /**
+     * Le justificatif de mission d'une ligne manque-t-il ?
+     *
+     * @param \stdClass $line Ligne (id, campaignid, rubric, data, proofnote).
+     * @param bool[] $withfiles Lignes qui ont un fichier (lines_with_files).
+     * @return bool
+     */
+    public static function mission_missing(\stdClass $line, array $withfiles): bool {
+        $mode = self::mission_mode($line);
+        if ($mode === self::MISSION_NONE) {
+            return false;
+        }
+        $letter = !empty($withfiles[(int) ($line->id ?? 0)]);
+        $activity = trim((string) ($line->proofnote ?? '')) !== '';
+        switch ($mode) {
+            case self::MISSION_LETTER:
+                return !$letter;
+            case self::MISSION_ACTIVITY:
+                return !$activity;
+            default:
+                return !$letter && !$activity;
+        }
+    }
+
+    /**
+     * Le justificatif admet-il une lettre (fichier) ? une description de l'activité ?
+     *
+     * @param settings $settings Paramétrage.
+     * @param \stdClass $line Ligne.
+     * @return bool[] [fichiers, texte]
+     */
+    public static function accepts(settings $settings, \stdClass $line): array {
+        $mode = self::mission_mode($line);
+        if ($mode !== self::MISSION_NONE) {
+            return [$mode !== self::MISSION_ACTIVITY, $mode !== self::MISSION_LETTER];
+        }
+        return [self::expected($settings, $line), false];
+    }
+
+    /**
+     * Références des lignes d'un agent dont le justificatif de mission manque, parmi des lignes
+     * de déclaration.
+     *
+     * @param int $campaignid Campagne.
+     * @param int[] $lineids Lignes de déclaration (0 ignoré).
+     * @return string[] Ligne => référence.
+     */
+    public static function missions_missing(int $campaignid, array $lineids): array {
+        global $DB;
+
+        $lineids = array_filter(array_map('intval', $lineids));
+        if (!$lineids) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal($lineids, SQL_PARAMS_NAMED);
+        $lines = $DB->get_records_select(
+            'ose_line',
+            "id $insql AND campaignid = :campaignid AND rubric = :rubric",
+            $params + ['campaignid' => $campaignid, 'rubric' => line_builder::MISSIONS],
+            'id',
+            'id, campaignid, rubric, ref, data, proofnote'
+        );
+        if (!$lines) {
+            return [];
+        }
+        $oseid = (int) $DB->get_field('ose_campaign', 'oseid', ['id' => $campaignid], MUST_EXIST);
+        $withfiles = self::lines_with_files((int) \mod_ose\local\campaign_manager::context($oseid)->id);
+        $missing = [];
+        foreach ($lines as $line) {
+            if (self::mission_missing($line, $withfiles)) {
+                $missing[(int) $line->id] = (string) $line->ref;
+            }
+        }
+        return $missing;
+    }
 
     /**
      * Rubrique des formations suivies.
@@ -71,6 +205,9 @@ class proof {
      * @return bool
      */
     public static function expected(settings $settings, \stdClass $line): bool {
+        if (self::mission_mode($line) !== self::MISSION_NONE) {
+            return true;
+        }
         $type = self::type($settings, $line);
         return $type !== null && $type['proof'] === training::PROOF_AGENT && !self::deposited($line);
     }
@@ -120,6 +257,9 @@ class proof {
      * @return bool
      */
     public static function missing(settings $settings, \stdClass $line, array $withfiles): bool {
+        if (self::mission_mode($line) !== self::MISSION_NONE) {
+            return self::mission_missing($line, $withfiles);
+        }
         return self::expected($settings, $line) && empty($withfiles[(int) $line->id]);
     }
 
@@ -165,7 +305,7 @@ class proof {
         if (!self::expected($settings, $line)) {
             return '';
         }
-        if (empty($withfiles[(int) $line->id])) {
+        if (self::missing($settings, $line, $withfiles)) {
             return \html_writer::span(get_string('proofmissing', 'mod_ose'), 'badge badge-warning');
         }
         $links = [];
@@ -181,6 +321,12 @@ class proof {
             );
             $links[] = \html_writer::link($url, s($file->get_filename()));
         }
-        return \html_writer::span(get_string('proofgiven', 'mod_ose'), 'badge badge-success') . ' ' . implode(', ', $links);
+        $html = \html_writer::span(get_string('proofgiven', 'mod_ose'), 'badge badge-success') . ' ' . implode(', ', $links);
+        $note = trim((string) ($line->proofnote ?? ''));
+        if ($note !== '') {
+            // La description de l'activité est lue par le validateur avec la ligne qu'elle justifie.
+            $html .= \html_writer::div(get_string('proofnoteshort', 'mod_ose', s(shorten_text($note, 300))), 'small');
+        }
+        return $html;
     }
 }

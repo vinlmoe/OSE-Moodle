@@ -39,14 +39,14 @@ class rule_arbitration {
     const BATCH_KINDS = [proposals::P1, proposals::P2, proposals::P3, proposals::P4];
 
     /** Règles qui demandent une valeur saisie. */
-    const WITH_VALUE = [proposals::P1, proposals::P2, proposals::P4];
+    const WITH_VALUE = [proposals::P1, proposals::P2];
 
-    /** Règles qui portent sur des lignes en vérification. */
-    const WITH_LINES = [proposals::P2, proposals::P3];
+    /** Règles qui portent sur des lignes cochées : lignes en vérification (P2, P3), séances (P4). */
+    const WITH_LINES = [proposals::P2, proposals::P3, proposals::P4];
 
     /** Colonnes du classeur, dans l'ordre ; les intitulés viennent des chaînes rulebatchcol_*. */
-    const COLUMNS = ['proposal', 'agent', 'status', 'benchmark', 'prefill', 'inforce', 'select', 'value', 'target', 'label',
-        'lines', 'reason'];
+    const COLUMNS = ['proposal', 'agent', 'status', 'benchmark', 'prefill', 'inforce', 'select', 'value', 'target', 'lines',
+        'reason'];
 
     /**
      * Intitulés reconnus à l'import, déjà normalisés, en plus de ceux de la langue courante : les
@@ -59,7 +59,6 @@ class rule_arbitration {
         'select' => ['arbitrer', 'arbitrate', 'x', 'arbitrer oui non', 'arbitrate yes no'],
         'value' => ['valeur', 'value', 'eqtd', 'heures', 'hours'],
         'target' => ['type cible', 'target', 'target type'],
-        'label' => ['intitule', 'title', 'label', 'libelle'],
         'lines' => ['lignes', 'lines', 'refs', 'references'],
         'reason' => ['motif', 'reason', 'motif propre', 'own reason'],
     ];
@@ -68,97 +67,128 @@ class rule_arbitration {
     const YES = ['oui', 'yes', 'x', '1', 'vrai', 'true', 'o', 'y'];
 
     /**
-     * Nombre de repères par règle, pour les onglets.
+     * Nombre d'agents concernés par règle, pour les onglets.
      *
-     * @param int $campaignid Campagne.
-     * @return int[] Règle => nombre de repères.
+     * @param \stdClass $campaign Campagne.
+     * @return int[] Règle => nombre de lignes de la grille.
      */
-    public static function counts(int $campaignid): array {
-        global $DB;
-
-        $counts = array_fill_keys(proposals::KINDS, 0);
-        $rows = $DB->get_records_sql('SELECT kind, COUNT(1) AS n FROM {ose_prefill_proposal} WHERE campaignid = :campaignid
-                                      GROUP BY kind', ['campaignid' => $campaignid]);
-        foreach ($rows as $row) {
-            $counts[$row->kind] = (int) $row->n;
+    public static function counts(\stdClass $campaign): array {
+        $counts = [];
+        foreach (proposals::KINDS as $kind) {
+            $counts[$kind] = count(self::rows($campaign, $kind));
         }
         return $counts;
     }
 
     /**
-     * Repères d'une règle, un par agent concerné, avec ce qu'il faut pour trancher.
+     * Lignes de la grille d'une règle, avec ce qu'il faut pour trancher. Une ligne est un repère du
+     * préremplissage (clé « p » + numéro), sauf pour la surcharge RH (P2) : la surcharge est un
+     * contexte de décompte et non la seule clinique, la grille a donc une ligne par agent (clé
+     * « a » + agent) qui a des lignes dans ce contexte ou un repère P2.
      *
      * @param \stdClass $campaign Campagne.
      * @param string $kind Règle.
      * @param int $deptid Département ; 0 pour tous.
-     * @return \stdClass[] Proposition => repère (proposal, agent, summary, actionable, blocked, lines, target,
-     *      arbitrations, seen).
+     * @return \stdClass[] Clé => ligne (key, proposal, proposals, agent, summary, type, blocked, lines, linerefs,
+     *      sessions, target, arbitrations, seen).
      */
     public static function rows(\stdClass $campaign, string $kind, int $deptid = 0): array {
         global $DB;
 
-        $params = ['campaignid' => $campaign->id, 'kind' => $kind];
-        $where = 'p.campaignid = :campaignid AND p.kind = :kind';
+        $campaignid = (int) $campaign->id;
+        $tools = verification_manager::tools($campaignid);
+        $params = ['campaignid' => $campaignid, 'kind' => $kind];
+        $deptsql = '';
         if ($deptid) {
-            $where .= ' AND a.deptid = :deptid';
+            $deptsql = ' AND a.deptid = :deptid';
             $params['deptid'] = $deptid;
         }
         $records = $DB->get_records_sql("SELECT p.*
                                            FROM {ose_prefill_proposal} p
                                            JOIN {ose_agent} a ON a.id = p.agentid
-                                          WHERE $where
+                                          WHERE p.campaignid = :campaignid AND p.kind = :kind $deptsql
                                        ORDER BY a.lastname, a.firstname, p.id", $params);
-        if (!$records) {
+        // Clé de ligne => [agent, propositions].
+        $groups = [];
+        foreach ($records as $proposal) {
+            $key = $kind === proposals::P2 ? 'a' . $proposal->agentid : 'p' . $proposal->id;
+            $groups[$key]['agentid'] = (int) $proposal->agentid;
+            $groups[$key]['proposals'][] = $proposal;
+        }
+        $surcharge = [];
+        if ($kind === proposals::P2) {
+            $surcharge = self::surcharge_lines($tools, $campaignid, $deptid);
+            // Un agent déjà arbitré reste dans la grille : sa décision se reprend.
+            $arbitrated = $DB->get_fieldset_sql("SELECT DISTINCT r.agentid
+                                                   FROM {ose_arbitration} r
+                                                   JOIN {ose_agent} a ON a.id = r.agentid
+                                                  WHERE r.campaignid = :campaignid AND r.type = :type AND r.revoked = 0
+                                                        $deptsql", ['type' => vocabulary::ARBITRATION_SURCHARGE] + $params);
+            foreach (array_unique(array_merge(array_keys($surcharge), array_map('intval', $arbitrated))) as $agentid) {
+                $groups['a' . $agentid]['agentid'] = $agentid;
+                $groups['a' . $agentid]['proposals'] = $groups['a' . $agentid]['proposals'] ?? [];
+            }
+        }
+        if (!$groups) {
             return [];
         }
-        $agentids = array_values(array_unique(array_map(static function ($record): int {
-            return (int) $record->agentid;
-        }, $records)));
+        $agentids = array_values(array_unique(array_column($groups, 'agentid')));
         [$insql, $inparams] = $DB->get_in_or_equal($agentids, SQL_PARAMS_NAMED);
         $agents = $DB->get_records_select('ose_agent', "id $insql", $inparams);
         $states = $DB->get_records_select_menu(
             'ose_verif_agent',
             "campaignid = :campaignid AND agentid $insql",
-            $inparams + ['campaignid' => $campaign->id],
+            $inparams + ['campaignid' => $campaignid],
             '',
             'agentid, state'
         );
         $type = arbitration_aid::TYPE_FOR[$kind] ?? '';
         $rows = [];
-        foreach ($records as $proposal) {
-            $agentid = (int) $proposal->agentid;
+        foreach ($groups as $key => $group) {
+            $agentid = $group['agentid'];
+            $proposal = $group['proposals'][0] ?? null;
             $row = (object) [
+                'key' => (string) $key,
                 'proposal' => $proposal,
+                'proposals' => $group['proposals'],
                 'agent' => $agents[$agentid],
-                'summary' => proposals::describe($proposal),
+                'summary' => implode(' ', array_map([proposals::class, 'describe'], $group['proposals'])),
                 'type' => $type,
                 'blocked' => '',
                 'lines' => [],
                 'linerefs' => [],
+                'sessions' => [],
                 'target' => '',
-                'label' => $kind === proposals::P4 ? get_string('rulebatchlabel_p4', 'mod_ose') : '',
-                'arbitrations' => $type !== '' ? self::arbitrations((int) $campaign->id, $agentid, $type) : [],
+                'arbitrations' => $type !== '' ? self::arbitrations($campaignid, $agentid, $type, $kind, (string) $key) : [],
             ];
             $row->seen = $row->arbitrations ? max(array_keys($row->arbitrations)) : 0;
-            $data = (array) json_decode((string) $proposal->data, true);
+            $data = $proposal ? (array) json_decode((string) $proposal->data, true) : [];
             if ($type === '') {
                 $row->blocked = 'exclusion';
             } else if (($states[$agentid] ?? vocabulary::AGENT_PENDING) === vocabulary::AGENT_VALIDATED) {
                 $row->blocked = 'validated';
-            } else if ($proposal->state === proposals::STATE_ACCEPTED && $kind !== proposals::P1) {
+            } else if ($proposal && $proposal->state === proposals::STATE_ACCEPTED && $kind !== proposals::P1) {
                 // Accepté au préremplissage, le repère a déjà été appliqué aux lignes publiées.
                 $row->blocked = 'applied';
             }
             if ($kind === proposals::P3) {
                 $row->target = (string) ($data['to'] ?? '');
-                $row->lines = self::line_labels(arbitration_aid::proposal_lines((int) $campaign->id, $agentid, $proposal));
+                $row->lines = self::line_labels(arbitration_aid::proposal_lines($campaignid, $agentid, $proposal));
             } else if ($kind === proposals::P2) {
-                $row->lines = self::line_labels(self::service_lines(
-                    (int) $campaign->id,
-                    $agentid,
-                    (string) ($data['service'] ?? ''),
-                    array_keys($row->arbitrations)
-                ));
+                $ids = self::replaced_by($row->arbitrations);
+                $row->lines = self::line_labels(array_merge($surcharge[$agentid] ?? [], $ids));
+                if (!$group['proposals']) {
+                    $row->summary = get_string('rulebatchsurchargelines', 'mod_ose', count($row->lines));
+                }
+            } else if ($kind === proposals::P4) {
+                // Chaque séance signalée devient sa propre ligne d'enseignement : rien ne se règle par un total.
+                foreach (array_values((array) ($data['sessions'] ?? [])) as $index => $session) {
+                    $ref = 'S' . ($index + 1);
+                    $row->sessions[$index + 1] = (array) $session;
+                    $hours = trim(($session['hours'] ?? '') . ' h ' . ($session['hourtype'] ?? ''));
+                    $row->lines[$index + 1] = $ref . ' — ' . implode(' — ', array_filter([(string) ($session['date'] ?? ''),
+                        (string) ($session['subject'] ?? ''), $hours]));
+                }
             }
             foreach ($row->lines as $lineid => $label) {
                 $row->linerefs[$lineid] = explode(' — ', $label)[0];
@@ -166,7 +196,15 @@ class rule_arbitration {
             if ($row->blocked === '' && in_array($kind, self::WITH_LINES, true) && !$row->lines) {
                 $row->blocked = 'nolines';
             }
-            $rows[(int) $proposal->id] = $row;
+            $rows[$key] = $row;
+        }
+        if ($kind === proposals::P2) {
+            uasort($rows, static function ($a, $b): int {
+                return strcmp(
+                    \core_text::strtolower($a->agent->lastname . ' ' . $a->agent->firstname),
+                    \core_text::strtolower($b->agent->lastname . ' ' . $b->agent->firstname)
+                );
+            });
         }
         return $rows;
     }
@@ -177,16 +215,16 @@ class rule_arbitration {
      *
      * @param \stdClass[] $rows Repères (rows()).
      * @param string $kind Règle.
-     * @param array $input selected, value, reason, target (P3), label (P4), lines (proposition => lignes),
-     *      seen (proposition => dernier arbitrage connu à l'affichage).
+     * @param array $input Par clé de ligne : selected, value, reason, target (P3), lines (lignes ou séances
+     *      cochées), seen (dernier arbitrage connu à l'affichage).
      * @param string $commonreason Motif commun.
-     * @return array [arbitrages à enregistrer, erreurs par proposition].
+     * @return array [arbitrages à enregistrer, erreurs par clé de ligne].
      */
     public static function prepare(array $rows, string $kind, array $input, string $commonreason): array {
         $entries = [];
         $errors = [];
         foreach (array_keys(array_filter((array) ($input['selected'] ?? []))) as $proposalid) {
-            $proposalid = (int) $proposalid;
+            $proposalid = (string) $proposalid;
             $row = $rows[$proposalid] ?? null;
             if (!$row || $row->blocked !== '') {
                 $errors[$proposalid] = get_string('rulebatcherror:blocked', 'mod_ose');
@@ -204,8 +242,8 @@ class rule_arbitration {
             }
             // Un agent déjà arbitré pour cette règle : la nouvelle décision remplace l'ancienne, qui est
             // annulée avec le même motif ; rien ne s'efface, les deux restent au registre.
-            $entry = (object) ['proposalid' => $proposalid, 'agentid' => (int) $row->agent->id, 'type' => $row->type,
-                'reason' => $reason, 'value' => '', 'lines' => [], 'params' => [], 'target' => '', 'label' => '',
+            $entry = (object) ['key' => $proposalid, 'agentid' => (int) $row->agent->id, 'type' => $row->type,
+                'reason' => $reason, 'value' => '', 'lines' => [], 'calls' => [], 'target' => '',
                 'replace' => array_map('intval', array_keys($row->arbitrations))];
             if (in_array($kind, self::WITH_VALUE, true)) {
                 $value = decimal::of(str_replace(',', '.', trim((string) ($input['value'][$proposalid] ?? ''))));
@@ -219,6 +257,7 @@ class rule_arbitration {
             }
             if (in_array($kind, self::WITH_LINES, true)) {
                 $chosen = array_map('intval', array_keys(array_filter((array) ($input['lines'][$proposalid] ?? []))));
+                sort($chosen);
                 $entry->lines = array_values(array_intersect($chosen, array_keys($row->lines)));
                 if (!$entry->lines) {
                     $errors[$proposalid] = get_string('arbitrationlinesrequired', 'mod_ose');
@@ -232,21 +271,20 @@ class rule_arbitration {
                     continue;
                 }
             }
-            if ($kind === proposals::P4) {
-                $entry->label = trim((string) ($input['label'][$proposalid] ?? $row->label));
-            }
             switch ($kind) {
                 case proposals::P1:
-                    $entry->params = ['eqtd' => $entry->value];
+                    $entry->calls[] = ['eqtd' => $entry->value];
                     break;
                 case proposals::P2:
-                    $entry->params = ['lines' => $entry->lines, 'hours' => $entry->value];
+                    $entry->calls[] = ['lines' => $entry->lines, 'hours' => $entry->value];
                     break;
                 case proposals::P3:
-                    $entry->params = ['lines' => $entry->lines, 'type' => $entry->target];
+                    $entry->calls[] = ['lines' => $entry->lines, 'type' => $entry->target];
                     break;
                 case proposals::P4:
-                    $entry->params = ['eqtd' => $entry->value, 'label' => $entry->label];
+                    foreach ($entry->lines as $index) {
+                        $entry->calls[] = ['session' => $row->sessions[$index]];
+                    }
                     break;
             }
             $entries[$proposalid] = $entry;
@@ -255,64 +293,91 @@ class rule_arbitration {
     }
 
     /**
-     * Enregistre les arbitrages d'un lot, un par agent, chacun figé avec ses aides et scellé. Un agent
-     * en échec (validé entre-temps, ligne changée…) n'empêche pas les autres.
+     * Enregistre les arbitrages d'un lot, chacun figé avec ses aides et scellé : un par agent, ou un
+     * par séance pour P4. Un agent en échec (validé entre-temps, ligne changée…) n'empêche pas les
+     * autres.
      *
      * @param \stdClass $campaign Campagne.
      * @param string $kind Règle.
      * @param \stdClass[] $entries Arbitrages contrôlés (prepare()).
      * @param string $commonreason Motif commun, figé avec chaque arbitrage du lot.
      * @param int $userid Validateur.
-     * @return array [arbitrages enregistrés, erreurs par proposition].
+     * @return array [arbitrages enregistrés par clé de ligne (listes), erreurs par clé de ligne].
      */
     public static function record(\stdClass $campaign, string $kind, array $entries, string $commonreason, int $userid): array {
         global $DB;
 
         verification_manager::require_writable($campaign);
         $tools = verification_manager::tools((int) $campaign->id);
-        $batch = ['kind' => $kind, 'count' => count($entries), 'commonreason' => trim($commonreason)];
         $recorded = [];
         $errors = [];
-        foreach ($entries as $proposalid => $entry) {
+        foreach ($entries as $key => $entry) {
             $revoked = false;
+            $batch = ['kind' => $kind, 'count' => count($entries), 'commonreason' => trim($commonreason), 'row' => (string) $key];
             try {
                 $agent = $DB->get_record('ose_agent', ['id' => $entry->agentid, 'campaignid' => $campaign->id], '*', MUST_EXIST);
-                $params = $entry->params + ['circuit' => $tools->default];
-                if ($entry->replace) {
-                    // L'agent validé entre-temps est refusé avant toute annulation.
-                    decision_manager::require_pending_agent($campaign, (int) $agent->id);
-                    foreach ($entry->replace as $arbitrationid) {
-                        arbitration_manager::revoke(
-                            $campaign,
-                            $arbitrationid,
-                            get_string('rulebatchreplacedreason', 'mod_ose', $entry->reason),
-                            $userid
-                        );
-                    }
+                // L'agent validé entre-temps est refusé avant toute annulation.
+                decision_manager::require_pending_agent($campaign, (int) $agent->id);
+                foreach ($entry->replace as $arbitrationid) {
+                    arbitration_manager::revoke(
+                        $campaign,
+                        $arbitrationid,
+                        get_string('rulebatchreplacedreason', 'mod_ose', $entry->reason),
+                        $userid
+                    );
                     $revoked = true;
                 }
-                $aids = arbitration_aid::snapshot($tools, $campaign, $agent) + ['batch' => $batch];
-                $recorded[$proposalid] = arbitration_manager::record(
-                    $campaign,
-                    (int) $agent->id,
-                    $entry->type,
-                    $params,
-                    $entry->reason,
-                    $userid,
-                    false,
-                    $aids
-                );
+                foreach ($entry->calls as $params) {
+                    if (isset($params['session'])) {
+                        $params = self::session_line($tools, $params['session']);
+                    }
+                    $aids = arbitration_aid::snapshot($tools, $campaign, $agent) + ['batch' => $batch];
+                    $recorded[$key][] = arbitration_manager::record(
+                        $campaign,
+                        (int) $agent->id,
+                        $entry->type,
+                        $params + ['circuit' => $tools->default],
+                        $entry->reason,
+                        $userid,
+                        false,
+                        $aids
+                    );
+                }
             } catch (\moodle_exception $e) {
-                $errors[$proposalid] = $e->getMessage() . ($revoked
-                    ? ' ' . get_string('rulebatcherror:revokedonly', 'mod_ose') : '');
+                $errors[$key] = $e->getMessage() . ($revoked ? ' ' . get_string('rulebatcherror:revokedonly', 'mod_ose') : '');
             }
         }
         return [$recorded, $errors];
     }
 
     /**
+     * Ligne d'enseignement d'une séance signalée (P4), comme le préremplissage l'aurait écrite si le
+     * repère avait été accepté : l'eqTD sera calculé par le barème de la rubrique, jamais saisi.
+     *
+     * @param \stdClass $tools Outils de la vérification.
+     * @param array $session Séance (cursus, subject, date, hours, hourtype, context).
+     * @return array Paramètres d'un arbitrage « ligne manuelle ».
+     */
+    private static function session_line(\stdClass $tools, array $session): array {
+        $settings = $tools->settings;
+        $context = (string) ($session['context'] ?? '');
+        return [
+            'rubric' => \mod_ose\local\prefill\line_builder::TEACHING,
+            'values' => [
+                'cursus' => (string) ($session['cursus'] ?? ''),
+                'intitule' => (string) ($session['subject'] ?? ''),
+                'date' => (string) ($session['date'] ?? ''),
+                'heures' => (string) ($session['hours'] ?? ''),
+                'type_heure' => (string) ($session['hourtype'] ?? ''),
+                $settings->text('champ_contexte') ?: 'contexte' => $context !== '' ? $context : $settings->text('contexte_defaut'),
+                'realise' => $settings->text('realise_defaut'),
+            ],
+        ];
+    }
+
+    /**
      * Écrit la grille d'une règle dans un classeur : une ligne par agent concerné, les colonnes à
-     * remplir (Arbitrer, valeur, type cible, intitulé, lignes, motif) laissées telles qu'à l'écran.
+     * remplir (Arbitrer, valeur, type cible, lignes, motif) laissées telles qu'à l'écran.
      *
      * @param xlsx_stream $xlsx Classeur ouvert.
      * @param \stdClass[] $rows Repères (rows()).
@@ -324,12 +389,12 @@ class rule_arbitration {
         }, self::COLUMNS));
         foreach ($rows as $proposalid => $row) {
             $proposal = $row->proposal;
-            $prefill = get_string('prefillproposalstate_' . $proposal->state, 'mod_ose');
+            $prefill = $proposal ? get_string('prefillproposalstate_' . $proposal->state, 'mod_ose') : '';
             if ($row->blocked !== '') {
                 $prefill .= ' — ' . get_string('rulebatchblocked_' . $row->blocked, 'mod_ose');
             }
             $xlsx->row([
-                (int) $proposalid,
+                (string) $proposalid,
                 trim($row->agent->lastname . ' ' . $row->agent->firstname),
                 (string) $row->agent->status,
                 $row->summary,
@@ -341,7 +406,6 @@ class rule_arbitration {
                 '',
                 '',
                 $row->target,
-                $row->label,
                 implode(', ', $row->linerefs),
                 '',
             ]);
@@ -378,7 +442,7 @@ class rule_arbitration {
                 }
             }
         }
-        $result = ['input' => ['selected' => [], 'value' => [], 'reason' => [], 'target' => [], 'label' => [], 'lines' => [],
+        $result = ['input' => ['selected' => [], 'value' => [], 'reason' => [], 'target' => [], 'lines' => [],
             'seen' => []], 'errors' => [], 'problems' => [], 'count' => 0];
         if (!isset($positions['proposal']) && !isset($positions['agent'])) {
             $column = get_string('rulebatchcol_proposal', 'mod_ose');
@@ -398,10 +462,14 @@ class rule_arbitration {
             $cell = static function (string $column) use ($positions, $line): ?string {
                 return isset($positions[$column]) ? trim((string) ($line['cells'][$positions[$column]] ?? '')) : null;
             };
-            $proposalid = (int) $cell('proposal');
-            if (!$proposalid && (string) $cell('agent') !== '') {
+            $proposalid = \core_text::strtolower((string) $cell('proposal'));
+            if ($proposalid !== '' && ctype_digit($proposalid)) {
+                // Un numéro seul désigne un repère.
+                $proposalid = 'p' . $proposalid;
+            }
+            if ($proposalid === '' && (string) $cell('agent') !== '') {
                 $matches = $byname[table_reader::normalise_header((string) $cell('agent'))] ?? [];
-                $proposalid = count($matches) === 1 ? (int) $matches[0] : 0;
+                $proposalid = count($matches) === 1 ? (string) $matches[0] : '';
             }
             if (!isset($rows[$proposalid])) {
                 $result['problems'][] = get_string('rulebatchimport:unknown', 'mod_ose', (object) ['line' => $line['line'],
@@ -410,7 +478,7 @@ class rule_arbitration {
             }
             $row = $rows[$proposalid];
             $selected = in_array(\core_text::strtolower((string) $cell('select')), self::YES, true);
-            foreach (['value', 'reason', 'target', 'label'] as $column) {
+            foreach (['value', 'reason', 'target'] as $column) {
                 if ($cell($column) !== null) {
                     $result['input'][$column][$proposalid] = $cell($column);
                 }
@@ -418,7 +486,10 @@ class rule_arbitration {
             if ($cell('lines') !== null) {
                 $chosen = [];
                 foreach (preg_split('/[\s,;]+/', (string) $cell('lines'), -1, PREG_SPLIT_NO_EMPTY) as $ref) {
-                    $lineid = array_search($ref, $row->linerefs, true);
+                    $lineid = array_search(\core_text::strtoupper($ref), array_map(
+                        [\core_text::class, 'strtoupper'],
+                        $row->linerefs
+                    ), true);
                     if ($lineid === false) {
                         $result['errors'][$proposalid] = get_string('rulebatchimport:line', 'mod_ose', (object) [
                             'line' => $line['line'], 'ref' => $ref]);
@@ -437,69 +508,92 @@ class rule_arbitration {
     }
 
     /**
-     * Arbitrages en vigueur d'un type pour un agent.
+     * Arbitrages en vigueur qu'une nouvelle décision de la grille remplacerait : ceux du type de la
+     * règle pour l'agent ; pour P4, dont les lignes manuelles peuvent avoir d'autres raisons d'être,
+     * seulement ceux enregistrés depuis la même ligne de la grille.
      *
      * @param int $campaignid Campagne.
      * @param int $agentid Agent.
      * @param string $type Type d'arbitrage.
+     * @param string $kind Règle.
+     * @param string $key Clé de la ligne de la grille.
      * @return \stdClass[] Identifiant => arbitrage (id, ref, eqtd).
      */
-    private static function arbitrations(int $campaignid, int $agentid, string $type): array {
+    private static function arbitrations(int $campaignid, int $agentid, string $type, string $kind, string $key): array {
         global $DB;
 
-        return $DB->get_records(
-            'ose_arbitration',
-            ['campaignid' => $campaignid, 'agentid' => $agentid, 'type' => $type, 'revoked' => 0],
-            'id',
-            'id, ref, eqtd'
-        );
+        $where = 'campaignid = :campaignid AND agentid = :agentid AND type = :type AND revoked = 0';
+        $params = ['campaignid' => $campaignid, 'agentid' => $agentid, 'type' => $type];
+        if ($kind === proposals::P4) {
+            $where .= ' AND ' . $DB->sql_like('aids', ':row');
+            $params['row'] = '%' . $DB->sql_like_escape('"kind":"' . $kind . '"') . '%';
+            $records = $DB->get_records_select('ose_arbitration', $where, $params, 'id', 'id, ref, eqtd, aids');
+            return array_filter($records, static function ($record) use ($key): bool {
+                return (string) (json_decode((string) $record->aids, true)['batch']['row'] ?? '') === $key;
+            });
+        }
+        return $DB->get_records_select('ose_arbitration', $where, $params, 'id', 'id, ref, eqtd');
     }
 
     /**
-     * Lignes en vérification d'un agent dont l'intitulé ou le module nomme le service clinique d'un
-     * repère P2 : ce sont des candidates, le validateur coche celles que l'arbitrage remplace. Les
-     * lignes remplacées par un arbitrage en vigueur en font partie : un nouvel arbitrage les reprend
-     * après avoir annulé l'ancien.
+     * Lignes en vérification dans le contexte de décompte de la surcharge RH, par agent, quelle que
+     * soit leur rubrique : la surcharge n'est pas propre à la clinique.
      *
+     * @param \stdClass $tools Outils de la vérification.
      * @param int $campaignid Campagne.
-     * @param int $agentid Agent.
-     * @param string $service Service clinique.
-     * @param int[] $inforce Arbitrages en vigueur de l'agent pour la règle.
-     * @return int[] Lignes.
+     * @param int $deptid Département ; 0 pour tous.
+     * @return int[][] Agent => lignes.
      */
-    private static function service_lines(int $campaignid, int $agentid, string $service, array $inforce): array {
+    private static function surcharge_lines(\stdClass $tools, int $campaignid, int $deptid): array {
         global $DB;
 
-        $service = \core_text::strtolower(trim($service));
-        if ($service === '') {
+        $context = $tools->settings->text('contexte_surcharge');
+        $field = $tools->settings->text('champ_contexte');
+        if ($context === '' || $field === '') {
             return [];
         }
-        $replacing = [];
-        if ($inforce) {
-            [$insql, $params] = $DB->get_in_or_equal($inforce, SQL_PARAMS_NAMED);
-            $replacing = $DB->get_fieldset_select('ose_verif_line', 'id', "arbitrationid $insql", $params);
+        $params = ['campaignid' => $campaignid];
+        $deptsql = '';
+        if ($deptid) {
+            $deptsql = ' AND a.deptid = :deptid';
+            $params['deptid'] = $deptid;
         }
-        $ids = [];
-        $records = $DB->get_records(
-            'ose_verif_line',
-            ['campaignid' => $campaignid, 'agentid' => $agentid, 'arbitrationid' => 0],
-            'id',
-            'id, data, replacedby'
-        );
+        $records = $DB->get_recordset_sql("SELECT l.id, l.agentid, l.data
+                                             FROM {ose_verif_line} l
+                                             JOIN {ose_agent} a ON a.id = l.agentid
+                                            WHERE l.campaignid = :campaignid AND l.replacedby = 0 AND l.arbitrationid = 0
+                                                  $deptsql
+                                         ORDER BY l.id", $params);
+        $lines = [];
         foreach ($records as $record) {
-            if ($record->replacedby && !in_array((int) $record->replacedby, array_map('intval', $replacing), true)) {
-                continue;
-            }
             $values = (array) (json_decode((string) $record->data, true)['values'] ?? []);
-            foreach (['intitule', 'module'] as $field) {
-                $text = \core_text::strtolower((string) ($values[$field] ?? ''));
-                if ($text !== '' && strpos($text, $service) !== false) {
-                    $ids[] = (int) $record->id;
-                    break;
-                }
+            if ((string) ($values[$field] ?? '') === $context) {
+                $lines[(int) $record->agentid][] = (int) $record->id;
             }
         }
-        return $ids;
+        $records->close();
+        return $lines;
+    }
+
+    /**
+     * Lignes remplacées par des arbitrages en vigueur : un nouvel arbitrage les reprend après avoir
+     * annulé l'ancien.
+     *
+     * @param \stdClass[] $arbitrations Arbitrages en vigueur.
+     * @return int[] Lignes.
+     */
+    private static function replaced_by(array $arbitrations): array {
+        global $DB;
+
+        if (!$arbitrations) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal(array_keys($arbitrations), SQL_PARAMS_NAMED);
+        $sql = "SELECT l.id
+                  FROM {ose_verif_line} l
+                  JOIN {ose_verif_line} r ON r.id = l.replacedby
+                 WHERE r.arbitrationid $insql";
+        return array_map('intval', $DB->get_fieldset_sql($sql, $params));
     }
 
     /**

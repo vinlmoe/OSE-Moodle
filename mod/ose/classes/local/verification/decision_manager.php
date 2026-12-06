@@ -122,6 +122,7 @@ class decision_manager {
             $row = $DB->get_record('ose_verif_line', ['id' => $verifid, 'campaignid' => $campaign->id], '*', MUST_EXIST);
             $rows[(int) $row->agentid][] = $row;
         }
+        self::require_justified($campaign, array_merge(...array_values($rows)), $action);
         $applied = [];
         $refused = [];
         $created = [];
@@ -270,6 +271,10 @@ class decision_manager {
             self::require_pending_agent($campaign, $agentid);
             $rows = $DB->get_records('ose_verif_line', ['campaignid' => $campaign->id, 'agentid' => $agentid,
                 'rubric' => $rubric, 'arbitrationid' => 0]);
+            $active = verification_manager::active_decisions((int) $campaign->id, $agentid)['line'];
+            self::require_justified($campaign, array_filter($rows, static function ($row) use ($active): bool {
+                return !isset($active[$row->id]);
+            }), $action);
             foreach ($rows as $row) {
                 if (isset($versions[$row->id]) && (int) $versions[$row->id] !== (int) $row->version) {
                     $result['refused'][(int) $row->id] = self::competitor($row);
@@ -326,6 +331,26 @@ class decision_manager {
             );
         }
         return $result;
+    }
+
+    /**
+     * Refuse une décision qui validerait une mission dont le justificatif manque : le validateur le
+     * verse lui-même sur la ligne, ou la refuse, ou demande une confirmation à l'agent.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass[] $rows Lignes en vérification visées.
+     * @param string $action Action.
+     */
+    private static function require_justified(\stdClass $campaign, array $rows, string $action): void {
+        if (in_array($action, [vocabulary::ACTION_REFUSE, vocabulary::ACTION_CONFIRM], true)) {
+            return;
+        }
+        $missing = \mod_ose\local\activity\proof::missions_missing((int) $campaign->id, array_map(static function ($row): int {
+            return (int) $row->lineid;
+        }, array_values($rows)));
+        if ($missing) {
+            throw new \moodle_exception('error:missionproofmissing', 'mod_ose', '', implode(', ', $missing));
+        }
     }
 
     /**

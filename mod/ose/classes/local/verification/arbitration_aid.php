@@ -46,7 +46,7 @@ class arbitration_aid {
         proposals::P1 => vocabulary::ARBITRATION_LEAVE,
         proposals::P2 => vocabulary::ARBITRATION_SURCHARGE,
         proposals::P3 => vocabulary::ARBITRATION_CONVERT,
-        proposals::P4 => vocabulary::ARBITRATION_ADJUST,
+        proposals::P4 => vocabulary::ARBITRATION_MANUAL,
         proposals::P5 => '',
     ];
 

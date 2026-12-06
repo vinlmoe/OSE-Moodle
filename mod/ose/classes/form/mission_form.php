@@ -24,8 +24,8 @@ use mod_ose\local\activity\mission_manager;
 
 /**
  * Mission du catalogue d'une campagne : libellé, eqTD par défaut, description, points RIPEC C2
- * et leur groupe de plafond. Les nombres sont gardés tels que saisis (virgule admise) et lus en
- * décimal à l'enregistrement.
+ * et leur groupe de plafond, justificatif attendu (lettre de mission, description de l'activité).
+ * Les nombres sont gardés tels que saisis (virgule admise) et lus en décimal à l'enregistrement.
  *
  * Données attendues : groups (groupes RIPEC C2 du paramétrage), editing (vrai pour une mission
  * existante).
@@ -62,6 +62,13 @@ class mission_form extends \moodleform {
             ['' => get_string('missionc2nogroup', 'mod_ose')] + array_combine($groups, $groups)
         );
 
+        // Justificatif que l'agent verse sur sa ligne de mission avant que celle-ci puisse être validée.
+        $modes = [];
+        foreach (\mod_ose\local\activity\proof::MISSION_MODES as $mode) {
+            $modes[$mode] = get_string('missionproofmode_' . ($mode !== '' ? $mode : 'none'), 'mod_ose');
+        }
+        $mform->addElement('select', 'missionproofmode', get_string('missionproofmode', 'mod_ose'), $modes);
+        $mform->addHelpButton('missionproofmode', 'missionproofmode', 'mod_ose');
         $editing = !empty($this->_customdata['editing']);
         $this->add_action_buttons($editing, get_string($editing ? 'missionupdate' : 'missionadd', 'mod_ose'));
     }

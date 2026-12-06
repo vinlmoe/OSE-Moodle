@@ -46,7 +46,7 @@ class arbitration_form extends \moodleform {
         $custom = $this->_customdata;
 
         $types = [];
-        foreach (vocabulary::ARBITRATIONS as $type) {
+        foreach (array_diff(vocabulary::ARBITRATIONS, vocabulary::ARBITRATIONS_RETIRED) as $type) {
             $types[$type] = get_string('arbitrationtype_' . $type, 'mod_ose');
         }
         $mform->addElement('select', 'type', get_string('arbitrationtype', 'mod_ose'), $types);
@@ -128,7 +128,7 @@ class arbitration_form extends \moodleform {
         }
         $base = trim((string) ($data['base'] ?? ''));
         $needsbase = [vocabulary::ARBITRATION_MANUAL, vocabulary::ARBITRATION_REPLACE, vocabulary::ARBITRATION_LEAVE,
-            vocabulary::ARBITRATION_SURCHARGE, vocabulary::ARBITRATION_ADJUST];
+            vocabulary::ARBITRATION_SURCHARGE];
         if (in_array($type, $needsbase, true) && ($base === '' || decimal::of($base) === null)) {
             $errors['base'] = get_string('verifbasenumber', 'mod_ose');
         }

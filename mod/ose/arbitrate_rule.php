@@ -111,9 +111,8 @@ if ($step !== '' && $batchkind) {
     // Lignes cochées : line[<proposition>_<ligne>], regroupées par proposition.
     $lines = [];
     foreach (optional_param_array('line', [], PARAM_BOOL) as $key => $checked) {
-        [$proposalid, $lineid] = array_map('intval', explode('_', (string) $key) + [1 => 0]);
-        if ($checked && $proposalid && $lineid) {
-            $lines[$proposalid][$lineid] = 1;
+        if ($checked && preg_match('/^([pa]\d+)_(\d+)$/', (string) $key, $match)) {
+            $lines[$match[1]][(int) $match[2]] = 1;
         }
     }
     $input = [
@@ -121,7 +120,6 @@ if ($step !== '' && $batchkind) {
         'value' => optional_param_array('value', [], PARAM_RAW_TRIMMED),
         'reason' => optional_param_array('reason', [], PARAM_TEXT),
         'target' => optional_param_array('target', [], PARAM_TEXT),
-        'label' => optional_param_array('label', [], PARAM_TEXT),
         'seen' => optional_param_array('seen', [], PARAM_INT),
         'lines' => $lines,
     ];
@@ -132,7 +130,7 @@ if ($step !== '' && $batchkind) {
     }
     if ($step === 'record' && !$errors) {
         [$recorded, $failures] = rule_arbitration::record($campaign, $kind, $entries, $commonreason, (int) $USER->id);
-        $message = get_string('rulebatchrecorded', 'mod_ose', count($recorded));
+        $message = get_string('rulebatchrecorded', 'mod_ose', array_sum(array_map('count', $recorded)));
         foreach ($failures as $proposalid => $failure) {
             $agent = $rows[$proposalid]->agent;
             $message .= html_writer::empty_tag('br') . s(trim($agent->lastname . ' ' . $agent->firstname)) . ' : ' . s($failure);
@@ -165,9 +163,6 @@ if ($step === 'preview' && $entries && !$errors) {
         if ($kind === proposals::P3) {
             $hidden['target[' . $proposalid . ']'] = $entry->target;
         }
-        if ($kind === proposals::P4) {
-            $hidden['label[' . $proposalid . ']'] = $entry->label;
-        }
         foreach ($entry->lines as $lineid) {
             $hidden['line[' . $proposalid . '_' . $lineid . ']'] = 1;
         }
@@ -193,7 +188,7 @@ if ($step === 'preview' && $entries && !$errors) {
 }
 
 // Une règle par onglet, avec le nombre d'agents concernés.
-$counts = rule_arbitration::counts((int) $campaign->id);
+$counts = rule_arbitration::counts($campaign);
 $tabs = [];
 foreach (proposals::KINDS as $name) {
     $tabs[] = new tabobject($name, new moodle_url($pageurl, ['kind' => $name]), get_string('prefillkind_' . $name, 'mod_ose')
@@ -207,10 +202,11 @@ if ($importform) {
     echo $OUTPUT->footer();
     die();
 }
-echo $OUTPUT->notification(get_string(
-    $kind === proposals::P5 ? 'rulebatchintro_p5' : 'rulebatchintro',
-    'mod_ose'
-), 'info', false);
+$intro = get_string($kind === proposals::P5 ? 'rulebatchintro_p5' : 'rulebatchintro', 'mod_ose');
+if (in_array($kind, [proposals::P2, proposals::P4], true)) {
+    $intro .= ' ' . get_string('rulebatchhint_' . $kind, 'mod_ose');
+}
+echo $OUTPUT->notification($intro, 'info', false);
 if (!$writable) {
     echo $OUTPUT->notification(get_string('verifnotopen', 'mod_ose', ose_state_label($campaign->state)), 'info');
 }

@@ -30,7 +30,8 @@ use mod_ose\local\source\batch_manager;
  * « arbitrage du validateur » ; elle est réappliquée à chaque nouvelle génération.
  *
  * - P1 : congé, repères d'eqTD (cours planifiés sur la période, forfait hebdomadaire) ;
- * - P2 : surcharge RH en clinique, écart des heures de l'agent à la moyenne de son service ;
+ * - P2 : surcharge RH ; les heures relèvent du contexte de surcharge, quel que soit le service, et le
+ *   repère clinique (écart des heures de l'agent à la moyenne de son service) n'est qu'une aide ;
  * - P3 : TC de la période d'été à convertir ;
  * - P4 : séances non décomptées signalées pour un statut (soutenances, examens blancs) ;
  * - P5 : agent à faible activité, à exclure ou à garder.
@@ -126,7 +127,8 @@ class proposals {
                 self::upsert($context, $agent, self::P1, 'p1:' . $agentid, ['start' => $start, 'end' => $end,
                     'days' => $days, 'planned' => round($planned, 2), 'weekly' => $weekly], 0);
             }
-            // P2 : surcharge RH, par service clinique.
+            // P2 : repère de surcharge, par service clinique ; les lignes du contexte de surcharge
+            // se tranchent, elles, dans l'arbitrage par règle quel que soit le service.
             $coef = $settings->number('surcharge_coef');
             foreach ($services as $service => $hours) {
                 if (!isset($hours[$agentid]) || $coef === null) {

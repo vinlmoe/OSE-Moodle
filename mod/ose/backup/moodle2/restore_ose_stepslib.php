@@ -947,6 +947,8 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $oldid = $data->id;
         $data->campaignid = $this->get_new_parentid('ose_campaign');
         $data->usermodified = $this->mapped_user($data->usermodified);
+        // Une sauvegarde antérieure au justificatif de mission n'en demande aucun.
+        $data->proofmode = (string) ($data->proofmode ?? '');
         $this->set_mapping('ose_mission', $oldid, $DB->insert_record('ose_mission', $data));
     }
 

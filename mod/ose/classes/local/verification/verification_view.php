@@ -197,7 +197,8 @@ class verification_view {
                 }
             }
         }
-        $tables = ['initial' => ['ose_line_initial', 'id, rubric, data'], 'line' => ['ose_line', 'id, rubric, data, flags'],
+        $tables = ['initial' => ['ose_line_initial', 'id, rubric, data'],
+            'line' => ['ose_line', 'id, campaignid, rubric, data, flags, proofnote'],
             'arbitration' => ['ose_arbitration', 'id, rubric, data']];
         $cache = [];
         foreach ($tables as $kind => [$table, $fields]) {

@@ -875,13 +875,6 @@
             "description": "Vérification, arbitrage P2"
         },
         {
-            "id": "rubrique_ajustement",
-            "label": "Rubrique des lignes d'ajustement",
-            "value": "missions",
-            "unit": "",
-            "description": "Vérification : rubrique à saisie directe de l'eqTD qui reçoit les lignes d'ajustement arbitrées"
-        },
-        {
             "id": "champs_type_activite",
             "label": "Champs qui donnent le type d'une ligne d'activité",
             "value": "type_encadrement,type_innovation,statut_reunion",

@@ -21,7 +21,12 @@ defined('MOODLE_INTERNAL') || die();
 require_once($CFG->libdir . '/formslib.php');
 
 /**
- * Preuve d'une formation, versée par l'agent sur sa ligne de déclaration.
+ * Preuve d'une formation, ou justificatif d'une mission, versé par l'agent sur sa ligne de
+ * déclaration : fichiers (attestation, lettre de mission) et, pour une mission qui l'admet,
+ * description de l'activité réalisée.
+ *
+ * Données attendues : files (vrai si des fichiers sont admis), note (vrai si une description est
+ * admise), mission (vrai pour une ligne de mission).
  *
  * @package   mod_ose
  * @copyright 2026 Sébastien Lefebvre
@@ -51,8 +56,17 @@ class line_proof_form extends \moodleform {
         $mform->setType('returnurl', PARAM_LOCALURL);
         $mform->addElement('hidden', 'proofsave', 1);
         $mform->setType('proofsave', PARAM_INT);
-        $mform->addElement('filemanager', 'proof_filemanager', get_string('prooffiles', 'mod_ose'), null, self::options());
-        $mform->addHelpButton('proof_filemanager', 'prooffiles', 'mod_ose');
+        $mission = !empty($this->_customdata['mission']);
+        if ($this->_customdata['files'] ?? true) {
+            $label = $mission ? 'proofletter' : 'prooffiles';
+            $mform->addElement('filemanager', 'proof_filemanager', get_string($label, 'mod_ose'), null, self::options());
+            $mform->addHelpButton('proof_filemanager', $label, 'mod_ose');
+        }
+        if (!empty($this->_customdata['note'])) {
+            $mform->addElement('textarea', 'proofnote', get_string('proofnote', 'mod_ose'), ['rows' => 6, 'cols' => 70]);
+            $mform->setType('proofnote', PARAM_TEXT);
+            $mform->addHelpButton('proofnote', 'proofnote', 'mod_ose');
+        }
         $this->add_action_buttons(false, get_string('proofsave', 'mod_ose'));
     }
 }

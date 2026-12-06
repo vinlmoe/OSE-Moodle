@@ -120,7 +120,8 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
             'eqtd', 'flags', 'timecreated']);
         $worklines = new backup_nested_element('worklines');
         $workline = new backup_nested_element('workline', ['id'], ['agentid', 'rubric', 'ref', 'origin', 'initialid', 'runid',
-            'data', 'origdata', 'eqtd', 'flags', 'version', 'status', 'changed', 'timecreated', 'timemodified', 'usermodified']);
+            'data', 'origdata', 'eqtd', 'flags', 'version', 'status', 'changed', 'proofnote', 'timecreated', 'timemodified',
+            'usermodified']);
         $linehistories = new backup_nested_element('linehistories');
         $linehistory = new backup_nested_element('linehistory', ['id'], ['agentid', 'lineid', 'ref', 'action', 'olddata',
             'newdata', 'oldeqtd', 'neweqtd', 'userid', 'timecreated']);
@@ -171,7 +172,7 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
             'userid', 'timecreated', 'revoked', 'revokedby', 'timerevoked']);
         $missions = new backup_nested_element('missions');
         $mission = new backup_nested_element('mission', ['id'], ['label', 'eqtd', 'description', 'c2points', 'c2group',
-            'sortorder', 'usermodified', 'timecreated', 'timemodified']);
+            'proofmode', 'sortorder', 'usermodified', 'timecreated', 'timemodified']);
         $missionagents = new backup_nested_element('missionagents');
         $missionagent = new backup_nested_element('missionagent', ['id'], ['missionid', 'agentid', 'eqtd', 'share', 'c2points',
             'comment', 'usermodified', 'timecreated', 'timemodified']);

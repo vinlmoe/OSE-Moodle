@@ -306,6 +306,19 @@ class verification_manager {
                 'nature' => $tools->classifier->nature($d, $i)];
         }
         $proposals = $tools->validator->propose($items);
+        // Une mission dont le justificatif (lettre ou description de l'activité) manque n'est
+        // jamais validée d'office : il fonde les eqTD saisis directement dans cette rubrique.
+        $unjustified = \mod_ose\local\activity\proof::missions_missing($campaignid, array_map(static function (array $item): int {
+            return $item['declared'] ? (int) $item['declared']['id'] : 0;
+        }, $items));
+        foreach ($items as $index => $item) {
+            if (
+                $item['declared'] && isset($unjustified[(int) $item['declared']['id']])
+                    && $proposals[$index][0] === vocabulary::STATUS_VALIDATED
+            ) {
+                $proposals[$index] = [vocabulary::STATUS_TOCHECK, '', $proposals[$index][2]];
+            }
+        }
 
         $existing = [];
         foreach ($DB->get_records('ose_verif_line', $params + ['arbitrationid' => 0]) as $row) {

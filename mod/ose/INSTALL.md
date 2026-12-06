@@ -884,9 +884,9 @@ après une page de confirmation qui rappelle le nombre de lignes et demande le m
 | Règle | Proposition | Effet d'une acceptation |
 |---|---|---|
 | P1 · Congé | repère d'eqTD pour un agent en congé | valeur, modifiable, portée sur la fiche de l'agent |
-| P2 · Surcharge RH | heures de service clinique (S2) au-delà de la moyenne | ligne de surcharge créée, heures modifiables |
+| P2 · Surcharge RH | lignes du contexte de surcharge (`contexte_surcharge`), quel que soit le service ; repère clinique (S2) au-delà de la moyenne | heures reconnues, modifiables, sur les lignes du contexte |
 | P3 · TC d'été | travaux d'été non encore classés | type d'heure `tc_ete_type` sur les lignes concernées |
-| P4 · Séances signalées | séances non comptées et signalées (soutenances) | lignes créées |
+| P4 · Séances signalées | séances non comptées et signalées (soutenances) | une ligne d'enseignement prévue par séance retenue |
 | P5 · Faible activité | total sous `seuil_activite_faible` | agent exclu de la campagne, motif conservé |
 
 Une ligne créée ou modifiée par une acceptation porte la mention « arbitrage du validateur » et
@@ -1265,7 +1265,7 @@ n'est jamais validé d'office. Jeu livré 2025-2026 :
 | Heures d'enseignement, hors établissement | « NonVerif » (pour information, hors paiement) |
 | Heures d'enseignement, TC été et surcharge RH | Jamais d'office (P2, P3) |
 | FC / CHELS | Groupe agent + formation ; lignes réalisées ; total du groupe ≤ initial et circuit de financement reconnu : validée dans ce circuit |
-| Réunions, encadrement, coordination, visites, missions | Présente dans l'initiale avec une valeur de base non supérieure : « SSP » |
+| Réunions, encadrement, coordination, visites, missions | Présente dans l'initiale avec une valeur de base non supérieure : « SSP » ; une mission dont le justificatif exigé manque : jamais d'office |
 | Innovation | Total plafonné de l'agent ≤ total plafonné initial : « SSP » |
 
 Le seuil d'alerte (`seuil_alerte_verification`, 10 % par défaut) met en tête de file les agents
@@ -1364,11 +1364,10 @@ sort du barème général ; aucune règle particulière P1 à P5 n'est appliqué
 |---|---|
 | Ligne manuelle | Ligne `MANUEL-…` ajoutée à l'agent (forfait de service sans dépôt, activité reconnue hors source) |
 | eqTD de congé (P1) | Fixe l'eqTD de congé retenu dans le jeu validé ; sans arbitrage, aucun |
-| Heures de surcharge RH (P2) | Remplace les lignes cochées par une ligne arbitrée dans le circuit `circuit_surcharge` |
+| Heures de surcharge RH (P2) | Remplace les lignes cochées du contexte de surcharge par une ligne arbitrée dans le circuit `circuit_surcharge` |
 | TC ↔ TC été (P3) | Corrige le type des lignes cochées |
 | Plafonnement | Remplace les lignes cochées par une ligne arbitrée ; les lignes d'origine restent visibles, marquées « remplacées » |
 | Reclassement | Valide les lignes cochées dans un autre circuit de financement |
-| Ajustement | Ligne positive ou négative dans la rubrique `rubrique_ajustement` pour atteindre un total arbitré |
 | Forçage | Valide ou refuse les lignes cochées |
 
 Les repères du paramétrage sont affichés, jamais appliqués. Chaque arbitrage exige un motif et
@@ -1405,14 +1404,17 @@ un filtre par département. Chaque ligne donne l'agent, son repère, ce qui a é
 préremplissage et ses arbitrages en vigueur. Le validateur :
 
 1. coche les agents qu'il tranche ;
-2. saisit pour chacun la valeur (P1 : eqTD de congé ; P2 : heures reconnues ; P4 : eqTD de la
-   ligne d'ajustement) ; pour P2 et P3, il garde ou décoche les lignes visées (P3 : lignes du
-   repère, converties au type cible ; P2 : lignes dont l'intitulé ou le module nomme le service) ;
+2. saisit pour chacun la valeur (P1 : eqTD de congé ; P2 : heures reconnues) ; pour P2, P3 et
+   P4, il garde ou décoche les lignes visées (P2 : lignes du contexte de surcharge
+   `contexte_surcharge`, la surcharge RH étant un contexte de décompte et non une activité
+   clinique ; P3 : lignes du repère, converties au type cible ; P4 : séances signalées) ;
 3. donne un motif propre ou un motif commun, repris pour les agents sans motif propre ;
 4. vérifie la page de confirmation, puis enregistre.
 
-Rien n'est prérempli en valeur. Pour P3, le type cible se corrige dans la grille ; pour P4,
-l'intitulé de la ligne d'ajustement aussi. Chaque agent reçoit son propre arbitrage, avec ses
+Rien n'est prérempli en valeur. Pour P3, le type cible se corrige dans la grille. Il n'y a pas
+d'ajustement global : chaque séance P4 retenue devient sa propre ligne d'enseignement prévue
+(cursus, intitulé, date, heures, type d'heure, contexte `contexte_defaut`, réalisé
+`realise_defaut`), dont l'eqTD est calculé par le barème comme toute autre ligne. Chaque agent reçoit son propre arbitrage, avec ses
 aides figées et la mention du lot (règle, nombre d'agents, motif commun), et son propre sceau. Un
 agent validé, un repère déjà appliqué au préremplissage ou un agent arbitré entre l'affichage et
 l'envoi est refusé sans empêcher les autres. Une exclusion (P5) se décide sur la page de
@@ -1424,7 +1426,7 @@ registre et la confirmation indique ce qui est remplacé.
 
 **Excel.** « Exporter vers Excel » produit le classeur de la grille : une ligne par agent, avec le
 numéro du repère, l'agent, le repère, l'état au préremplissage, les arbitrages en vigueur, puis
-les colonnes à remplir : Arbitrer (oui / non), Valeur, Type cible, Intitulé, Lignes (références
+les colonnes à remplir : Arbitrer (oui / non), Valeur, Type cible, Lignes (références
 séparées par des virgules), Motif. « Importer depuis Excel » relit le classeur rempli, déposé
 (xlsx, xls, ods, csv) ou collé depuis le tableur. Les colonnes sont reconnues dans n'importe quel
 ordre, en français ou en anglais ; l'agent est reconnu à son numéro de repère, ou à défaut à son
@@ -1726,6 +1728,18 @@ ceux de la mission, sauf valeur saisie pour l'affectation ; la ligne préremplie
 quote-part dans son commentaire. Le catalogue affiche la somme des quotes-parts de chaque mission
 et la signale au-delà de 100 %, sans la bloquer.
 
+**Justificatif.** Chaque mission du catalogue dit ce que l'agent doit verser avant que sa ligne
+puisse être validée (« Justificatif exigé ») : rien, la lettre de mission (fichier), une
+description de l'activité réalisée (texte), ou l'une ou l'autre. La ligne de mission est
+rapprochée du catalogue par son libellé, sans tenir compte de la casse. Tant que le justificatif
+manque, la ligne porte le badge « Preuve manquante » dans la déclaration de l'agent et sur la page
+de l'agent du validateur ; elle n'est jamais validée d'office, et le validateur ne peut pas la
+valider, seule ou par un groupe : il peut verser le justificatif lui-même depuis le détail de la
+ligne, la refuser ou demander une confirmation à l'agent. Le justificatif se verse depuis
+« Détails » de la ligne ; la validation d'office est rejouée aussitôt. La description de
+l'activité est lue par le validateur avec la ligne, et suit la ligne dans la sauvegarde et dans
+l'export des données personnelles.
+
 **RIPEC C2.** Une mission porte aussi des points RIPEC C2 et un groupe (G1, G2, G3 dans le jeu
 livré). Les points d'un agent sont convertis en euros :
 
@@ -1870,7 +1884,7 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/campaign_seeder_test.php` | Options de reprise par étape de l'assistant ; reprise des départements et des sources attendues ; option annoncée mais pas encore disponible |
 | `tests/responsibility_test.php` | Un agent sans responsabilité ne dépose ni ne lit ; désigné, il le peut dans son seul périmètre ; la responsabilité retirée, il ne le peut plus |
 | `tests/navigation_test.php` | Barre de navigation par rôle et par responsabilité, page courante mise en évidence ; frise des états ; filtres de liste ; boutons d'action et badges |
-| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions, règles de classement, préremplissage, publications, instantanés, historique des lignes, états des déclarations et vérification (lignes, décisions, demandes, arbitrages), sorties (OSE mis à disposition, réclamations, tableaux CNECA édités) et référentiels d'activités (missions, affectations, instantanés des référents et des thèses, preuves) compris ; suppression de l'instance |
+| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions, règles de classement, préremplissage, publications, instantanés, historique des lignes, états des déclarations et vérification (lignes, décisions, demandes, arbitrages), sorties (OSE mis à disposition, réclamations, tableaux CNECA édités) et référentiels d'activités (missions et justificatif exigé, affectations, instantanés des référents et des thèses, preuves, description de l'activité d'une mission) compris ; suppression de l'instance |
 | `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant ; auteur d'une règle de classement ; réattributions d'un agent et de leur auteur ; propositions et réponses d'un agent exportées puis dissociées ; déclaration, historique des lignes et résultats d'un agent exportés puis effacés ; vérification d'un agent exportée puis effacée, validateur dissocié ; sorties d'un agent exportées puis effacées avec les PDF édités, auteur d'un export dissocié |
 | `tests/name_matcher_test.php` | Normalisation ; accents, noms composés, particules, ordre inversé, civilités ; nom d'usage court ; nom de famille seul, ambigu ou non ; alias ; co-intervention ; file et propositions ; décision du gestionnaire ; reprise des alias |
 | `tests/calc_interpreter_test.php` | Interpréteur sans règle métier : priorités, virgule décimale, fonctions, tables et défaut, agrégats filtrés et listes ; erreurs non bloquantes (valeurs manquantes, clé absente, division par zéro) et leur position ; trace ; analyse statique (identifiants, types, listes, attributs, agrégats interdits) ; ordre de calcul et référence circulaire ; tentatives d'injection ; profondeur, longueur et nombre d'étapes bornés ; décimaux exacts identiques par entiers et par BCMath ; affichage |
@@ -1901,11 +1915,12 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/behat/prefill.feature` | Un gestionnaire génère le préremplissage (tâche ad hoc), lève un contrôle bloquant en donnant un département à un agent, publie la déclaration d'un agent ; l'agent trouve sa déclaration publiée, un agent non publié rien |
 | `tests/declaration_test.php` | Service web `save_line` : commentaire exigé, ligne d'un autre agent, champ verrouillé, rubrique fermée, version périmée refusés ; mode prévisionnel ; ajout et suppression ; soumission bloquée puis faite, accusé unique, rappel ; non déposée, traitement sur l'initiale ; accès de l'agent, du responsable et rubriques confidentielles ; synthèse ; export puis import xlsx sans différence ; 800 lignes dans les limites par défaut de PHP ; rappels J-14, J-7, J-1 et copie aux responsables |
 | `tests/behat/declaration.feature` | Un agent corrige une ligne préremplie (commentaire exigé), ajoute une ligne, voit sa soumission bloquée par une ligne incomplète, la complète, soumet avec l'attestation puis rappelle sa déclaration ; un responsable lit les déclarations de son département sans les rubriques confidentielles ; un agent ne voit que ses lignes ; avec JavaScript, une cellule s'enregistre sur place et l'eqTD et les compteurs suivent |
-| `tests/verification_test.php` | Chaque nature d'écart, clé de secours et appariement incertain ; classement des cours ; chaque règle de validation d'office (enseignement dans et au-delà du total initial, hors établissement, FC / CHELS et circuit inconnu, réunions, encadrement, coordination, visites, missions, innovation et son plafond) ; TC été, surcharge RH et congé jamais validés sans le validateur ; ligne incomplète jamais validée puis corrigée ; ligne non réalisée jamais comptée dans chaque rubrique, même validée ou par un groupe ; priorité ligne > groupe > office et annulation ; « Initiale » sur une ligne modifiée et sur une ligne ajoutée ; « Déplacée » vers chaque rubrique et vers un circuit ; deux décisions concurrentes ; validation d'office rejouée par la tâche ; demande de confirmation, réponse et relance ; arbitrages (ligne manuelle, plafonnement, reclassement, forçage, ajustement, registre, annulation, modèle) ; validation forcée et réouverture d'un agent ; campagne close |
+| `tests/verification_test.php` | Chaque nature d'écart, clé de secours et appariement incertain ; classement des cours ; chaque règle de validation d'office (enseignement dans et au-delà du total initial, hors établissement, FC / CHELS et circuit inconnu, réunions, encadrement, coordination, visites, missions, innovation et son plafond) ; TC été, surcharge RH et congé jamais validés sans le validateur ; ligne incomplète jamais validée puis corrigée ; ligne non réalisée jamais comptée dans chaque rubrique, même validée ou par un groupe ; priorité ligne > groupe > office et annulation ; « Initiale » sur une ligne modifiée et sur une ligne ajoutée ; « Déplacée » vers chaque rubrique et vers un circuit ; deux décisions concurrentes ; validation d'office rejouée par la tâche ; demande de confirmation, réponse et relance ; arbitrages (ligne manuelle, plafonnement, reclassement, forçage, ajustement refusé, registre, annulation, modèle) ; validation forcée et réouverture d'un agent ; justificatif de mission (lettre, activité, l'une ou l'autre, libellé sans casse, justificatif inconnu refusé, jamais validée d'office ni par décision de ligne ou de groupe sans lui, refus possible, description qui ne vaut pas lettre, validation d'office rejouée une fois versé, exigence retirée du catalogue) ; campagne close |
 | `tests/arbitration_evidence_test.php` | Aides figées avec l'arbitrage (situation, repères P1 à P5, précédents) ; sceau chaîné qui détecte la réécriture d'un arbitrage et de son successeur ; pièces conservées, renommées, empreintes vérifiées, fichier modifié ou disparu signalé ; aucune pièce après clôture ; archive du dossier (récapitulatif, manifeste, pièces) ; sauvegarde et restauration qui gardent le sceau intact et les pièces |
 | `tests/rule_arbitration_test.php` | Liste d'une règle (agents concernés, agent validé, exclusion, repère déjà appliqué) ; contrôle de la saisie (agents cochés seuls, motif propre ou commun, valeur refusée, agent arbitré entre-temps) ; un arbitrage scellé par agent avec la mention du lot et chaîne intacte ; conversion P3 avec un agent validé entre-temps refusé sans bloquer l'autre ; lignes candidates P2 ; campagne close ; remplacement d'un arbitrage en vigueur (ancien annulé, chaîne intacte) et type cible saisi ; classeur exporté relu, rempli, colonnes déplacées, agent reconnu à son nom, repère inconnu, colonne absente, ligne étrangère |
 | `tests/behat/verification.feature` | Un validateur part de sa page d'arrivée, ouvre l'agent depuis la file, ramène une ligne à l'initiale (motif exigé), envoie une demande de confirmation à l'agent qui répond, valide la ligne, enregistre une ligne manuelle et valide l'agent ; registre et historique consultables ; l'agent voit l'arbitrage dans sa déclaration |
 | `tests/behat/arbitration_evidence.feature` | Le validateur ouvre l'arbitrage d'un agent en congé, voit sa situation, enregistre un eqTD de congé motivé, revient sur la page de l'agent où l'arbitrage est « Intact » et ouvre son dossier ; le registre affiche l'intégrité ; la direction y accède depuis les tableaux de bord, lit le dossier sans pouvoir révoquer ni joindre de pièce |
+| `tests/behat/mission_justification.feature` | Le gestionnaire exige une description de l'activité pour une mission du catalogue ; l'agent voit « Preuve manquante » sur cette mission seulement, rédige l'activité depuis le détail de la ligne, et la ligne porte « Preuve fournie » avec le texte |
 | `tests/behat/rule_arbitration.feature` | Le validateur ouvre l'arbitrage par règle, constate que rien n'est enregistré sans agent coché, tranche deux congés (motif propre et motif commun), confirme ; le registre montre les deux arbitrages intacts et le dossier mentionne le lot ; un classeur collé depuis le tableur remplit la grille sans rien écrire, un agent inconnu est signalé ; une nouvelle décision remplace la précédente, annulée au registre |
 | `tests/behat/calc.feature` | Un gestionnaire lance un recalcul complet en déclaration, lit le rapport qui attend sa confirmation, confirme, et le recalcul s'applique ; un autre rapport est écarté ; un agent n'atteint pas la page ; un agent ouvre le détail du calcul d'un indicateur de sa synthèse |
 | `tests/payment_test.php` | Paramétrage de paiement 2025-2026 sur fixtures : agent sous son service, au-delà du plafond HC, dérogatoires imputées sur un solde négatif et au-delà, TC été au-delà de 20, circuits pour information hors montant, congés, refus hors bilan ; cohérence lignes retenues = sous_plafond + CongSpe + TC été + dérogatoires + nonverif à 0,01 près ; colonnes déduites du paramétrage ; rôles contrôlés ; comparatif avec la campagne précédente |
