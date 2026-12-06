@@ -54,6 +54,15 @@ class transition_form extends \moodleform {
             $mform->addRule('reason', get_string('error:reasonrequired', 'mod_ose'), 'required', null, 'client');
         }
 
+        if (!empty($this->_customdata['acknowledge'])) {
+            // Des agents ne sont pas validés : la transition doit être confirmée explicitement.
+            $mform->addElement('advcheckbox', 'acknowledge', '', get_string(
+                'transitionacknowledge',
+                'mod_ose',
+                $this->_customdata['acknowledge']
+            ));
+        }
+
         $this->add_action_buttons(true, get_string('confirm'));
     }
 
@@ -68,6 +77,9 @@ class transition_form extends \moodleform {
         $errors = parent::validation($data, $files);
         if ($this->_customdata['backward'] && trim($data['reason'] ?? '') === '') {
             $errors['reason'] = get_string('error:reasonrequired', 'mod_ose');
+        }
+        if (!empty($this->_customdata['acknowledge']) && empty($data['acknowledge'])) {
+            $errors['acknowledge'] = get_string('error:transitionacknowledge', 'mod_ose');
         }
         return $errors;
     }
