@@ -688,6 +688,7 @@ class rule_arbitration {
      * Libellés de lignes en vérification : identifiant, intitulé, eqTD déclaré.
      *
      * @param int[] $ids Lignes.
+     * @param string $titlefield Champ de la ligne qui porte l'intitulé (variable champ_intitule).
      * @return string[] Ligne => libellé.
      */
     private static function line_labels(array $ids, string $titlefield = 'intitule'): array {
