@@ -375,5 +375,14 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026122000, 'ose');
     }
 
+    if ($oldversion < 2026122100) {
+        // Le corps lu dans l'extraction RH dépasse 50 caractères (« Professeur certifié de
+        // l'enseignement agricole (PCEA) ») : l'import SLE entier échouait.
+        $table = new xmldb_table('ose_agent');
+        $field = new xmldb_field('corps', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, null, 'status');
+        $dbman->change_field_precision($table, $field);
+        upgrade_mod_savepoint(true, 2026122100, 'ose');
+    }
+
     return true;
 }

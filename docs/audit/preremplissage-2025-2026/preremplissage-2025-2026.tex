@@ -1,0 +1,271 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm,headheight=14pt]{geometry}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage[most]{tcolorbox}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{moodle}{HTML}{0F6CBF}
+\hypersetup{colorlinks=true, linkcolor=moodle, urlcolor=moodle,
+  pdftitle={OSE -- Rejeu du préremplissage 2025-2026}, pdfauthor={Sébastien Lefebvre}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small OSE -- Rejeu du préremplissage 2025-2026}
+\rhead{\small\nouppercase{\leftmark}}
+\lfoot{\small Version 1.0 -- 6 décembre 2026}
+\cfoot{\small\thepage}
+
+\setlist{itemsep=2pt, topsep=4pt}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{3em}
+\renewcommand{\arraystretch}{1.25}
+
+% Référence à un fichier du dépôt.
+\newcommand{\fic}[1]{\textsf{\small\nolinkurl{#1}}}
+% État d'un constat.
+\newcommand{\corrige}{\textsf{\textbf{\color{green!45!black}Corrigé}}}
+\newcommand{\adecider}{\textsf{\textbf{\color{orange!80!black}À décider}}}
+\newcommand{\attendu}{\textsf{\textbf{\color{black!60}Attendu}}}
+
+\newtcolorbox{synthese}[1]{colback=moodle!5, colframe=moodle, fonttitle=\bfseries,
+  title=#1, boxrule=0.6pt, arc=2pt}
+
+\title{\textbf{mod\_ose} --- Rejeu du préremplissage 2025-2026\\[4pt]
+  \large Le module, alimenté par les fichiers réels de la campagne,\\
+  produit-il le préremplissage du traitement R ?}
+\author{Sébastien Lefebvre}
+\date{Version 1.0 du rapport --- module en version 0.17.1 (2026122100) --- 6 décembre 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{synthese}{En bref}
+\begin{itemize}
+  \item Le circuit complet tourne de bout en bout sur les fichiers réels : agents, SLE,
+    extraction Hyperplanning (21\,822 lignes), calendrier et composition des instances, offre de
+    formation, lettres de mission, suivi des thèses ; génération (9\,361 lignes en moins d'une
+    minute), contrôles, publication des 104 initiales, seconde publication refusée sans renvoi.
+  \item Sept défauts du module, qui bloquaient ou faussaient le rejeu, sont corrigés en
+    version 0.17.1, chacun avec son test de régression.
+  \item Sur l'emploi du temps, 98,6\,\% des couples séance--enseignant reconnus par R sont
+    retrouvés à l'identique. L'écart d'eqTD restant tient au \emph{paramétrage} des règles de
+    classement Hyperplanning et à un critère de « salle unique » que le module ne permet pas
+    de paramétrer : deux décisions à prendre (section~\ref{sec:decisions}).
+  \item Missions et réunions institutionnelles : résultats identiques à R pour les agents
+    rapprochés, une fois les corrections faites.
+\end{itemize}
+\end{synthese}
+
+\section{Objet et méthode}
+
+Le rejeu répond à une question simple : en déposant dans le module les fichiers que le
+traitement R a lus pour 2025-2026, obtient-on le même préremplissage ? Il ne s'agit pas encore
+de la recette complète du prompt~11 (anonymisation, rejeu des déclarations, du paiement et de
+la CNECA), mais de son premier niveau, le préremplissage.
+
+\begin{enumerate}
+  \item Moodle 4.5 (PostgreSQL 16, PHP 8.3) installé à neuf, module en version courante.
+  \item Un script en ligne de commande, rangé à côté de ce rapport, crée le cours, l'activité,
+    la campagne 2025-2026 avec le paramétrage livré, puis dépose chaque fichier par le même
+    chemin que la page de dépôt : lecture, correspondance des colonnes, aperçu, confirmation,
+    analyse. Les noms non reconnus sont tranchés comme le ferait le gestionnaire : la
+    proposition du module est retenue si le prénom concorde aussi, le nom est sinon déclaré
+    « extérieur ».
+  \item Les lots sont acceptés, la campagne passe en contrôle, la génération est lancée, puis
+    les contrôles et la publication.
+  \item Les lignes produites sont comparées à celles du classeur \fic{tableaux_finaux} de R,
+    ligne à ligne pour l'emploi du temps (agent, date, créneau, durée), par agent et par
+    instance pour les autres rubriques.
+\end{enumerate}
+
+Les données réelles ne quittent pas l'environnement de test : aucun nom n'apparaît dans ce
+rapport ni dans les scripts versionnés.
+
+\paragraph{Population.} La liste des enseignants retenue par R compte 104 agents (98 de la
+liste du personnel et 6 ajoutés depuis le SLE). Le rejeu importe cette même liste, pour
+comparer à population égale ; le SLE est ensuite rapproché par l'identifiant RH.
+
+\section{Ce qui a été déposé}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{l X r r r r}
+\toprule
+Type & Fichier & Lignes lues & Lignes & Retenues & Écartées \\
+\midrule
+Agents & Liste des enseignants retenue par R & 104 & 104 & 104 & 0 \\
+SLE & Extraction RH de juillet & 114 & 114 & 100 & 14\textsuperscript{a} \\
+C1 & Extraction Hyperplanning & 21\,822 & 25\,296 & 22\,778 & 404\textsuperscript{b} \\
+S6 & Calendrier des instances & 46 & 46 & 46 & 0 \\
+S7 & Composition des instances\textsuperscript{c} & 241 & 241 & 225 & 0 \\
+S9 & Offre de formation & 81 & 84 & 65 & 1 \\
+S10 & Lettres de mission & 78 & 78 & 55 & 16\textsuperscript{d} \\
+S4 & Suivi des thèses (deux fichiers) & 175 & 346 & 217 & 4 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+{\small
+\textsuperscript{a} Personnes du SLE absentes de la liste des enseignants : signalées au
+rapprochement, comme attendu.
+\textsuperscript{b} 286 lignes sans durée ni période (lignes de séparation), 118 sans date
+exploitable, dont 102 « Variable » ou « Fixe » ; 74 séances hors année universitaire mises à part, non
+rejetées ; 2\,114 lignes d'intervenants extérieurs.
+\textsuperscript{c} Construit à partir des onglets du classeur des instances, comme le ferait
+le déposant avec le gabarit S7.
+\textsuperscript{d} Lignes d'agents sans mission : la cellule « Mission » est vide.
+\par}
+
+\section{Défauts corrigés}
+
+Chaque défaut est reproduit sur des données fictives dans
+\fic{mod/ose/tests/recette_regression_test.php} (ou \fic{hp_parser_test.php}) et consigné au
+\fic{CHANGELOG.md}.
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{4.2cm} X l}
+\toprule
+Constat & Effet sur le rejeu & État \\
+\midrule
+Corps de plus de 50 caractères & L'import SLE entier échouait sur une erreur d'écriture
+  (« Professeur certifié de l'enseignement agricole (PCEA) », 53 caractères). Le champ passe à
+  255 caractères. & \corrige \\
+Plusieurs arrêts maladie dans une cellule & La ligne SLE entière était rejetée, corps et
+  quotité compris. Elle est reprise avec un avertissement ; les périodes restent au validateur
+  (règle P1). & \corrige \\
+Campus « Véto » & 70 agents prenaient le campus brut du SLE, hors de la liste du paramétrage.
+  Campus et statut sont ramenés à leur liste. & \corrige \\
+Formule illisible dans un classeur & Un mémo Hyperplanning commençant par « + » est enregistré
+  comme formule ; son recalcul échouait et tout le fichier était refusé. La cellule garde sa
+  valeur enregistrée. & \corrige \\
+Plage dans un même mois & « 01 au 08 oct. 2025 » n'était pas lue : 181 lignes de
+  l'extraction perdues, avec toutes leurs séances. & \corrige \\
+Clés de table sensibles à la casse & « AE veto » ne trouvait pas la ligne « AE Veto » du
+  diviseur des réunions (B2) : 4,1 au lieu de 2,1 pour toute l'assemblée vétérinaire. & \corrige \\
+Colonne « Localisation » non reconnue & Le lieu d'une réunion étant facultatif, aucune
+  correspondance n'était demandée : lieu vide, aucun déplacement calculé. Ajout des alias
+  « localisation » et « id\_personne ». & \corrige \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Résultats par rubrique}
+
+\subsection{Heures d'enseignement (emploi du temps)}
+
+\paragraph{Règles de classement.} Avec le jeu de règles livré
+(\fic{db/presets/hp/2025-2026.json}), seules 4\,701 lignes sont décomptées : une séance sans
+type reconnu reste sans type, alors que R la classe par défaut en TD, et une vingtaine de
+règles par matière de R n'y figurent pas. Ce jeu a donc été remplacé, pour la comparaison, par
+une transcription de la cascade de R (fichier \fic{hp_rules_r.json} à côté de ce rapport) :
+le moteur de règles du module sait l'exprimer, à deux exceptions près (ci-dessous). On obtient
+alors 7\,596 lignes.
+
+\paragraph{Comparaison ligne à ligne.} R garde une séance à plusieurs enseignants sur une
+seule ligne ; elle est répartie sur chacun pour la comparaison, comme le fait le module.
+
+\begin{center}
+\begin{tabular}{lr}
+\toprule
+Couples séance--enseignant de R dont l'enseignant est un agent & 7\,576 \\
+\quad retrouvés à l'identique dans le module & 7\,469 (98,6\,\%) \\
+\quad absents du module (réservations de salle requalifiées par R d'après le mémo) & 107 \\
+Lignes du module absentes de R & 127 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Sur les 7\,469 lignes communes, le type d'heure diffère pour 2\,290 lignes, dont 2\,083 que R
+classe TD et le module CM. C'est l'essentiel de l'écart d'eqTD (15\,749 eqTD pour R contre
+18\,045 pour le module sur ces lignes ; 15 agents sur 102 identiques au centième).
+
+\paragraph{Cause.} La règle « promotion entière dans une seule salle » donne CM. R considère
+qu'une salle vide, notée « < », ou marquée d'un multiplicateur (« x2 », « x4 ») n'est pas une
+salle unique ; le module compte les salles par séparateurs et y voit une seule salle.
+1\,053 séances (2\,654 heures) passent ainsi de TD à CM, soit environ 1\,327 eqTD. Ce critère
+est écrit dans \fic{classes/local/connector/hp_classifier.php} et n'est pas paramétrable.
+
+\paragraph{Ce que le moteur de règles ne sait pas exprimer.}
+\begin{itemize}
+  \item Une règle qui ne s'applique qu'à un type déjà fixé (R requalifie les
+    « Réservation de salles » d'après le mémo) : les 107 lignes absentes.
+  \item La priorité finale du mémo sur la règle de promotion : R rétablit CM ou TD lorsqu'il
+    est écrit dans le mémo ; dans le module, la règle de promotion passe en dernier.
+\end{itemize}
+
+\subsection{Réunions}
+
+Les réunions du calendrier institutionnel (assemblées, conseils, CEVE, GT rotation) sont
+générées avec les mêmes volumes que R, instance par instance, aux membres non rapprochés près.
+Après correction, le diviseur (2,1 ou 4,1) et les trois heures de déplacement suivent B2. Les
+réunions de département et de groupes de travail viennent de fichiers propres à chaque
+département (présences, cumuls), non déposés dans ce rejeu.
+
+\subsection{Missions}
+
+Identiques à R, agent par agent, pour les 55 lettres rattachées. Sept noms écrits autrement
+que dans la liste (accent, nom composé, nom d'usage) restent à rapprocher à la main.
+
+\subsection{Coordination, encadrement}
+
+L'offre de formation déposée est celle de la notice 2023-2024, seule disponible ; R la complète
+par les coordinations de la campagne précédente, qui n'existe pas dans ce site. L'encadrement
+n'a été alimenté que par le suivi des thèses ; R lit en plus une dizaine de classeurs et de PDF
+(référents, stages, tutorats) dont la forme ne correspond à aucun gabarit et devra être
+ressaisie dans les gabarits S5. Ces deux rubriques ne sont donc pas comparables à ce stade.
+
+\section{Contrôles et publication}
+
+Une fois les comptes Moodle des agents créés, aucun contrôle bloquant ne reste. Contrôles à
+regarder : 1\,972 séances à plusieurs enseignants, 54 lignes hors période, 6 chevauchements,
+11 agents à faible activité, 95 enseignants-chercheurs sans publication (le connecteur HAL
+n'était pas réglé), et des propositions d'arbitrage P1 (7), P4 (2) et P5 (11) en attente du
+validateur.
+
+La publication pour tous fige 9\,361 lignes initiales pour 104 agents en 45 secondes. Une
+seconde publication est refusée : tous les agents sont déjà publiés, personne n'est renotifié.
+
+\section{Décisions à prendre}\label{sec:decisions}
+
+\begin{enumerate}
+  \item \adecider{} \textbf{Jeu de règles Hyperplanning livré.} Le remplacer par la
+    transcription de la cascade de R utilisée ici, pour que la campagne 2025-2026 se rejoue
+    sans réglage ? C'est un changement de données, sans code.
+  \item \adecider{} \textbf{Critère de salle unique.} Rendre paramétrable, dans la règle de
+    promotion, ce qui fait qu'une salle compte pour plusieurs (motif « x2 », « x4 ») ou pour
+    aucune (vide, « < »). Sans cela, l'écart de 1\,327 eqTD demeure.
+  \item \adecider{} \textbf{Règles conditionnées au type.} Permettre une règle limitée à un
+    type déjà fixé, et une priorité du mémo après la règle de promotion.
+  \item \adecider{} \textbf{Propositions de rapprochement.} Le module place en tête, à
+    distance nulle, un agent dont seul le nom de famille figure dans le nom lu, même si le
+    prénom diffère (un prénom identique au nom de famille d'un agent suffit). Rétrograder ces
+    propositions quand le prénom contredit.
+  \item \attendu{} Les 14 personnes du SLE absentes de la liste, les intervenants extérieurs
+    et les séances « Variable » sont signalés comme prévu ; ils relèvent du gestionnaire.
+\end{enumerate}
+
+\section{Limites}
+
+\begin{itemize}
+  \item Seul le premier niveau de la recette est rejoué : ni déclarations déposées, ni
+    vérification, ni paiement, ni CNECA.
+  \item Les feuilles de R n'ont pas d'eqTD enregistré pour les réunions, l'encadrement et la
+    coordination (formules non évaluées dans le classeur) : la comparaison y porte sur les
+    lignes et les instances.
+  \item Plannings cliniques, formation continue et vacations ne sont pas déposés : leurs
+    classeurs n'ont pas la forme des gabarits S1, S2 et S3.
+\end{itemize}
+
+\end{document}

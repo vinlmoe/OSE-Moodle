@@ -110,7 +110,9 @@ class scope {
 
     /**
      * Cherche une ligne de table. Une clé « * » dans la table convient à toute valeur : c'est la
-     * ligne « sinon ». La première ligne qui convient l'emporte.
+     * ligne « sinon ». La première ligne qui convient l'emporte. Les clés se comparent sans
+     * casse, sans accents ni espaces multiples : un fichier déposé écrit « AE veto » quand le
+     * paramétrage dit « AE Veto », et la ligne doit être trouvée.
      *
      * @param string $name Identifiant de table.
      * @param array $keys Clés cherchées.
@@ -121,7 +123,7 @@ class scope {
             $match = true;
             foreach ($keys as $index => $key) {
                 $rowkey = trim((string) ($row['keys'][$index] ?? ''));
-                if ($rowkey !== '*' && $rowkey !== trim((string) $key)) {
+                if ($rowkey !== '*' && self::table_key($rowkey) !== self::table_key((string) $key)) {
                     $match = false;
                     break;
                 }
@@ -132,5 +134,15 @@ class scope {
             }
         }
         return [false, null];
+    }
+
+    /**
+     * Forme comparable d'une clé de table.
+     *
+     * @param string $key Clé.
+     * @return string
+     */
+    private static function table_key(string $key): string {
+        return \core_text::strtolower(\core_text::specialtoascii(trim(preg_replace('/\s+/u', ' ', $key))));
     }
 }

@@ -82,7 +82,14 @@ class table_reader {
             $iterator = $row->getCellIterator();
             $iterator->setIterateOnlyExistingCells(false);
             foreach ($iterator as $cell) {
-                $value = $cell->getCalculatedValue();
+                try {
+                    $value = $cell->getCalculatedValue();
+                } catch (\Throwable $error) {
+                    // Une formule que le lecteur ne sait pas recalculer (fonction inconnue, formule
+                    // matricielle) ne doit pas faire échouer tout le classeur : on garde la valeur
+                    // enregistrée par le tableur.
+                    $value = $cell->getOldCalculatedValue();
+                }
                 $filled = $value !== null && $value !== '' && is_numeric($value);
                 if ($filled && \PhpOffice\PhpSpreadsheet\Shared\Date::isDateTime($cell)) {
                     // Une date de classeur est un nombre de jours : on la rend lisible et sans ambiguïté.

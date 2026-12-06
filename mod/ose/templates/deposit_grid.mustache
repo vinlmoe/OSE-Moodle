@@ -30,7 +30,7 @@
       cells: [{name, value, label, list, separator, placeholder, inputmode, inputtype, isselect,
       options: [{value, label, selected}]}]}.
     * datalists - Liste de {id, values: [{value}]} : valeurs suggérées.
-    * colspan - Nombre de colonnes du tableau.
+    * colspan - Nombre de colonnes du tableau après celle du numéro de ligne (champs, Recopier, Supprimer).
 
     Example context (json):
     {
@@ -43,7 +43,7 @@
                 {"name": "f_hours[0]", "value": "two", "label": "Hours, row 1", "list": "", "separator": "", "placeholder": "",
                 "inputmode": "decimal", "inputtype": "text", "isselect": false, "readonly": false, "options": []}]}],
         "datalists": [{"id": "ose-grid-names", "values": [{"value": "Bernard Luc"}]}],
-        "colspan": 5
+        "colspan": 4
     }
 }}
 <div class="table-responsive mb-3">

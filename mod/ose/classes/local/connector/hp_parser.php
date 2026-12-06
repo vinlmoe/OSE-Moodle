@@ -106,6 +106,11 @@ class hp_parser {
         }
         $end = self::day($match[2]);
         $start = self::day($match[1]);
+        if ($start === null && $end !== null && preg_match('/^(\d{1,2})(?:er)?$/u', trim($match[1]), $bare)) {
+            // Plage dans un même mois : Hyperplanning n'écrit que le jour du début
+            // (« 01 au 08 oct. 2025 »), le mois et l'année sont ceux de la fin.
+            $start = [$end[0], $end[1], (int) $bare[1]];
+        }
         if ($end === null || $end[0] === null || $start === null) {
             return null;
         }

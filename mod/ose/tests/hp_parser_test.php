@@ -87,6 +87,11 @@ final class hp_parser_test extends \advanced_testcase {
             'plages multiples' => ['12 sept. au 19 sept. 2025 - 7 nov. au 21 nov. 2025', ['2025-09-12', '2025-09-19',
                 '2025-11-07', '2025-11-14', '2025-11-21']],
             'plage et date simple' => ['12 sept. au 19 sept. 2025 - 5 déc. 2025', ['2025-09-12', '2025-09-19', '2025-12-05']],
+            // Recette 2025-2026 : Hyperplanning n'écrit pas le mois du début d'une plage dans un même mois.
+            'plage dans un même mois' => ['01 au 08 oct. 2025', ['2025-10-01', '2025-10-08']],
+            'date simple puis plage dans un même mois' => ['03 déc. 2025 - 07 au 21 janv. 2026', ['2025-12-03', '2026-01-07',
+                '2026-01-14', '2026-01-21']],
+            'plage dans un même mois à l\'envers' => ['20 au 08 oct. 2025', []],
             'vide' => ['', []],
             'illisible' => ['semaine 37', []],
             'mois inconnu' => ['12 brumaire 2025', []],
