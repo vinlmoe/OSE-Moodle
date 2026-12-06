@@ -141,6 +141,9 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $data->oseid = $this->get_new_parentid('ose');
         $data->previousid = $data->previousid ? ($this->get_mappingid('ose_campaign', $data->previousid, null) ?: null) : null;
         $data->planstate = $data->planstate ?? 'ferme';
+        // Sauvegarde antérieure à la 0.23.0 : la version figée est fixée après la restauration du
+        // paramétrage (after_execute()).
+        $data->frozenversion = (int) ($data->frozenversion ?? 0);
         foreach (['stateuser', 'forecastuser', 'planuser', 'usermodified'] as $field) {
             $data->$field = $this->mapped_user($data->$field ?? 0);
         }
@@ -1102,6 +1105,25 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
      */
     protected function after_execute() {
         global $DB;
+
+        // Campagne validée ou clôturée venue d'une sauvegarde sans version figée : la dernière
+        // version de son paramétrage, sur laquelle ses sorties ont été établies.
+        $oseid = (int) $this->task->get_activityid();
+        [$insql, $params] = $DB->get_in_or_equal(['validee', 'cloturee'], SQL_PARAMS_NAMED);
+        $campaigns = $DB->get_records_select(
+            'ose_campaign',
+            "oseid = :oseid AND frozenversion = 0 AND state $insql",
+            $params + ['oseid' => $oseid],
+            '',
+            'id'
+        );
+        foreach ($campaigns as $campaign) {
+            $version = (int) $DB->get_field_sql(
+                'SELECT MAX(version) FROM {ose_config} WHERE campaignid = :campaignid',
+                ['campaignid' => $campaign->id]
+            );
+            $DB->set_field('ose_campaign', 'frozenversion', $version, ['id' => $campaign->id]);
+        }
 
         $this->add_related_files('mod_ose', 'intro', null);
         $this->add_related_files('mod_ose', 'batchfile', 'ose_source_batch');

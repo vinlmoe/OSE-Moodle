@@ -104,7 +104,7 @@ class dashboard {
      *      totals (mêmes clés).
      */
     public static function department(\stdClass $campaign, int $deptid, string $status = ''): array {
-        $settings = new settings((int) $campaign->id);
+        $settings = settings::of_record((int) $campaign->id);
         $calculator = new campaign_calculator($settings);
         $agents = bilan::agents((int) $campaign->id, ['deptid' => $deptid, 'status' => $status]);
         $values = bilan::values((int) $campaign->id, array_keys($agents));
@@ -255,7 +255,7 @@ class dashboard {
         // le paramétrage désigne, pas la somme brute des lignes (prévisionnel, lignes « A confirmer » ou
         // non décomptées n'y entrent pas). Sans indicateur désigné, les colonnes restent vides.
         $sums = ['initial' => [], 'declared' => []];
-        $item = (new \mod_ose\local\prefill\settings((int) $campaign->id))->text('indicateur_total_realise');
+        $item = \mod_ose\local\prefill\settings::of_record((int) $campaign->id)->text('indicateur_total_realise');
         if ($item !== '') {
             $kinds = ['initial' => campaign_calculator::KIND_INITIAL, 'declared' => campaign_calculator::KIND_DECLARED];
             foreach ($kinds as $key => $kind) {
@@ -377,7 +377,7 @@ class dashboard {
      *      previous : heures retenues N-1 des mêmes agents (nul sans campagne précédente).
      */
     public static function direction(\stdClass $campaign, string $status = ''): array {
-        $settings = new settings((int) $campaign->id);
+        $settings = settings::of_record((int) $campaign->id);
         $agents = bilan::agents((int) $campaign->id, ['status' => $status]);
         $values = bilan::values((int) $campaign->id, array_keys($agents));
         $director = $settings->text('these_role_director');
@@ -460,7 +460,7 @@ class dashboard {
      *      positions (libellé => nombre).
      */
     public static function research(\stdClass $campaign, int $deptid, string $status = ''): array {
-        $settings = new settings((int) $campaign->id);
+        $settings = settings::of_record((int) $campaign->id);
         $agents = bilan::agents((int) $campaign->id, ['deptid' => $deptid, 'status' => $status]);
         $rows = [];
         $years = [];

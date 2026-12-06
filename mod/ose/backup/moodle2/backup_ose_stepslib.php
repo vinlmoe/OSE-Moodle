@@ -45,7 +45,7 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $campaign = new backup_nested_element('campaign', ['id'], [
             'label', 'startdate', 'enddate', 'state', 'forecaststate', 'sourcesdue', 'declarationsdue', 'verificationdue',
             'previousid', 'seedoptions', 'statetime', 'stateuser', 'forecasttime', 'forecastuser', 'planstate', 'plantime',
-            'planuser', 'planoptions', 'timecreated', 'timemodified', 'usermodified',
+            'planuser', 'planoptions', 'frozenversion', 'timecreated', 'timemodified', 'usermodified',
         ]);
 
         $depts = new backup_nested_element('depts');

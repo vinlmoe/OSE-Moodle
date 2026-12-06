@@ -57,7 +57,7 @@ class bilan_xlsx {
      */
     public function __construct(\stdClass $campaign, int $deptid = 0) {
         $this->campaign = $campaign;
-        $this->settings = new settings((int) $campaign->id);
+        $this->settings = settings::of_record((int) $campaign->id);
         $this->calculator = new campaign_calculator($this->settings);
         $this->columns = bilan::columns($this->settings);
         $this->rows = bilan::rows($campaign, $this->settings, ['deptid' => $deptid]);

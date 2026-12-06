@@ -39,7 +39,7 @@ class cneca_export {
      * @return array [settings, agents].
      */
     private static function agents(\stdClass $campaign, int $deptid): array {
-        $settings = new settings((int) $campaign->id);
+        $settings = settings::of_record((int) $campaign->id);
         $agents = array_filter(bilan::agents((int) $campaign->id, ['deptid' => $deptid]), static function ($agent) use ($settings) {
             return cneca::applies($settings, $agent);
         });

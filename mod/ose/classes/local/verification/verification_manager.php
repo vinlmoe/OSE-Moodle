@@ -86,7 +86,7 @@ class verification_manager {
      * @return \stdClass
      */
     public static function tools(int $campaignid): \stdClass {
-        $settings = new settings($campaignid);
+        $settings = settings::of_record($campaignid);
         $calculator = new campaign_calculator($settings);
         $classifier = new classifier($settings, $calculator->rules);
         $circuits = [];
@@ -779,7 +779,7 @@ class verification_manager {
         if (!$rows) {
             return null;
         }
-        $settings = new settings($campaignid);
+        $settings = settings::of_record($campaignid);
         $roles = [];
         foreach ($settings->content['circuits'] ?? [] as $circuit) {
             $roles[(string) $circuit['id']] = (string) $circuit['role'];

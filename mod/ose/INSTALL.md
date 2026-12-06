@@ -154,8 +154,17 @@ déclaration arrive sur la page de la vérification.
 | Contrôle | Collecte fermée ; préremplissage généré et relu | Collecte |
 | Déclaration | Les agents corrigent et soumettent | Contrôle, tant qu'aucune déclaration n'est soumise |
 | Vérification | Le gestionnaire vérifie et décide ; réouverture individuelle possible | Déclaration |
-| Validée | États individuels et bilan de paiement produits | Vérification |
+| Validée | États individuels et bilan de paiement produits ; barème des sorties figé | Vérification |
 | Clôturée | Lecture seule définitive | aucun |
+
+**Barème figé à la validation.** Passer à « Validée » fige les jeux validé et initial sur la
+version du paramétrage en vigueur (`ose_campaign.frozenversion`, annoncée sur la page de
+transition et inscrite au journal). OSE individuels, tableaux CNECA, extraits, bilan de paiement,
+tableaux de bord et vérification restent établis sur cette version ; un changement de barème
+ensuite ne recalcule plus que le jeu déclaré. Une erreur découverte après la validation se
+corrige en rouvrant l'agent concerné (appel accepté), puis en remettant son OSE à disposition. Un
+retour en « Vérification » lève le gel tant qu'aucun OSE n'a été mis à disposition ; sinon il
+demeure, pour que les documents remis restent conformes.
 
 Le prévisionnel suit sa propre machine : fermé → ouvert → clos → repris, avec retour possible
 d'ouvert à fermé et de clos à ouvert.
@@ -483,7 +492,9 @@ seul. À partir de la déclaration, rien n'est remplacé avant que le gestionnai
 rapport et confirmé ; il peut aussi l'écarter. Une ligne modifiée par l'agent pendant le
 recalcul n'est pas écrasée : son enregistrement l'a déjà recalculée, et les résultats de son agent
 ne sont pas réécrits depuis l'instantané. Le rapport annonce le nombre d'OSE individuels déjà
-mis à disposition dont les totaux validés changeraient. Une campagne clôturée refuse la
+mis à disposition dont les totaux validés changeraient ; une fois la campagne validée, le
+recalcul ne touche plus que le jeu déclaré (voir « Barème figé à la validation »). Une campagne
+clôturée refuse la
 confirmation et l'application d'un recalcul ; la clôture est entravée tant qu'un recalcul est
 ouvert.
 
@@ -1946,12 +1957,12 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/campaign_seeder_test.php` | Options de reprise par étape de l'assistant ; reprise des départements et des sources attendues ; option annoncée mais pas encore disponible |
 | `tests/responsibility_test.php` | Un agent sans responsabilité ne dépose ni ne lit ; désigné, il le peut dans son seul périmètre ; la responsabilité retirée, il ne le peut plus |
 | `tests/navigation_test.php` | Barre de navigation par rôle et par responsabilité, page courante mise en évidence ; frise des états ; filtres de liste ; boutons d'action et badges |
-| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions, règles de classement, préremplissage, publications, instantanés, historique des lignes, états des déclarations et vérification (lignes, décisions, demandes, arbitrages), sorties (OSE mis à disposition, réclamations, tableaux CNECA édités) et référentiels d'activités (missions et justificatif exigé, affectations, instantanés des référents et des thèses, preuves, description de l'activité d'une mission) compris ; suppression de l'instance |
+| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions, règles de classement, préremplissage, publications, instantanés, historique des lignes, états des déclarations et vérification (lignes, décisions, demandes, arbitrages), sorties (OSE mis à disposition, réclamations, tableaux CNECA édités) et référentiels d'activités (missions et justificatif exigé, affectations, instantanés des référents et des thèses, preuves, description de l'activité d'une mission) compris ; suppression de l'instance ; version figée du paramétrage conservée, reprise de la dernière version pour une sauvegarde antérieure |
 | `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant ; auteur d'une règle de classement ; réattributions d'un agent et de leur auteur ; propositions et réponses d'un agent exportées puis dissociées ; déclaration, historique des lignes et résultats d'un agent exportés puis effacés ; vérification d'un agent exportée puis effacée, validateur dissocié ; sorties d'un agent exportées puis effacées avec les PDF édités, auteur d'un export dissocié ; tableaux CNECA exportés ; noms non rapprochés effacés |
 | `tests/name_matcher_test.php` | Normalisation ; accents, noms composés, particules, ordre inversé, civilités ; nom d'usage court ; nom de famille seul, ambigu ou non ; alias ; co-intervention ; file et propositions ; décision du gestionnaire ; reprise des alias |
 | `tests/calc_interpreter_test.php` | Interpréteur sans règle métier : priorités, virgule décimale, fonctions, tables et défaut, agrégats filtrés et listes ; erreurs non bloquantes (valeurs manquantes, clé absente, division par zéro) et leur position ; trace ; analyse statique (identifiants, types, listes, attributs, agrégats interdits) ; ordre de calcul et référence circulaire ; tentatives d'injection ; profondeur, longueur et nombre d'étapes bornés ; décimaux exacts identiques par entiers et par BCMath ; affichage |
-| `tests/calc_preset_test.php` | Jeu livré 2025-2026 contre `tests/fixtures/calc_2025_2026.json` : eqTD de chaque ligne type (CM, TD, TC, asynchrone, NP, déplacement, réunions, encadrement, coordination, innovation et son plafond), obligation de service et plafond d'heures complémentaires à temps plein et à 80 % avec entrée au 1er janvier, indicateurs de synthèse ; par entiers et par BCMath ; changer une formule et une table change les résultats sans toucher au code |
-| `tests/calc_runtime_test.php` | Résultats enregistrés au dix-millième et relus à l'identique, trois jeux séparés ; recalcul à l'enregistrement d'une ligne ; recalcul complet appliqué seul avant la déclaration, en attente de confirmation ensuite, écarté, repris après une panne ; rapport ; tâche ad hoc ; 300 agents et 60 000 lignes dans la mémoire par défaut ; recalcul refusé sur une campagne clôturée ; résultats d'un agent dont une ligne a été sautée non réécrits ; OSE mis à disposition comptés au rapport |
+| `tests/calc_preset_test.php` | Jeu livré 2025-2026 contre `tests/fixtures/calc_2025_2026.json` : eqTD de chaque ligne type (CM, TD, TC, asynchrone, NP, déplacement, réunions, encadrement, coordination, innovation et son plafond), obligation de service et plafond d'heures complémentaires à temps plein et à 80 % avec entrée au 1er janvier, indicateurs de synthèse ; par entiers et par BCMath ; changer une formule et une table change les résultats sans toucher au code ; agent en congé dont le congé comble le service : heures dérogatoires gardées |
+| `tests/calc_runtime_test.php` | Résultats enregistrés au dix-millième et relus à l'identique, trois jeux séparés ; recalcul à l'enregistrement d'une ligne ; recalcul complet appliqué seul avant la déclaration, en attente de confirmation ensuite, écarté, repris après une panne ; rapport ; tâche ad hoc ; 300 agents et 60 000 lignes dans la mémoire par défaut ; recalcul refusé sur une campagne clôturée ; résultats d'un agent dont une ligne a été sautée non réécrits ; OSE mis à disposition comptés au rapport ; barème figé à la validation : recalcul limité au jeu déclaré, jeu validé gardé sur la version figée, gel levé par un retour en vérification sans OSE mis à disposition et maintenu après |
 | `tests/formula_evaluator_test.php` | Opérateurs, fonctions et tables ; chaque erreur de formule et son message ; validation ; détail du calcul ; aucun code exécuté |
 | `tests/config_test.php` | Jeu livré et fixture valides ; formule invalide et référence circulaire refusées avec un message précis ; export JSON puis import identiques ; versions ; enregistrement concurrent refusé ; motif exigé à partir de la déclaration ; campagne clôturée ; brouillon ; reprise ; synthèse et simulation ; chargement du jeu livré résumé avant confirmation ; paramétrage recopié invalide gardé en brouillon ; variables `rubrique_*`, `champ_*`, `circuit_*`, `indicateur_*`, `contexte_*`, `realise_*` et `tc_ete_type` qui ne désignent rien refusées |
 | `tests/agent_test.php` | Dates d'absence lues seulement avec `managehr` ou `verify`, ou par l'agent pour les siennes ; journal sans valeur sensible ; seul le responsable d'un département lit les fiches de ses collègues ; règles de saisie ; filtres, agents sans département, doublons ; reprise ; départements |

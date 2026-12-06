@@ -173,6 +173,10 @@ if ($version) {
     }
 } else {
     echo html_writer::tag('p', get_string('configcurrentversion', 'mod_ose', $current), ['class' => 'text-muted']);
+    $frozen = \mod_ose\local\prefill\settings::frozen_version((int) $campaign->id);
+    if ($frozen) {
+        echo $OUTPUT->notification(get_string('configfrozennotice', 'mod_ose', $frozen), 'info', false);
+    }
 }
 
 echo html_writer::tag('p', get_string('configsection_' . $section . '_desc', 'mod_ose'));

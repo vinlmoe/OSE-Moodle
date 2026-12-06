@@ -279,7 +279,7 @@ class cneca {
      * @return array Tableau, avec output (agent_output).
      */
     public static function for_agent(\stdClass $agent, ?campaign_calculator $calculator = null): array {
-        $calculator = $calculator ?? new campaign_calculator(new settings((int) $agent->campaignid));
+        $calculator = $calculator ?? new campaign_calculator(settings::of_record((int) $agent->campaignid));
         $output = agent_output::compute($calculator, $agent);
         return self::table($output) + ['output' => $output];
     }
@@ -432,7 +432,7 @@ class cneca {
             '*',
             MUST_EXIST
         );
-        $structure = self::structure(new settings((int) $campaign->id));
+        $structure = self::structure(settings::of_record((int) $campaign->id));
         if (
             ($structure['rows'][$rowid][1] ?? '') !== vocabulary::AXIS_ROW || !isset($structure['columns'][$colid])
                 || $colid === vocabulary::CNECA_TOTAL

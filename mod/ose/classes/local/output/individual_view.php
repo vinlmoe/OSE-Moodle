@@ -44,7 +44,7 @@ class individual_view {
     public static function build(\stdClass $campaign, \stdClass $agent, array $hidden = [], bool $sensitive = true): \stdClass {
         global $DB;
 
-        $settings = new settings((int) $campaign->id);
+        $settings = settings::of_record((int) $campaign->id);
         $output = agent_output::compute(new campaign_calculator($settings), $agent);
         $f = static function (?decimal $value): string {
             return bilan::format($value, 2);

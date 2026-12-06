@@ -25,7 +25,7 @@
 \fancyhf{}
 \lhead{\small OSE -- Audit du code par acteur}
 \rhead{\small\nouppercase{\leftmark}}
-\lfoot{\small Version 2.1 -- 6 décembre 2026}
+\lfoot{\small Version 2.2 -- 6 décembre 2026}
 \cfoot{\small\thepage}
 
 \setlist{itemsep=2pt, topsep=4pt}
@@ -53,7 +53,7 @@
   \large Ce qui freine l'agent, le gestionnaire, la direction et l'administrateur,\\
   et comment le leur faciliter}
 \author{Sébastien Lefebvre}
-\date{Version 2.1 du rapport --- audit sur la version 0.21.0, corrections en version 0.22.0 (2026122006) --- 6 décembre 2026}
+\date{Version 2.2 du rapport --- audit sur la version 0.21.0, corrections en versions 0.22.0 et 0.23.0 (2026122007) --- 6 décembre 2026}
 
 \begin{document}
 
@@ -68,6 +68,7 @@
   1.1 & 6 décembre 2026 & État des corrections apportées en version 0.17.0 \\
   2.0 & 6 décembre 2026 & Nouvel audit complet, sur la version 0.21.0 \\
   2.1 & 6 décembre 2026 & Corrections apportées en version 0.22.0 (section~\ref{sec:corrections}) \\
+  2.2 & 6 décembre 2026 & Décisions sur R5 (option A) et B8, appliquées en version 0.23.0 \\
   \bottomrule
 \end{tabular}
 \end{center}
@@ -533,9 +534,22 @@ chacun avec son test de régression. La colonne « Tests » donne le fichier PHP
   \bottomrule
 \end{longtable}
 
-Reste ouvert : la décision de la direction sur R5 (geler les jeux validé et initial à partir de
-l'état « validée », ou s'en tenir à l'annonce du rapport) et la lecture de B8 pour
-\texttt{hc\_derogatoires}, consignée parmi les points à confirmer.
+\subsection*{Décisions appliquées en version 0.23.0}
+
+\textbf{R5, option A.} La validation de la campagne fige les jeux validé et initial sur la version
+du paramétrage en vigueur (\texttt{ose\_campaign.frozenversion}). OSE individuels, tableaux CNECA,
+extraits, bilan de paiement, tableaux de bord et vérification lisent cette version ; un changement
+de barème ensuite ne recalcule que le jeu déclaré. Un retour en vérification lève le gel tant
+qu'aucun OSE n'a été mis à disposition, et le garde sinon. Une erreur découverte après la
+validation se corrige en rouvrant l'agent. Tests : \fic{calc\_runtime\_test.php},
+\fic{backup\_restore\_test.php}.
+
+\textbf{B8.} L'indicateur \texttt{hc\_derogatoires} du jeu livré garde le plancher à zéro et compte
+désormais les congés spéciaux dans la couverture du service, comme le bilan de paiement :
+\texttt{MAX(0; eqtd\_derogatoires - MAX(0; obligation\_service - total\_sous\_plafond -
+eqtd\_conges))}. Un agent dont le congé comble le service garde ses heures dérogatoires dans sa
+synthèse, comme sur sa paie. Une campagne déjà paramétrée garde sa version : la formule se change
+dans son paramétrage, avec un motif. Test : \fic{calc\_preset\_test.php}.
 
 \section{Suivi de l'audit précédent}\label{sec:suivi}
 

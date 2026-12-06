@@ -257,24 +257,63 @@ class result_store {
             if (!$agent) {
                 return 0;
             }
-            $calculator = $calculator ?? new campaign_calculator(new settings($campaignid));
-            $changes = self::diff(self::compute($calculator, $agent, $kinds), self::stored($campaignid, $agentid, $kinds), $kinds);
+            $count = 0;
             $now = time();
             $transaction = $DB->start_delegated_transaction();
-            foreach ($changes as $change) {
-                self::write(
-                    $campaignid,
-                    $agentid,
-                    $change['kind'],
-                    $change['mode'],
-                    $change['item'],
-                    $change['new'],
-                    $calculator->settings->version,
-                    $now
+            foreach (self::calculators($campaignid, $kinds, $calculator) as [$groupcalculator, $groupkinds]) {
+                $changes = self::diff(
+                    self::compute($groupcalculator, $agent, $groupkinds),
+                    self::stored($campaignid, $agentid, $groupkinds),
+                    $groupkinds
                 );
+                foreach ($changes as $change) {
+                    self::write(
+                        $campaignid,
+                        $agentid,
+                        $change['kind'],
+                        $change['mode'],
+                        $change['item'],
+                        $change['new'],
+                        $groupcalculator->settings->version,
+                        $now
+                    );
+                }
+                $count += count($changes);
             }
             $transaction->allow_commit();
-            return count($changes);
+            return $count;
         });
+    }
+
+    /**
+     * Calculateur de chaque groupe de jeux : le jeu déclaré suit le paramétrage en vigueur ; une fois
+     * la campagne validée, les jeux validé et initial restent calculés sur la version figée à la
+     * validation (settings::of_record()), quel que soit le calculateur donné.
+     *
+     * @param int $campaignid Campagne.
+     * @param string[] $kinds Jeux demandés.
+     * @param campaign_calculator|null $calculator Calculateur du paramétrage en vigueur, s'il est déjà construit.
+     * @return array[] Liste de [calculateur, jeux].
+     */
+    public static function calculators(int $campaignid, array $kinds, ?campaign_calculator $calculator = null): array {
+        $frozen = settings::frozen_version($campaignid);
+        $live = $frozen ? array_values(array_diff($kinds, campaign_calculator::FROZEN_KINDS)) : array_values($kinds);
+        $fixed = $frozen ? array_values(array_intersect($kinds, campaign_calculator::FROZEN_KINDS)) : [];
+        $groups = [];
+        if ($live) {
+            // Un calculateur construit sur la version figée (outils de la vérification) ne sert pas au
+            // jeu déclaré, qui suit la version en vigueur.
+            $stale = $calculator && $frozen && $calculator->settings->version === $frozen
+                && $frozen !== \mod_ose\local\config\config_manager::current_version($campaignid);
+            $groups[] = [$calculator && !$stale ? $calculator : new campaign_calculator(new settings($campaignid)), $live];
+        }
+        if ($fixed) {
+            $groups[] = [
+                $calculator && $calculator->settings->version === $frozen ? $calculator
+                    : new campaign_calculator(settings::of_record($campaignid)),
+                $fixed,
+            ];
+        }
+        return $groups;
     }
 }

@@ -45,6 +45,9 @@ class campaign_calculator {
     /** Les trois jeux, jamais confondus. */
     const KINDS = [self::KIND_INITIAL, self::KIND_DECLARED, self::KIND_VALIDATED];
 
+    /** Jeux figés à la validation de la campagne, sur la version de paramétrage de ce moment. */
+    const FROZEN_KINDS = [self::KIND_INITIAL, self::KIND_VALIDATED];
+
     /** Réalisé de l'année. */
     const MODE_REALISED = 'realised';
 

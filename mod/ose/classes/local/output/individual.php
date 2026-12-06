@@ -200,7 +200,7 @@ class individual {
         if (self::is_own($agent, $userid) || self::reads_all($context, $userid)) {
             return [];
         }
-        $settings = new settings((int) $agent->campaignid);
+        $settings = settings::of_record((int) $agent->campaignid);
         return $settings->text('confidentialite_responsables') === '1' ? $settings->words('rubriques_sans_ose') : [];
     }
 
@@ -314,7 +314,7 @@ class individual {
         if (!in_array($campaign->state, self::STATES, true)) {
             throw new \moodle_exception('error:individualstate', 'mod_ose');
         }
-        $settings = new settings((int) $campaign->id);
+        $settings = settings::of_record((int) $campaign->id);
         $calculator = new campaign_calculator($settings);
         $count = 0;
         foreach ($agents as $agent) {
@@ -536,7 +536,7 @@ class individual {
         foreach ($DB->get_records('ose_line', $params, 'id') as $line) {
             $lines[] = (array) json_decode((string) $line->data, true);
         }
-        if (record_manager::is_permanent(new settings((int) $agent->campaignid), $rubric)) {
+        if (record_manager::is_permanent(settings::of_record((int) $agent->campaignid), $rubric)) {
             $lines = self::merge_records($lines, record_manager::values($agent, $rubric, $history));
         }
         return $lines;

@@ -643,10 +643,13 @@ final class backup_restore_test extends \advanced_testcase {
 
         [$course, $ose, $agent] = $this->prepare();
         $original = $this->add_verification($ose, $agent);
+        // Campagne revenue en vérification après une mise à disposition : sa version figée suit.
+        $DB->set_field('ose_campaign', 'frozenversion', 1, ['id' => $original->id]);
         $newcourseid = $this->backup_and_restore($course, true);
 
         $copy = $DB->get_record('ose', ['course' => $newcourseid], '*', MUST_EXIST);
         $campaign = $DB->get_record('ose_campaign', ['oseid' => $copy->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        $this->assertSame(1, (int) $campaign->frozenversion);
         foreach (self::VERIFICATION_TABLES as $table) {
             $this->assertSame(
                 $DB->count_records($table, ['campaignid' => $original->id]),
@@ -750,6 +753,14 @@ final class backup_restore_test extends \advanced_testcase {
 
         $copy = $DB->get_record('ose', ['course' => $newcourseid], '*', MUST_EXIST);
         $campaign = $DB->get_record('ose_campaign', ['oseid' => $copy->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        // Campagne validée sans version figée (sauvegarde antérieure à la 0.23.0) : la dernière version
+        // de son paramétrage est retenue.
+        $this->assertSame(0, (int) $original->frozenversion);
+        $this->assertSame(
+            \mod_ose\local\config\config_manager::current_version((int) $campaign->id),
+            (int) $campaign->frozenversion
+        );
+        $this->assertGreaterThan(0, (int) $campaign->frozenversion);
         $sheet = $DB->get_record('ose_agent', ['campaignid' => $campaign->id, 'lastname' => 'Sorties'], '*', MUST_EXIST);
         foreach (['ose_individual', 'ose_claim', 'ose_cneca_fix'] as $table) {
             $this->assertSame(1, $DB->count_records($table, ['campaignid' => $campaign->id, 'agentid' => $sheet->id]), $table);

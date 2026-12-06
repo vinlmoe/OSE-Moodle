@@ -94,6 +94,10 @@ if ($action !== '' && !empty($actions[$action])) {
 }
 
 echo ose_page_header($cm, $context, get_string('recalcof', 'mod_ose', format_string($campaign->label)));
+$frozen = \mod_ose\local\prefill\settings::frozen_version((int) $campaign->id);
+if ($frozen) {
+    echo $OUTPUT->notification(get_string('configfrozennotice', 'mod_ose', $frozen), 'info', false);
+}
 echo html_writer::tag('p', get_string('recalc_desc', 'mod_ose'));
 $buttons = [];
 foreach (['start' => 'btn btn-secondary', 'apply' => 'btn btn-primary', 'discard' => 'btn btn-secondary'] as $name => $class) {

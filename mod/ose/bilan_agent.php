@@ -43,7 +43,7 @@ $context = context_module::instance($cm->id);
 require_capability('mod/ose:view', $context);
 ose_require_any_capability(['mod/ose:export', 'mod/ose:verify'], $context);
 $campaign = ose_require_campaign($ose, $cm, $campaignid);
-$settings = new settings((int) $campaign->id);
+$settings = settings::of_record((int) $campaign->id);
 $rows = bilan::rows($campaign, $settings, ['agentid' => $agentid]);
 if (!$rows) {
     throw new moodle_exception('error:bilannoagent', 'mod_ose');

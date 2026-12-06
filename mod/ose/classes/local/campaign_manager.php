@@ -430,7 +430,13 @@ class campaign_manager {
             $campaign->usermodified = $USER->id;
 
             $transaction = $DB->start_delegated_transaction();
+            $freeze = $isstate ? self::freeze_change($campaign, $from, $to) : null;
             $DB->update_record('ose_campaign', $campaign);
+            if ($freeze !== null) {
+                journal::add($campaign->oseid, $campaign->id, $freeze, 'campaign', $campaign->id, [
+                    'version' => (int) $campaign->frozenversion,
+                ]);
+            }
             $action = $isplan ? 'campaign_plan_changed' : ($isstate ? 'campaign_state_changed' : 'campaign_forecast_changed');
             journal::add($campaign->oseid, $campaign->id, $action, 'campaign', $campaign->id, [
                 'from' => $from,
@@ -563,6 +569,34 @@ class campaign_manager {
             );
         }
         return $impacts;
+    }
+
+    /**
+     * Version de paramétrage figée par un changement d'état (audit R5, option A). La validation fige
+     * les jeux validé et initial sur la version en vigueur ; un retour en vérification les libère
+     * tant qu'aucun OSE individuel n'a été mis à disposition, et les laisse figés sinon : les
+     * documents déjà remis à leurs agents restent conformes.
+     *
+     * @param \stdClass $campaign Campagne, modifiée sur place (frozenversion).
+     * @param string $from État de départ.
+     * @param string $to État d'arrivée.
+     * @return string|null Action à inscrire au journal, ou null si rien ne change.
+     */
+    private static function freeze_change(\stdClass $campaign, string $from, string $to): ?string {
+        global $DB;
+
+        if ($to === self::STATE_VALIDEE && !(int) $campaign->frozenversion) {
+            $campaign->frozenversion = \mod_ose\local\config\config_manager::current_version((int) $campaign->id);
+            return 'config_frozen';
+        }
+        if (
+            $from === self::STATE_VALIDEE && $to === self::STATE_VERIFICATION && (int) $campaign->frozenversion
+            && !$DB->record_exists('ose_individual', ['campaignid' => $campaign->id])
+        ) {
+            $campaign->frozenversion = 0;
+            return 'config_unfrozen';
+        }
+        return null;
     }
 
     /**

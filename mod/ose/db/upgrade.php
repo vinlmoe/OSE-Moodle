@@ -489,5 +489,36 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026122006, 'ose');
     }
 
+    if ($oldversion < 2026122007) {
+        // Version du paramétrage figée à la validation (audit R5, option A).
+        $table = new xmldb_table('ose_campaign');
+        $field = new xmldb_field('frozenversion', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'planoptions');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        // Campagnes déjà validées ou clôturées : la version en vigueur au moment de leur validation,
+        // lue au journal ; à défaut, la dernière version.
+        [$insql, $params] = $DB->get_in_or_equal(['validee', 'cloturee'], SQL_PARAMS_NAMED);
+        foreach ($DB->get_records_select('ose_campaign', "state $insql", $params, 'id', 'id, statetime') as $campaign) {
+            $validated = (int) $DB->get_field_sql(
+                "SELECT MAX(timecreated) FROM {ose_log}
+                  WHERE campaignid = :campaignid AND action = :action AND " . $DB->sql_like('detail', ':to'),
+                ['campaignid' => $campaign->id, 'action' => 'campaign_state_changed', 'to' => '%"to":"validee"%']
+            );
+            $version = $validated ? (int) $DB->get_field_sql(
+                'SELECT MAX(version) FROM {ose_config} WHERE campaignid = :campaignid AND timecreated <= :time',
+                ['campaignid' => $campaign->id, 'time' => $validated]
+            ) : 0;
+            if (!$version) {
+                $version = (int) $DB->get_field_sql(
+                    'SELECT MAX(version) FROM {ose_config} WHERE campaignid = :campaignid',
+                    ['campaignid' => $campaign->id]
+                );
+            }
+            $DB->set_field('ose_campaign', 'frozenversion', $version, ['id' => $campaign->id]);
+        }
+        upgrade_mod_savepoint(true, 2026122007, 'ose');
+    }
+
     return true;
 }

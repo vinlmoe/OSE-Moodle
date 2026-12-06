@@ -2455,8 +2455,8 @@
         {
             "id": "hc_derogatoires",
             "label": "Heures complémentaires dérogatoires",
-            "formula": "MAX(0; eqtd_derogatoires - MAX(0; obligation_service - total_sous_plafond))",
-            "description": "B8"
+            "formula": "MAX(0; eqtd_derogatoires - MAX(0; obligation_service - total_sous_plafond - eqtd_conges))",
+            "description": "B8 ; le congé comble le service, comme au bilan de paiement"
         },
         {
             "id": "tc_ete_hc",

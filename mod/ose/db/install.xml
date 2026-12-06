@@ -43,6 +43,7 @@
         <FIELD NAME="plantime" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Date de la derniere transition du previsionnel amont."/>
         <FIELD NAME="planuser" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Auteur de la derniere transition du previsionnel amont."/>
         <FIELD NAME="planoptions" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Parametres du previsionnel amont, en JSON."/>
+        <FIELD NAME="frozenversion" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Version du parametrage figee a la validation pour les jeux valide et initial ; 0 tant que la campagne n est pas validee."/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="usermodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>

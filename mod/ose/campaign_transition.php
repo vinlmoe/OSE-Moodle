@@ -135,6 +135,14 @@ if ($impacts['notsubmitted']) {
 if ($impacts['notvalidated']) {
     echo $OUTPUT->notification(get_string('transitionnotvalidated', 'mod_ose', $impacts['notvalidated']), 'warning', false);
 }
+if ($isstate && $to === campaign_manager::STATE_VALIDEE && !(int) $campaign->frozenversion) {
+    // La validation fige le barème des sorties : il faut le savoir avant de valider.
+    echo $OUTPUT->notification(get_string(
+        'transitionfreezes',
+        'mod_ose',
+        \mod_ose\local\config\config_manager::current_version((int) $campaign->id)
+    ), 'info', false);
+}
 if ($backward) {
     echo $OUTPUT->notification(get_string('transitionbackwarning', 'mod_ose'), 'warning');
 }

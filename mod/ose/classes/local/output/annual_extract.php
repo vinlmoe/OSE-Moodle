@@ -94,7 +94,7 @@ class annual_extract {
      * @return int Nombre d'extraits.
      */
     public static function archive(\stdClass $campaign, int $deptid, string $path, int $userid): int {
-        $settings = new \mod_ose\local\prefill\settings((int) $campaign->id);
+        $settings = \mod_ose\local\prefill\settings::of_record((int) $campaign->id);
         $dir = make_request_directory();
         $zip = new \ZipArchive();
         if ($zip->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {

@@ -16,7 +16,47 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
   arbitrages ; feuille de route 0.21.1 à 0.24.0 ; suivi de l'audit précédent.
 - Audit du code par acteur, version 2.1 du rapport : corrections apportées en version 0.22.0,
   constat par constat, avec les tests de régression.
-- Points à confirmer (`docs/prompts/README.md`) : lecture de B8 pour `hc_derogatoires`.
+- Points à confirmer (`docs/prompts/README.md`) : B8 pour `hc_derogatoires` et R5, tranchés.
+- Audit du code par acteur, version 2.2 du rapport : décisions sur R5 (option A) et B8,
+  appliquées en version 0.23.0.
+
+## mod_ose 0.23.0 — 2026-12-06
+
+Version 2026122007, alpha. Sorties figées à la validation (audit R5, option A) ; indicateur B8 des
+heures complémentaires dérogatoires aligné sur le paiement.
+
+### Schéma
+
+- `ose_campaign.frozenversion` : version du paramétrage figée à la validation de la campagne pour
+  les jeux validé et initial (0 tant que la campagne n'est pas validée). Mise à niveau : pour une
+  campagne déjà validée ou clôturée, la version en vigueur au moment de sa validation, lue au
+  journal (à défaut, la dernière version).
+
+### Modifié
+
+- Passer la campagne à « validée » fige les jeux validé et initial sur la version du paramétrage
+  en vigueur. OSE individuels, tableaux CNECA, extraits, bilan de paiement et son export, tableaux
+  de bord et vérification lisent cette version. Un changement de barème ensuite ne recalcule plus
+  que le jeu déclaré : les documents mis à disposition, les tableaux certifiés et le bilan transmis
+  restent conformes. Une erreur découverte après la validation se corrige en rouvrant l'agent
+  concerné.
+- Un retour de « validée » à « vérification » lève le gel tant qu'aucun OSE individuel n'a été mis
+  à disposition ; sinon le gel demeure. Gel et levée sont inscrits au journal de la campagne.
+- La page de transition annonce la version qui sera figée ; les pages Paramétrage et Recalcul
+  rappellent la version figée d'une campagne validée. L'alerte de résultats en retard ne porte
+  plus que sur le jeu déclaré une fois la campagne validée.
+- La version figée suit la sauvegarde et la restauration ; une sauvegarde antérieure retient la
+  dernière version du paramétrage de la campagne restaurée.
+- Jeu livré « 2025-2026 » : `hc_derogatoires` compte les congés spéciaux (Cg) dans la couverture
+  du service, comme le bilan de paiement : un agent en congé dont le congé comble le service garde
+  ses heures dérogatoires. Une campagne déjà paramétrée garde sa version : la formule se change
+  dans son paramétrage, avec un motif.
+
+### Tests
+
+- `calc_runtime_test.php` : gel à la validation, recalcul limité au jeu déclaré, levée et maintien
+  du gel. `calc_preset_test.php` : agent en congé à heures dérogatoires. `backup_restore_test.php` :
+  version figée conservée, et reprise d'une sauvegarde antérieure.
 
 ## mod_ose 0.22.0 — 2026-12-06
 

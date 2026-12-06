@@ -65,7 +65,7 @@ if (!$agent || !individual::can_view($context, $agent, (int) $USER->id)) {
     }
     throw new required_capability_exception($context, 'mod/ose:verify', 'nopermissions', '');
 }
-$settings = new settings((int) $campaign->id);
+$settings = settings::of_record((int) $campaign->id);
 if (!cneca::applies($settings, $agent)) {
     throw new moodle_exception('error:cnecanotapplicable', 'mod_ose', new moodle_url(
         '/mod/ose/individual.php',
