@@ -1,0 +1,684 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm,headheight=14pt]{geometry}
+\usepackage{microtype}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage[most]{tcolorbox}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{moodle}{HTML}{0F6CBF}
+\hypersetup{colorlinks=true, linkcolor=moodle, urlcolor=moodle,
+  pdftitle={OSE -- Audit du code par acteur}, pdfauthor={Sébastien Lefebvre}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small OSE -- Audit du code par acteur}
+\rhead{\small\nouppercase{\leftmark}}
+\lfoot{\small Version 1.0 -- 6 décembre 2026}
+\cfoot{\small\thepage}
+
+\setlist{itemsep=2pt, topsep=4pt}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{3em}
+\renewcommand{\arraystretch}{1.25}
+
+% Référence à un fichier ou à un emplacement du code (fichier:ligne).
+\newcommand{\fic}[1]{\textsf{\small\nolinkurl{#1}}}
+% Gravité d'un constat.
+\newcommand{\bloquant}{\textsf{\textbf{\color{red!70!black}Bloquant}}}
+\newcommand{\important}{\textsf{\textbf{\color{orange!80!black}Important}}}
+\newcommand{\confort}{\textsf{\textbf{\color{black!60}Confort}}}
+% Constat vérifié par une seconde lecture du code.
+\newcommand{\verifie}{\textsuperscript{\checkmark}}
+
+\newtcolorbox{synthese}[1]{colback=moodle!5, colframe=moodle, fonttitle=\bfseries,
+  title=#1, boxrule=0.6pt, arc=2pt}
+\newtcolorbox{attention}{colback=orange!6, colframe=orange!80!black, fonttitle=\bfseries,
+  title=Attention, boxrule=0.6pt, arc=2pt}
+
+\title{\textbf{mod\_ose} --- Audit du code par acteur\\[4pt]
+  \large Ce qui freine l'agent, le gestionnaire, la direction et l'administrateur,\\
+  et comment le leur faciliter}
+\author{Sébastien Lefebvre}
+\date{Version 1.0 du rapport --- module en version 0.16.1 (2026121900) --- 6 décembre 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{center}
+\begin{tabular}{lll}
+  \toprule
+  Version & Date & Objet \\
+  \midrule
+  1.0 & 6 décembre 2026 & Première édition, sur la version 0.16.1 du module \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\tableofcontents
+
+\section{Objet et méthode}
+
+Le rapport examine le module tel qu'il est en version 0.16.1. Pour chacun des publics du
+module, il cherche ce qui ralentit, égare ou expose le travail, puis propose une amélioration
+concrète :
+\begin{itemize}
+  \item l'agent, avec ses deux responsabilités portées par des données (déposant désigné d'une
+    source, responsable de département) ;
+  \item le gestionnaire, qui est aussi validateur et, depuis la 0.16.1, direction ;
+  \item la direction en lecture ;
+  \item l'administrateur du paramétrage.
+\end{itemize}
+
+Quatre lectures indépendantes du code ont été menées, une par public, plus une lecture
+technique transversale :
+\begin{itemize}
+  \item droits ;
+  \item concurrence et transactions ;
+  \item performance ;
+  \item tests ;
+  \item conformité aux règles de \fic{CLAUDE.md}.
+\end{itemize}
+Chaque constat cite son emplacement sous la forme \fic{fichier:ligne}. Les constats les plus
+graves ont été relus une seconde fois dans le code ; ils portent la marque \verifie.
+
+\begin{attention}
+  L'audit est une lecture du code. Aucun scénario n'a été rejoué sur un Moodle en
+  fonctionnement : la session ne dispose ni de Moodle ni de \texttt{phpcs}.
+  \texttt{php -l} passe sur les 386 fichiers PHP. Les constats de concurrence sont des analyses
+  du code, pas des incidents reproduits. Chaque correction devra être accompagnée de son test
+  de régression, comme le veut \fic{CLAUDE.md}.
+\end{attention}
+
+Gravités retenues :
+\begin{itemize}
+  \item \bloquant{} : fuite de droits, perte ou corruption de données, ou exigence du projet
+    non tenue avec un effet visible ;
+  \item \important{} : coût de travail notable, ou risque réel mais circonscrit ;
+  \item \confort{} : gain d'ergonomie ou de maintenance.
+\end{itemize}
+
+\section{Synthèse}
+
+\begin{synthese}{Ce qui est solide}
+  \begin{itemize}
+    \item Les 87 scripts de la racine appellent tous \texttt{require\_login} et un contrôle de
+      capacité. Les objets reçus en paramètre sont relus en filtrant sur l'instance, la campagne
+      ou l'agent. Aucune faille de type IDOR n'a été trouvée sur les identifiants.
+    \item Le SQL est portable : ni \texttt{LIMIT} écrit à la main, ni \texttt{ILIKE},
+      \texttt{GROUP\_CONCAT} ou tri sur NULL. Aucun index unique ne porte sur un champ qui admet
+      NULL.
+    \item Les 3\,053 chaînes de langue ont les mêmes clés en français et en anglais, dans le
+      même ordre, avec les mêmes \texttt{\{\$a\}}.
+    \item Aucune valeur métier n'est codée en dur. La recherche a porté sur 192, 384, 4,2, 0,75,
+      1,5, 0,67, 2,1, 4,1, 0,24, les statuts et les types d'heure.
+    \item Les exports sont écrits en flux et passent en tâche de fond au-delà d'un seuil. Les
+      tableaux de bord doublent chaque graphique de son tableau.
+    \item Le circuit du paramétrage (brouillon, banc d'essai, version motivée, recalcul avec
+      rapport) et celui de la déclaration (onglet \og Reste à faire\fg{}, récapitulatif des
+      écarts, attestation) sont bien construits.
+  \end{itemize}
+\end{synthese}
+
+\begin{synthese}{Ce qui freine le plus}
+  \begin{enumerate}
+    \item \textbf{Personne n'arrive sur ce qu'il a à faire.}
+      \begin{itemize}
+        \item Le gestionnaire arrive sur \fic{campaign.php}, qui n'affiche qu'une seule action
+          en attente (les dépôts contrôlés), et dont les quatre compteurs de déclarations sont
+          codés à \texttt{null}\verifie. C'est la seule exigence explicite de \fic{CLAUDE.md} qui
+          ne soit pas tenue.
+        \item L'agent lit un message qui dépend de l'état de la campagne et non de celui de sa
+          déclaration.
+      \end{itemize}
+    \item \textbf{Les volumes ne sont pas pensés pour des centaines d'agents.}
+      \begin{itemize}
+        \item Les agents ne peuvent pas être validés en lot.
+        \item Rien ne permet de passer d'un agent au suivant.
+        \item La plupart des listes du gestionnaire n'ont ni pagination, ni tri, ni filtre par
+          département.
+      \end{itemize}
+    \item \textbf{Le responsable de département en voit et en fait trop}\verifie. Il peut :
+      \begin{itemize}
+        \item voir l'OSE individuel d'un collègue avant que celui-ci ne le voie ;
+        \item répondre dans l'appel de ce collègue ;
+        \item émettre son tableau CNECA certifié.
+      \end{itemize}
+    \item \textbf{Le paramétrage peut casser une campagne sans prévenir.}
+      \begin{itemize}
+        \item La simulation affichée avant l'enregistrement ignore les lignes de
+          déclaration\verifie : un changement de coefficient y apparaît sans effet.
+        \item Aucune version antérieure ne peut être restaurée.
+      \end{itemize}
+    \item \textbf{Des décisions sont écrites sans transaction ni mise à jour conditionnelle} :
+      \begin{itemize}
+        \item la décision d'appel\verifie ;
+        \item le rafraîchissement de la vérification d'un agent par la tâche planifiée ;
+        \item la décision HAL.
+      \end{itemize}
+      Deux personnes, ou une personne et une tâche, peuvent s'écraser l'une l'autre.
+  \end{enumerate}
+\end{synthese}
+
+\section{L'agent}
+
+\subsection{Le parcours aujourd'hui}
+
+\begin{enumerate}
+  \item \fic{view.php} est la page d'arrivée. Elle montre l'état de la campagne, la situation
+    RH, le bouton \og Ouvrir ma déclaration\fg{} et un encadré \og À faire\fg{}.
+  \item \fic{declaration.php} présente la synthèse, un onglet par rubrique (grille enregistrée
+    par bouton et en place) et un onglet \og Reste à faire\fg{}.
+  \item \fic{declaration\_line.php} met côte à côte l'initiale et la déclarée, avec la trace du
+    calcul, l'historique et la preuve.
+  \item \fic{declaration\_submit.php} refuse tant qu'il reste des lignes ouvertes, puis montre
+    les écarts et demande une attestation.
+  \item Viennent ensuite le prévisionnel, les demandes de confirmation, l'OSE individuel, le
+    tableau CNECA et l'appel.
+\end{enumerate}
+
+\subsection{Constats}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.13\linewidth}>{\raggedright\arraybackslash}p{0.40\linewidth}>{\raggedright\arraybackslash}p{0.41\linewidth}@{}}
+  \toprule
+  Gravité & Constat & Proposition \\
+  \midrule\endhead
+  \bloquant\verifie &
+  \textbf{Le responsable voit l'OSE individuel d'un collègue avant que celui-ci ne le voie.}
+  \fic{individual.php:59} et \fic{cneca.php:59} appellent
+  \fic{classes/local/output/individual.php:157} (\texttt{can\_view}), qui n'exige la mise à
+  disposition que de l'agent lui-même. De plus, l'OSE individuel n'applique pas le masquage des
+  rubriques \og sans OSE\fg{} que la déclaration applique aux responsables
+  (\texttt{confidentialite\_responsables}). &
+  Exiger \texttt{published()} pour tout lecteur autre que le validateur, et transmettre les
+  rubriques masquées à la page, au PDF et à l'extrait annuel. \\
+  \bloquant\verifie &
+  \textbf{Le responsable peut écrire dans l'appel d'un collègue.} Avec un \texttt{claimid},
+  \fic{claim.php:55} ne contrôle que \texttt{can\_view}. Le formulaire passe en mode
+  \og reply\fg{} et \texttt{claim\_manager::reply()} ne vérifie pas l'auteur. &
+  Réserver la réponse à l'agent concerné et aux capacités \texttt{verify} et
+  \texttt{manageappeals}. Le responsable, au plus, lit le fil. \\
+  \bloquant\verifie &
+  \textbf{Le responsable peut émettre une édition certifiée du tableau CNECA d'un collègue}
+  (\fic{cneca.php:88}). Aucun contrôle de rôle n'est fait avant \texttt{cneca::issue()}, et
+  chaque clic crée un nouveau code de vérification. &
+  Réserver l'émission à l'agent et au validateur. Réutiliser l'édition de même empreinte, comme
+  le fait déjà \fic{annual_extract.php}. \\
+  \important &
+  \textbf{La page d'arrivée contredit la déclaration.} Le message dépend de l'état de la campagne
+  (\fic{view.php:111}). Un agent qui a soumis lit encore \og à compléter puis à soumettre\fg{}.
+  L'échéance affichée ignore une réouverture individuelle. &
+  Reprendre \texttt{declaration\_view::header()} : état de \emph{sa} déclaration, échéance réelle
+  (\texttt{declaration\_manager::due()}), compteurs. \\
+  \important &
+  \textbf{La tâche principale manque dans \og À faire\fg{}} (\fic{view.php:160-200}) : ni
+  \og N lignes à confirmer, M incomplètes, soumettre avant le\ldots\fg{}, ni demandes de
+  confirmation, ni appel en attente. &
+  En faire la première entrée, avec un lien direct vers \og Reste à faire\fg{}. \\
+  \important &
+  \textbf{Des décisions ne sont jamais notifiées.} Aucun courriel ne part pour une réouverture
+  individuelle (dont le motif n'est jamais montré à l'agent), une réponse ou une décision
+  d'appel, ni un prévisionnel rendu ou refusé (\fic{classes/local/notification/mailer.php:40-70}). &
+  Ajouter les types \texttt{reopened}, \texttt{claimreply}, \texttt{claimdecided} et
+  \texttt{plangivenback}, personnalisables dans la page \og Courriels\fg{}. \\
+  \important &
+  \textbf{Un prévisionnel est rendu sans motif} (\fic{plan.php:291}) : le bouton n'a pas de
+  champ motif. &
+  Motif obligatoire, affiché en tête de \fic{plan.php}. \\
+  \important &
+  \textbf{La soumission du prévisionnel est irréversible et sans confirmation}
+  (\fic{plan.php:86}). L'agent ne peut pas la rappeler. &
+  Page de confirmation avec récapitulatif, et rappel possible tant que la direction n'a rien
+  décidé. \\
+  \important &
+  \textbf{L'historique d'une ligne n'explique pas un changement venu de la source}
+  (\fic{declaration_line.php:236}) : pas d'avant/après pour l'action \texttt{source}, pas
+  d'auteur, et un ajout de l'établissement s'affiche comme un ajout de l'agent. &
+  Détailler toutes les actions, ajouter une colonne \og Par\fg{}, distinguer l'origine. \\
+  \important &
+  \textbf{\og Reste à faire\fg{} oblige à ouvrir les lignes une par une}
+  (\fic{declaration.php:209-242}). &
+  Réutiliser la grille de saisie pour les seules lignes à traiter, groupées par rubrique. \\
+  \important &
+  \textbf{\og Saisir mes enseignements\fg{} mène à une impasse hors collecte}
+  (\fic{view.php:188-196}) : la page refuse ensuite le dépôt. &
+  N'afficher l'entrée qu'en collecte, ou en lecture seule ensuite. \\
+  \confort &
+  Les changements de source se décident un à un (\fic{line_changes.php}), sans
+  \og tout reprendre\fg{} ni \og tout garder\fg{}, et sans \texttt{returnurl}. &
+  Actions en lot avec confirmation ; retour à la liste des changements. \\
+  \confort &
+  Les lignes ajoutées par l'établissement, annoncées sur la page d'arrivée, n'ont pas de filtre
+  dans la grille. &
+  Ajouter le filtre \og ajoutées par l'établissement\fg{}. \\
+  \confort &
+  Les erreurs de saisie sont concaténées dans une notification générale au lieu d'être
+  rattachées au champ fautif (\fic{declaration_line.php}, \fic{declaration_add.php}). &
+  \texttt{setElementError} sur le champ concerné. \\
+  \confort &
+  Sans JavaScript, une modification non enregistrée de la grille est perdue en changeant de
+  page, de tri ou d'onglet, sans avertissement. &
+  Enregistrer avant de suivre le lien, ou prévenir. \\
+  \confort &
+  Le récapitulatif avant soumission montre les écarts mais pas les totaux : l'agent atteste sans
+  voir son total d'eqTD au regard de son obligation. &
+  Y reprendre le bloc de synthèse. \\
+  \confort &
+  \fic{declaration_calc.php} échoue si l'utilisateur n'a pas de fiche agent
+  (\texttt{\$access->agent} nul). &
+  Même garde que \fic{declaration.php:57}. \\
+  \confort &
+  Le lien \og OSE individuel\fg{} apparaît avant la mise à disposition ; aucun lien ne ramène à
+  la page d'arrivée. &
+  Conditionner le lien à \texttt{published()} ; reprendre \og À faire\fg{} dans l'en-tête de la
+  déclaration. \\
+  \bottomrule
+\end{longtable}
+
+\section{Le gestionnaire et validateur}
+
+\subsection{Le parcours aujourd'hui}
+
+\begin{enumerate}
+  \item \fic{view.php:49} redirige le gestionnaire vers \fic{campaign.php}. La redirection vers
+    \fic{verification.php} qui suit (l.~53--59) ne s'applique donc jamais à lui.
+  \item La vraie liste priorisée existe, mais sur \fic{verification.php:66-93} : alertes,
+    réponses, appels, lignes à contrôler, agents prêts.
+  \item Pour traiter un agent, il faut une page par ligne ou par rubrique, puis une page de
+    validation. Il n'y a ni \og suivant\fg{}, ni validation en lot.
+  \item Sources, noms et préremplissage suivent le modèle de liste du projet. En revanche
+    \fic{declarations.php}, \fic{bilan.php}, \fic{arbitrations.php}, \fic{claims.php} et
+    \fic{verify_requests.php} chargent tout sur une seule page.
+\end{enumerate}
+
+\subsection{Constats}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.13\linewidth}>{\raggedright\arraybackslash}p{0.40\linewidth}>{\raggedright\arraybackslash}p{0.41\linewidth}@{}}
+  \toprule
+  Gravité & Constat & Proposition \\
+  \midrule\endhead
+  \bloquant\verifie &
+  \textbf{Les compteurs de déclarations sont toujours vides} : publiées, soumises, à vérifier et
+  validées valent \texttt{null} (\fic{classes/local/campaign_counters.php:52-55}) et
+  s'affichent \og --\fg{}. &
+  Un \texttt{COUNT \ldots{} GROUP BY state} sur \texttt{ose\_declaration}, complété par
+  \texttt{ose\_publication} et \texttt{ose\_verif\_agent}. \\
+  \bloquant &
+  \textbf{La page d'arrivée ne liste pas les actions en attente}
+  (\fic{campaign.php:79-87}). Seuls les dépôts contrôlés y figurent. Ne remontent pas :
+  \begin{itemize}[leftmargin=*]
+    \item les noms non résolus ;
+    \item les contrôles bloquants du préremplissage ;
+    \item les propositions d'arbitrage ;
+    \item les changements de source ;
+    \item la vérification ;
+    \item les appels ;
+    \item les prévisionnels soumis.
+  \end{itemize} &
+  Un tableau \og Mes actions\fg{} priorisé, qui réutilise
+  \texttt{verification\_view::counters()} et les compteurs existants. Chaque ligne mène à la
+  liste déjà filtrée ; les lignes à zéro sont masquées. \\
+  \bloquant\verifie &
+  \textbf{La recherche de la page des appels ne fait rien} : \fic{claims.php:151} affiche le
+  champ, mais le script ne lit jamais \texttt{search}. &
+  Lire \texttt{search} et filtrer les deux tableaux. \\
+  \important &
+  \textbf{Les agents prêts ne peuvent pas être validés en lot.} \texttt{validate\_agent} n'est
+  appelé que depuis \fic{verify_agent_state.php:73}. &
+  Cases à cocher et \og Valider la sélection / tous les prêts du filtre\fg{}, avec une page de
+  confirmation chiffrée. \\
+  \important &
+  \textbf{Pas d'agent suivant, filtres perdus.} Le retour à la file ne garde que le nom
+  (\fic{verify_agent.php:63-66}). Après validation, on revient sur l'agent validé
+  (\fic{verify_agent_state.php:80}). &
+  Transmettre \texttt{returnurl}. Ajouter \og Précédent / Suivant\fg{}. Après validation,
+  passer à l'agent prêt suivant. \\
+  \important &
+  \textbf{Les actions en lot de la file s'arrêtent à la page affichée} (40 lignes,
+  \fic{verify_queue.php:162-193}). &
+  \og Toutes les lignes du filtre (N)\fg{}, confirmé sur \fic{verify_bulk.php}. \\
+  \important &
+  \textbf{Une transition bloquée ne s'explique qu'après coup.} Les boutons s'affichent
+  toujours (\fic{locallib.php:306}). Le refus n'arrive qu'après l'envoi, et le motif saisi est
+  perdu (\fic{campaign_transition.php:89-98}). &
+  \texttt{campaign\_manager::blockers()} : bouton désactivé avec son motif, et rappel sur la
+  page de confirmation. \\
+  \important &
+  \textbf{Les confirmations de transition ne chiffrent rien.} Passer en vérification clôt les
+  déclarations non soumises sans dire combien. Passer en \og Validée\fg{} reste possible avec
+  des agents non validés (\fic{campaign_transition.php:110-118}). &
+  Afficher \og N déclarations non soumises seront closes\fg{} et \og N agents non
+  validés\fg{}, et exiger une confirmation explicite. \\
+  \important &
+  \textbf{La validation forcée ne vérifie pas ce qui a été vu}
+  (\fic{verify_agent_state.php:57-79}). &
+  Transmettre les identifiants et les versions affichés, et refuser si l'état a changé, comme
+  \fic{verify_decide.php}. \\
+  \important &
+  \textbf{Des listes ne sont ni paginées ni triées} : \fic{declarations.php:87-108},
+  \fic{bilan.php}, \fic{arbitrations.php} (avec une requête par arbitrage dans
+  \texttt{arbitration\_manager::register}), \fic{claims.php} et \fic{verify_requests.php}. &
+  Le modèle de liste du projet (\texttt{list\_filters}, \texttt{tsort}, \texttt{paging\_bar}),
+  avec un filtre par département partout. \\
+  \important &
+  \textbf{La mise à disposition des OSE individuels se fait dans la requête HTTP}
+  (\fic{individual_publish.php:59-62}) : calcul et courriel pour chaque agent, au risque de
+  dépasser le délai. &
+  Une tâche ad hoc avec suivi d'avancement, comme la génération du préremplissage. \\
+  \important &
+  \textbf{Les noms se résolvent un à un}, par une liste déroulante de tous les agents
+  (\fic{names.php:118-139}). L'écriture n'est pas conditionnelle
+  (\fic{classes/local/matching/name_matcher.php:262-270}). &
+  Bouton \og Accepter la proposition\fg{} ; \og Accepter les propositions uniques\fg{} en lot ;
+  \texttt{UPDATE \ldots{} WHERE status = pending}. \\
+  \confort &
+  Après la décision sur un dépôt, aucun \og dépôt suivant\fg{} n'est proposé et le filtre
+  d'origine est perdu (\fic{batch.php:70-92}). &
+  \og Dépôt suivant à contrôler\fg{} et \texttt{returnurl}. \\
+  \confort &
+  Le préremplissage se lance ou se relance par un POST sans confirmation
+  (\fic{prefill.php:85-91}). &
+  Page de confirmation, comme pour toute action en lot. \\
+  \confort &
+  Les demandes de confirmation se relancent une à une (\fic{verify_requests.php:118-123}). &
+  \og Relancer toutes les demandes ouvertes\fg{}. \\
+  \confort &
+  La barre de navigation perd la campagne consultée (pas de \texttt{campaignid}) ; la page
+  \og Déclarations\fg{} n'y figure pas. &
+  Transmettre \texttt{campaignid} ; ajouter la destination. \\
+  \confort &
+  Les échéances dépassées ne sont pas signalées sur \fic{campaign.php:69-75}. &
+  Badge \og dépassée\fg{}, écrit en toutes lettres. \\
+  \bottomrule
+\end{longtable}
+
+\section{La direction}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.13\linewidth}>{\raggedright\arraybackslash}p{0.40\linewidth}>{\raggedright\arraybackslash}p{0.41\linewidth}@{}}
+  \toprule
+  Gravité & Constat & Proposition \\
+  \midrule\endhead
+  \important &
+  \textbf{Données de santé dans l'export du bilan.} La feuille \og Arbitrages\fg{}
+  (\fic{classes/local/output/bilan_xlsx.php:265-297}) donne le motif libre des arbitrages P1
+  (congé, maladie) à quiconque a \texttt{export}. À l'écran, ces données sont réservées à
+  \texttt{managehr} et \texttt{verify}
+  (\fic{classes/local/agent_manager.php:84-89}). &
+  N'inclure la feuille, ou le motif, que pour \texttt{verify} ou \texttt{managehr}. \\
+  \important &
+  \textbf{L'archive CNECA crée de nouvelles éditions certifiées à chaque export}
+  (\fic{classes/local/output/cneca_export.php:103}). Un enseignant non éditeur peut la lancer, et
+  une tâche relancée après panne crée des doublons. &
+  Réutiliser l'édition de même empreinte. Réserver la création à \texttt{verify} et
+  \texttt{managecampaign}. \\
+  \important &
+  \textbf{\texttt{viewall} ne donne aucune liste} : \fic{declarations.php:47} exige
+  \texttt{managecampaign} ou \texttt{verify}. Un agent sans département est illisible par la
+  direction (\fic{classes/local/agent_manager.php:72}). &
+  Tester \texttt{viewall} directement ; ouvrir \fic{declarations.php} en lecture, sans les
+  actions. \\
+  \important &
+  \textbf{Rien n'est visible avant la validation} : les tableaux de bord ne montrent que le jeu
+  validé. &
+  Un onglet \og Avancement\fg{} : déclarations soumises, vérifiées et validées par
+  département, avec les totaux déclarés. \\
+  \confort &
+  \begin{itemize}[leftmargin=*]
+    \item Pas de filtre par statut, alors que \texttt{bilan::agents} le sait déjà.
+    \item Pas de comparaison avec N-1 à l'écran.
+    \item L'onglet \og Département\fg{}, appliqué à tout l'établissement, trace une barre par
+      agent (\fic{dashboard.php:158}).
+    \item Le tri par \texttt{strcmp} relègue les noms accentués à la fin.
+    \item L'export en mode \% ne le signale pas dans les en-têtes.
+  \end{itemize} &
+  Filtre par statut ; colonne N-1 ; agrégat par département au niveau de l'établissement ; tri
+  par \texttt{core\_collator} ; unité dans les en-têtes. \\
+  \bottomrule
+\end{longtable}
+
+\section{L'administrateur du paramétrage et la nouvelle année}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.13\linewidth}>{\raggedright\arraybackslash}p{0.40\linewidth}>{\raggedright\arraybackslash}p{0.41\linewidth}@{}}
+  \toprule
+  Gravité & Constat & Proposition \\
+  \midrule\endhead
+  \bloquant\verifie &
+  \textbf{La simulation avant l'enregistrement ignore les lignes.}
+  \fic{classes/local/calc/agent_calculator.php:219-227} ne simule que les indicateurs de
+  synthèse ; \texttt{lineschanged} n'est jamais incrémenté. On passe le coefficient CM de 1,5 à
+  1,6, la page annonce \og 0 ligne\fg{}, puis le recalcul bouleverse la campagne. L'\og écart
+  total\fg{} additionne en outre des indicateurs de nature différente. &
+  Simuler à blanc avec \texttt{recalc\_manager}, sur les lignes et sur les agents, en montrant
+  les plus forts écarts. À défaut, retirer \og lignes concernées\fg{} et dire ce que la
+  simulation ne couvre pas. \\
+  \bloquant &
+  \textbf{Une version mal faite ne peut pas être annulée.} \og Abandonner\fg{} le recalcul
+  (\fic{recalc.php:72}) laisse la nouvelle version en vigueur. \fic{parameters_versions.php}
+  ne propose que \og Consulter\fg{} et \og Exporter\fg{}. &
+  \og Restaurer cette version\fg{} recopie la version en brouillon ; la restauration repasse par
+  la simulation et le motif. \\
+  \important &
+  \textbf{Les versions ne montrent pas ce qui a changé} : seulement l'identifiant et
+  \og modifié\fg{} (\fic{parameters_versions.php:85-87}). &
+  Ancienne et nouvelle valeur ; comparaison de deux versions (\texttt{diff()} existe). \\
+  \important &
+  \textbf{Le paramétrage ignore les données en place.} Il permet de supprimer ou de renommer une
+  rubrique, une valeur de liste ou un identifiant déjà employé par des lignes ou des formules
+  (\fic{classes/local/config/config_manager.php:358},
+  \fic{classes/form/parameter_item_form.php:242}). &
+  Avertir du nombre de lignes et de formules concernées ; ajouter \og Renommer partout\fg{}. \\
+  \important &
+  \textbf{Statut et campus sont en texte libre} (\fic{classes/form/agent_form.php:58},
+  \fic{classes/form/department_form.php:47}). Ce sont pourtant des clés de table du barème et
+  de la règle de déplacement : une coquille (\og Ec\fg{}, \og veto\fg{}) fausse le calcul sans
+  bruit. &
+  Listes déroulantes alimentées par les listes du paramétrage, et même contrôle à l'import. \\
+  \important &
+  \textbf{L'aide aux formules n'est pas utilisable par un non-informaticien} : une liste de noms
+  (\fic{templates/formula_help.mustache}). La syntaxe n'est documentée que dans
+  \fic{INSTALL.md}. Le banc d'essai demande de taper \og nom = valeur\fg{}. &
+  Une fiche par fonction (signature et exemple) ; un banc d'essai \og sur la ligne X de l'agent
+  Y\fg{}, prérempli ; un guide d'administration dans \fic{docs/guides}. \\
+  \important &
+  \textbf{Un export peut rester \og en cours\fg{} pour toujours} après un dépassement de
+  mémoire ou de temps (\fic{classes/local/output/export_manager.php:103-158}). Rien ne purge
+  \texttt{ose\_export}. &
+  Passer en échec au-delà d'un délai ; bouton \og Relancer\fg{} ; durée de conservation. \\
+  \confort &
+  \begin{itemize}[leftmargin=*]
+    \item L'assistant de création affiche 6 options sur 12 \og pas encore disponibles\fg{},
+      dont toute l'étape 4 (\fic{classes/local/campaign_seeder.php:52-58}).
+    \item Les missions y sont marquées indisponibles, alors que \fic{missions.php} les copie.
+    \item Les réglages des connecteurs ne sont pas repris.
+    \item Il n'y a pas de récapitulatif avant la création.
+  \end{itemize} &
+  Masquer l'indisponible ; brancher la copie des missions et des réglages de connecteurs ;
+  ajouter une étape de récapitulatif. \\
+  \confort &
+  L'aperçu des imports donne le nom des champs modifiés, pas \og ancienne $\to$ nouvelle\fg{}
+  (\fic{agents_import.php:174}). Un fichier illisible produit une page d'erreur au lieu d'un
+  message sur le formulaire. &
+  Avant/après dans l'aperçu ; erreur rattachée au formulaire. \\
+  \confort &
+  \fic{administration.php} ne mène ni aux règles d'emploi du temps, ni à la revue HAL, ni aux
+  versions. L'alerte de fuseau horaire n'apparaît que dans les réglages du site. &
+  Compléter la page sommaire ; reprendre l'alerte sur la création et l'édition d'une
+  campagne. \\
+  \confort &
+  Page \og Courriels\fg{} : les 15 variables sont proposées pour chacun des 14 courriels, sans
+  contrôle des variables inconnues ni aperçu (\fic{classes/local/notification/mailer.php:92}). &
+  Variables propres à chaque courriel, contrôle à l'enregistrement, aperçu sur un agent. \\
+  \bottomrule
+\end{longtable}
+
+\section{Fiabilité technique commune}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.13\linewidth}>{\raggedright\arraybackslash}p{0.40\linewidth}>{\raggedright\arraybackslash}p{0.41\linewidth}@{}}
+  \toprule
+  Gravité & Constat & Proposition \\
+  \midrule\endhead
+  \bloquant\verifie &
+  \textbf{Écritures en GET dans \fic{record.php}.} \og Valider tout\fg{} (l.~70 et 216),
+  \og Valider\fg{} et \og Rétablir\fg{} sont des liens qui portent le \texttt{sesskey}. La
+  validation en lot du dossier d'une personne part sans confirmation. &
+  Boutons POST ; \texttt{\$OUTPUT->confirm()} annonçant le nombre d'entrées ; \texttt{returnurl}. \\
+  \bloquant\verifie &
+  \textbf{La décision d'appel n'est ni transactionnelle ni conditionnelle}
+  (\fic{classes/local/output/claim_manager.php:344-370}). L'état est contrôlé sur l'objet en
+  mémoire, puis la réouverture, la mise à jour, le message et le journal s'enchaînent hors
+  transaction. Deux gestionnaires peuvent rouvrir deux fois l'agent. &
+  Une transaction ; \texttt{UPDATE \ldots{} WHERE state = open} ; refus
+  \texttt{error:statechanged} si aucune ligne n'est touchée. \\
+  \bloquant &
+  \textbf{\texttt{verification\_manager::\allowbreak refresh\_agent} écrit hors verrou et hors
+  transaction}
+  (\fic{classes/local/verification/verification_manager.php:248-361}). Il est appelé par la
+  tâche de validation d'office pendant que des validateurs décident. Une panne laisse la
+  vérification à moitié réécrite, et une décision qui vient d'être prise peut être effacée. &
+  Le même verrou que \texttt{decision\_manager}, une transaction déléguée et une mise à jour
+  conditionnelle de l'état. \\
+  \important &
+  Décision HAL : les options JSON sont lues avant la transaction puis réécrites entières, et
+  deux décisions simultanées se perdent (\fic{classes/local/connector/hal_connector.php:325-329}). &
+  Relire sous verrou, ou une ligne par décision. \\
+  \important &
+  \texttt{result\_store::write} lit puis insère sur un index unique, sans verrou
+  (\fic{classes/local/calc/result_store.php:210-225}). Point à confirmer par un test. &
+  Verrou de la déclaration et transaction. \\
+  \important &
+  Les suppressions de mission et de source attendue se font en plusieurs écritures hors
+  transaction. La mission est supprimée dès le POST, sans confirmation
+  (\fic{missions.php:87}). &
+  Transaction ; confirmation chiffrée. \\
+  \important &
+  Un envoi qui lève une exception arrête la file à chaque passage
+  (\fic{classes/local/notification/mailer.php:362-378}). &
+  Attraper l'exception, compter la tentative, passer au suivant. \\
+  \important &
+  Les tests sont minces sur les parcours critiques :
+  \begin{itemize}[leftmargin=*]
+    \item un seul scénario Behat pour la vérification, un seul pour le préremplissage ;
+    \item 42 pages jamais nommées dans les tests, dont \fic{verify_decide.php},
+      \fic{verify_bulk.php}, \fic{claim.php}, \fic{prefill_publish.php} et
+      \fic{declaration_submit.php} ;
+    \item aucun test de concurrence.
+  \end{itemize} &
+  Scénarios Behat de décision, de lot, de validation, de réouverture, d'appel et de
+  publication. Tests PHPUnit de concurrence (deux décisions donnent un refus explicite) et de
+  reprise après panne. \\
+  \confort &
+  Écarts aux règles du projet :
+  \begin{itemize}[leftmargin=*]
+    \item style en ligne dans \fic{claims.php:78}, \fic{individual.php:197} et
+      \fic{templates/deposit_grid.mustache:73} ;
+    \item 4 modules AMD au lieu d'un seul prévu ;
+    \item écriture xlsx par OpenSpout et non par PhpSpreadsheet ;
+    \item formulaires écrits à la main dans \fic{missions.php}, \fic{plan.php} et
+      \fic{plan_admin.php} ;
+    \item version 0.16.1 datée du 19 décembre, postérieure à ce jour.
+  \end{itemize} &
+  Classes \texttt{ose-} dans \fic{styles.css} ; documenter les écarts assumés dans
+  \fic{CLAUDE.md} ; \texttt{moodleform} ; dater correctement la prochaine version. \\
+  \bottomrule
+\end{longtable}
+
+\section{Feuille de route proposée}
+
+Les chantiers sont rangés par rapport entre le gain et l'effort. Les trois premiers sont des
+corrections ; les suivants améliorent le travail au quotidien.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.05\linewidth}>{\raggedright\arraybackslash}p{0.42\linewidth}>{\raggedright\arraybackslash}p{0.22\linewidth}>{\raggedright\arraybackslash}p{0.22\linewidth}@{}}
+  \toprule
+  \# & Chantier & Pour qui & Constats \\
+  \midrule\endhead
+  1 & \textbf{Droits du responsable de département et des sorties certifiées.}
+  \begin{itemize}[leftmargin=*]
+    \item OSE individuel visible seulement après mise à disposition, rubriques confidentielles
+      masquées ;
+    \item appel en lecture seule pour le responsable ;
+    \item émission CNECA réservée, édition réutilisée par empreinte ;
+    \item feuille \og Arbitrages\fg{} filtrée.
+  \end{itemize} &
+  Agents, direction & Agent B1--B3 ; direction 1--2 \\
+  2 & \textbf{Aide commune \og verrou + transaction + mise à jour conditionnelle\fg{}},
+  appliquée à :
+  \begin{itemize}[leftmargin=*]
+    \item \texttt{refresh\_agent} ;
+    \item la décision d'appel ;
+    \item la décision HAL ;
+    \item \texttt{result\_store} ;
+    \item la réponse aux demandes ;
+    \item la résolution des noms ;
+    \item les suppressions.
+  \end{itemize}
+  Tests de concurrence à la clé. &
+  Tous & Technique B2--B3, I1--I3 \\
+  3 & \textbf{\fic{record.php} en POST avec confirmation} ; confirmation sur \fic{missions.php}
+  et \fic{prefill.php} ; test automatique interdisant le \texttt{sesskey} dans un lien. &
+  Direction, gestionnaire & Technique B1 \\
+  4 & \textbf{Pages d'arrivée exactes.}
+  \begin{itemize}[leftmargin=*]
+    \item Gestionnaire : \og Mes actions\fg{} priorisé, compteurs calculés.
+    \item Agent : état de sa déclaration, échéance réelle, lignes à traiter en tête.
+  \end{itemize} &
+  Gestionnaire, agents & Gestionnaire B1--B2 ; agent I1--I2 \\
+  5 & \textbf{Vérification à l'échelle.}
+  \begin{itemize}[leftmargin=*]
+    \item Validation en lot des agents prêts.
+    \item \og Précédent / Suivant\fg{} et \texttt{returnurl} conservé.
+    \item Lots étendus à tout le filtre.
+    \item Mise à disposition des OSE en tâche ad hoc.
+  \end{itemize} &
+  Gestionnaire & Gestionnaire I1--I3, I8 \\
+  6 & \textbf{Paramétrage sans danger.}
+  \begin{itemize}[leftmargin=*]
+    \item Simulation à blanc par le recalcul.
+    \item \og Restaurer cette version\fg{} et comparaison des valeurs.
+    \item Avertissement sur les données en place.
+    \item Statut et campus en listes.
+  \end{itemize} &
+  Administrateur & Paramétrage B1--B2, I1--I3 \\
+  7 & \textbf{Prévenir et expliquer à l'agent.}
+  \begin{itemize}[leftmargin=*]
+    \item Courriels de réouverture, d'appel et de prévisionnel rendu, avec leur motif.
+    \item Historique avec avant/après et auteur.
+    \item Confirmation et rappel du prévisionnel.
+  \end{itemize} &
+  Agents & Agent I3--I6 \\
+  8 & \textbf{Modèle de liste partout} : pagination, tri, filtre par département sur les
+  déclarations, le bilan, les arbitrages, les appels et les demandes ; recherche des appels
+  réparée ; \texttt{viewall} ouvrant la liste des déclarations en lecture. &
+  Gestionnaire, direction & Gestionnaire B3, I7 ; direction 3 \\
+  9 & \textbf{Transitions explicites} : obstacles affichés avant le clic, confirmations
+  chiffrées, motif conservé en cas de refus. &
+  Gestionnaire & Gestionnaire I4--I5 \\
+  10 & \textbf{Aide au paramétrage et guides} : fiches de fonctions à l'écran, banc d'essai sur
+  une ligne réelle, guides par public dans \fic{docs/guides} (prompt 12). &
+  Administrateur, tous & Paramétrage I6 \\
+  \bottomrule
+\end{longtable}
+
+Chaque chantier relève d'une version mineure :
+\begin{itemize}
+  \item entrée au \fic{CHANGELOG.md} ;
+  \item tests de régression pour chaque défaut corrigé ;
+  \item mise à jour de \fic{INSTALL.md} et du tableau des tests ;
+  \item nouveau numéro dans \fic{version.php} dès qu'un fichier de \fic{db/} change : schéma
+    avec son étape de \fic{db/upgrade.php}, nouveaux types de courriel dans
+    \fic{db/messages.php} (chantier 7), capacités.
+\end{itemize}
+
+\end{document}

@@ -6,6 +6,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## Non publié
 
+### Documentation
+
+- Audit du code par acteur (`docs/audit/audit-acteurs/`) : constats sur les parcours de l'agent,
+  du gestionnaire, de la direction et de l'administrateur, fiabilité technique, feuille de route.
+
 ## mod_ose 0.16.1 — 2026-12-19
 
 Version 2026121900, alpha.
