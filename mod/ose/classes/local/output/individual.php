@@ -146,8 +146,10 @@ class individual {
 
     /**
      * Un utilisateur peut-il lire l'OSE individuel (et le tableau CNECA) d'un agent ? L'agent
-     * lui-même une fois l'OSE mis à disposition ; sinon le validateur, qui lit tout, ou le
-     * responsable du département de l'agent.
+     * lui-même une fois l'OSE mis à disposition ; le validateur et la direction, qui lisent
+     * tout, à tout moment ; le responsable du département de l'agent, lui aussi une fois l'OSE
+     * mis à disposition seulement : il ne doit pas découvrir l'OSE d'un collègue avant que
+     * celui-ci ne l'ait reçu.
      *
      * @param \context_module $context Contexte de l'activité.
      * @param \stdClass $agent Agent.
@@ -158,13 +160,65 @@ class individual {
         if (!has_capability('mod/ose:view', $context, $userid)) {
             return false;
         }
+        $published = self::published((int) $agent->campaignid, (int) $agent->id) !== null;
         if (self::is_own($agent, $userid)) {
-            return self::published((int) $agent->campaignid, (int) $agent->id) !== null;
+            return $published;
         }
-        if (has_capability('mod/ose:verify', $context, $userid) || has_capability('mod/ose:viewall', $context, $userid)) {
+        if (self::reads_all($context, $userid)) {
             return true;
         }
-        return $agent->deptid && responsibility::can_view_department($context, (int) $agent->deptid, $userid);
+        return $published && $agent->deptid && responsibility::can_view_department($context, (int) $agent->deptid, $userid);
+    }
+
+    /**
+     * La personne lit-elle tous les OSE individuels, mis à disposition ou non et sans rien de
+     * masqué : le validateur et la direction (gestion, lecture de toutes les déclarations, RH).
+     *
+     * @param \context_module $context Contexte de l'activité.
+     * @param int $userid Utilisateur.
+     * @return bool
+     */
+    public static function reads_all(\context_module $context, int $userid): bool {
+        return has_any_capability(
+            ['mod/ose:verify', 'mod/ose:viewall', 'mod/ose:managecampaign', 'mod/ose:managehr'],
+            $context,
+            $userid
+        );
+    }
+
+    /**
+     * Rubriques masquées au lecteur de l'OSE d'autrui : celles « sans OSE » (formations,
+     * expertises, publications) quand le paramétrage les rend confidentielles pour les
+     * responsables de département, comme la déclaration le fait (declaration_view::access()).
+     *
+     * @param \context_module $context Contexte de l'activité.
+     * @param \stdClass $agent Agent lu.
+     * @param int $userid Lecteur.
+     * @return string[] Rubriques masquées.
+     */
+    public static function hidden(\context_module $context, \stdClass $agent, int $userid): array {
+        if (self::is_own($agent, $userid) || self::reads_all($context, $userid)) {
+            return [];
+        }
+        $settings = new settings((int) $agent->campaignid);
+        return $settings->text('confidentialite_responsables') === '1' ? $settings->words('rubriques_sans_ose') : [];
+    }
+
+    /**
+     * Un utilisateur peut-il émettre une édition certifiée du tableau CNECA d'un agent ? L'agent
+     * lui-même, le validateur et la direction ; jamais le responsable de département, qui ne fait
+     * que lire : une édition certifiée engage l'établissement.
+     *
+     * @param \context_module $context Contexte de l'activité.
+     * @param \stdClass $agent Agent.
+     * @param int $userid Utilisateur.
+     * @return bool
+     */
+    public static function can_issue(\context_module $context, \stdClass $agent, int $userid): bool {
+        if (self::is_own($agent, $userid)) {
+            return has_capability('mod/ose:view', $context, $userid);
+        }
+        return has_any_capability(['mod/ose:verify', 'mod/ose:managecampaign', 'mod/ose:viewall'], $context, $userid);
     }
 
     /**

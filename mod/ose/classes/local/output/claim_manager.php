@@ -16,7 +16,9 @@
 
 namespace mod_ose\local\output;
 
+use mod_ose\local\campaign_manager;
 use mod_ose\local\journal;
+use mod_ose\local\notification\mailer;
 use mod_ose\local\prefill\settings;
 use mod_ose\local\verification\verification_manager;
 
@@ -299,9 +301,26 @@ class claim_manager {
     }
 
     /**
-     * Ajoute une réponse au fil d'une réclamation ouverte.
+     * Peut-on écrire dans le fil d'un appel ? Seulement l'agent concerné et ceux qui instruisent
+     * l'appel (validateur, gestionnaire des appels). Le responsable du département de l'agent, qui
+     * peut lire l'OSE de son collègue, ne prend jamais la parole dans son appel.
      *
-     * @param \stdClass $claim Réclamation.
+     * @param \context_module $context Contexte de l'activité.
+     * @param \stdClass $agent Agent de l'appel.
+     * @param int $userid Utilisateur.
+     * @return bool
+     */
+    public static function can_write(\context_module $context, \stdClass $agent, int $userid): bool {
+        return individual::is_own($agent, $userid)
+            || has_any_capability(['mod/ose:verify', 'mod/ose:manageappeals'], $context, $userid);
+    }
+
+    /**
+     * Ajoute une réponse au fil d'un appel ouvert. L'auteur est contrôlé ici, et non seulement
+     * dans la page : seuls l'agent et ceux qui instruisent l'appel écrivent. Une réponse qui ne
+     * vient pas de l'agent lui est annoncée par courriel.
+     *
+     * @param \stdClass $claim Appel.
      * @param int $userid Auteur.
      * @param string $message Texte.
      */
@@ -311,11 +330,25 @@ class claim_manager {
         if (trim($message) === '') {
             throw new \moodle_exception('error:claimempty', 'mod_ose');
         }
-        if ($claim->state !== self::STATE_OPEN) {
+        $campaign = $DB->get_record('ose_campaign', ['id' => $claim->campaignid], '*', MUST_EXIST);
+        $agent = $DB->get_record('ose_agent', ['id' => $claim->agentid], '*', MUST_EXIST);
+        $context = campaign_manager::context((int) $campaign->oseid);
+        if (!self::can_write($context, $agent, $userid)) {
+            throw new \required_capability_exception($context, 'mod/ose:manageappeals', 'nopermissions', '');
+        }
+        // L'état relu, non celui de l'affichage : un appel décidé entre-temps ne reçoit plus de réponse.
+        if ($DB->get_field('ose_claim', 'state', ['id' => $claim->id], MUST_EXIST) !== self::STATE_OPEN) {
             throw new \moodle_exception('error:claimclosed', 'mod_ose');
         }
-        self::add_message($claim, $userid, $message);
+        $transaction = $DB->start_delegated_transaction();
+        $messageid = self::add_message($claim, $userid, $message);
         $DB->set_field('ose_claim', 'timemodified', time(), ['id' => $claim->id]);
+        if ($agent->userid && (int) $agent->userid !== $userid) {
+            // Le message identifie l'envoi : une réponse, un courriel.
+            mailer::queue($campaign, mailer::TYPE_CLAIMREPLY, 0, (int) $agent->userid, $messageid);
+        }
+        $transaction->allow_commit();
+        mailer::send_pending((int) $campaign->id);
     }
 
     /**
@@ -324,22 +357,27 @@ class claim_manager {
      * @param \stdClass $claim Réclamation.
      * @param int $userid Auteur.
      * @param string $message Texte.
+     * @return int Identifiant du message.
      */
-    private static function add_message(\stdClass $claim, int $userid, string $message): void {
+    private static function add_message(\stdClass $claim, int $userid, string $message): int {
         global $DB;
 
-        $DB->insert_record('ose_claim_message', (object) ['claimid' => $claim->id, 'userid' => $userid,
+        return (int) $DB->insert_record('ose_claim_message', (object) ['claimid' => $claim->id, 'userid' => $userid,
             'message' => trim($message), 'timecreated' => time()]);
     }
 
     /**
-     * Décide d'une réclamation. Acceptée, elle rouvre la vérification de l'agent.
+     * Décide d'un appel. Accepté, il rouvre la vérification de l'agent. Deux gestionnaires peuvent
+     * décider du même appel au même moment : sous le verrou de l'appel et dans une seule
+     * transaction, l'état est passé de « ouvert » à la décision par une mise à jour
+     * conditionnelle ; le second reçoit un refus explicite, et l'agent n'est jamais rouvert deux
+     * fois. L'agent est prévenu par courriel.
      *
      * @param \stdClass $campaign Campagne.
-     * @param \stdClass $claim Réclamation.
+     * @param \stdClass $claim Appel, tel qu'il était affiché.
      * @param bool $accept Accepter.
-     * @param string $reason Réponse du validateur (obligatoire).
-     * @param int $userid Validateur.
+     * @param string $reason Réponse du gestionnaire (obligatoire).
+     * @param int $userid Gestionnaire.
      */
     public static function decide(\stdClass $campaign, \stdClass $claim, bool $accept, string $reason, int $userid): void {
         global $DB;
@@ -348,24 +386,31 @@ class claim_manager {
         if ($reason === '') {
             throw new \moodle_exception('error:reasonrequired', 'mod_ose');
         }
+        $context = campaign_manager::context((int) $campaign->oseid);
+        if (!has_capability('mod/ose:manageappeals', $context, $userid)) {
+            throw new \required_capability_exception($context, 'mod/ose:manageappeals', 'nopermissions', '');
+        }
         if ($claim->state !== self::STATE_OPEN) {
             throw new \moodle_exception('error:claimclosed', 'mod_ose');
         }
         $state = $accept ? self::STATE_ACCEPTED : self::STATE_REJECTED;
-        if ($accept) {
-            verification_manager::reopen_agent(
-                $campaign,
-                (int) $claim->agentid,
-                get_string('claimreopenreason', 'mod_ose', (object) ['id' => $claim->id, 'reason' => $reason]),
-                $userid
-            );
+        $lock = \core\lock\lock_config::get_lock_factory('mod_ose_claim')->get_lock('ose_claim_' . $claim->id, 10);
+        if (!$lock) {
+            throw new \moodle_exception('error:locktimeout', 'mod_ose');
         }
-        $now = time();
-        $DB->update_record('ose_claim', (object) ['id' => $claim->id, 'state' => $state, 'decision' => $reason,
-            'decidedby' => $userid, 'timedecided' => $now, 'timemodified' => $now]);
-        self::add_message($claim, $userid, $reason);
-        journal::add((int) $campaign->oseid, (int) $campaign->id, 'appeal_decided', 'agent', (int) $claim->agentid, [
-            'claim' => (int) $claim->id, 'state' => $state, 'reason' => $reason], $userid);
+        try {
+            $now = time();
+            $transaction = $DB->start_delegated_transaction();
+            try {
+                self::write_decision($campaign, $claim, $state, $reason, $userid, $now);
+                $transaction->allow_commit();
+            } catch (\Throwable $error) {
+                $transaction->rollback($error);
+            }
+        } finally {
+            $lock->release();
+        }
+        mailer::send_pending((int) $campaign->id);
         verification_manager::trigger(
             \mod_ose\event\claim_decided::class,
             $campaign,
@@ -373,6 +418,59 @@ class claim_manager {
             (int) $claim->id,
             ['state' => $state]
         );
+    }
+
+    /**
+     * Écritures d'une décision, dans la transaction de decide().
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass $claim Appel.
+     * @param string $state Nouvel état.
+     * @param string $reason Réponse du gestionnaire.
+     * @param int $userid Gestionnaire.
+     * @param int $now Instant de la décision.
+     */
+    private static function write_decision(
+        \stdClass $campaign,
+        \stdClass $claim,
+        string $state,
+        string $reason,
+        int $userid,
+        int $now
+    ): void {
+        global $DB;
+
+        // Un autre a décidé entre l'affichage et l'envoi : rien n'est écrit.
+        if ($DB->get_field('ose_claim', 'state', ['id' => $claim->id], MUST_EXIST) !== self::STATE_OPEN) {
+            throw new \moodle_exception('error:claimstatechanged', 'mod_ose');
+        }
+        $DB->execute(
+            'UPDATE {ose_claim} SET state = :state, decision = :decision, decidedby = :decidedby,
+                    timedecided = :timedecided, timemodified = :timemodified
+              WHERE id = :id AND state = :open',
+            ['state' => $state, 'decision' => $reason, 'decidedby' => $userid, 'timedecided' => $now,
+                'timemodified' => $now, 'id' => $claim->id, 'open' => self::STATE_OPEN]
+        );
+        $after = $DB->get_record('ose_claim', ['id' => $claim->id], '*', MUST_EXIST);
+        if ($after->state !== $state || (int) $after->decidedby !== $userid || (int) $after->timedecided !== $now) {
+            throw new \moodle_exception('error:claimstatechanged', 'mod_ose');
+        }
+        if ($state === self::STATE_ACCEPTED) {
+            verification_manager::reopen_agent(
+                $campaign,
+                (int) $claim->agentid,
+                get_string('claimreopenreason', 'mod_ose', (object) ['id' => $claim->id, 'reason' => $reason]),
+                $userid
+            );
+        }
+        self::add_message($claim, $userid, $reason);
+        journal::add((int) $campaign->oseid, (int) $campaign->id, 'appeal_decided', 'agent', (int) $claim->agentid, [
+            'claim' => (int) $claim->id, 'state' => $state, 'reason' => $reason], $userid);
+        $agentuserid = (int) $DB->get_field('ose_agent', 'userid', ['id' => $claim->agentid]);
+        if ($agentuserid) {
+            // L'appel identifie l'envoi : une décision, un courriel.
+            mailer::queue($campaign, mailer::TYPE_CLAIMDECIDED, 0, $agentuserid, (int) $claim->id);
+        }
     }
 
     /**

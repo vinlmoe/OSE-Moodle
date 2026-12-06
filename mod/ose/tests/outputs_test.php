@@ -312,9 +312,11 @@ final class outputs_test extends \advanced_testcase {
         $this->assertSame($this->campaign->label, $check->campaign);
         $this->assertTrue($check->conform);
 
-        // Deux éditions n'ont jamais le même code.
-        $second = cneca::issue($this->campaign, $agent, 2);
-        $this->assertNotSame($edition->token, $second->token);
+        // Régression : chaque export émettait une édition. Mêmes chiffres, même édition, même code.
+        $again = cneca::issue($this->campaign, $agent, 2);
+        $this->assertSame((int) $edition->id, (int) $again->id);
+        $this->assertSame($edition->token, $again->token);
+        $this->assertSame(1, $DB->count_records('ose_cneca_edition', ['agentid' => $agent->id]));
 
         // Une ligne validée de plus : les chiffres ne sont plus ceux de l'édition.
         $DB->set_field('ose_verif_agent', 'state', 'pending', ['agentid' => $agent->id]);
@@ -322,6 +324,10 @@ final class outputs_test extends \advanced_testcase {
             'renouveler' => 'Non', 'commentaire' => ''], 'ssp');
         $this->generator->validate_agent($this->campaign, $agent);
         $this->assertFalse(cneca::check($edition->token)->conform);
+        // Nouveaux chiffres : nouvelle édition, avec son propre code.
+        $second = cneca::issue($this->campaign, $agent, 2);
+        $this->assertNotSame($edition->token, $second->token);
+        $this->assertTrue(cneca::check($second->token)->conform);
 
         // Le PDF dit ce que dit la page.
         $table = cneca::for_agent($agent);
@@ -380,6 +386,104 @@ final class outputs_test extends \advanced_testcase {
     }
 
     /**
+     * Responsable de département (régressions) : il ne lit l'OSE d'un agent qu'après la mise à
+     * disposition, sans les rubriques confidentielles ; il n'édite pas le tableau CNECA et
+     * n'écrit pas dans l'appel d'un agent.
+     */
+    public function test_department_head_rights(): void {
+        global $DB;
+
+        $user = $this->getDataGenerator()->create_user();
+        $head = $this->getDataGenerator()->create_user();
+        foreach ([$user, $head] as $person) {
+            $this->getDataGenerator()->enrol_user($person->id, $this->course->id, 'student');
+        }
+        $dept = $this->generator->create_dept($this->campaign);
+        $this->generator->create_dept_head($dept, (int) $head->id);
+        [$agent] = $this->cneca_agent(['userid' => $user->id, 'deptid' => $dept->id]);
+
+        $this->assertFalse(individual::can_view($this->context, $agent, (int) $head->id), 'Pas avant la mise à disposition.');
+        $this->assertTrue(individual::can_view($this->context, $agent, 2), 'La direction lit tout.');
+        individual::publish($this->campaign, [$agent], 2);
+        $this->assertTrue(individual::can_view($this->context, $agent, (int) $head->id));
+
+        // Rubriques confidentielles : masquées au seul responsable, sur la page comme dans le PDF.
+        $hidden = individual::hidden($this->context, $agent, (int) $head->id);
+        $this->assertNotEmpty($hidden);
+        $this->assertSame([], individual::hidden($this->context, $agent, (int) $user->id));
+        $this->assertSame([], individual::hidden($this->context, $agent, 2));
+        $view = individual_view::build($this->campaign, $agent, $hidden);
+        $this->assertTrue($view->masked);
+        $this->assertTrue($view->hidden['publications']);
+        $this->assertSame([], $view->publications['all']);
+        $this->assertFalse(individual_view::build($this->campaign, $agent)->masked);
+        $pdf = new \mod_ose\pdf\ose_pdf($view);
+        $this->assertStringStartsWith('%PDF', $pdf->render_string());
+
+        // Édition CNECA : l'agent et la direction, pas le responsable.
+        $this->assertFalse(individual::can_issue($this->context, $agent, (int) $head->id));
+        $this->assertTrue(individual::can_issue($this->context, $agent, (int) $user->id));
+        $this->assertTrue(individual::can_issue($this->context, $agent, 2));
+
+        // Appel : le responsable n'y écrit pas, même en appelant directement la classe.
+        $claim = claim_manager::open($this->campaign, $agent, 'Il manque une mission.', (int) $user->id);
+        $this->assertFalse(claim_manager::can_write($this->context, $agent, (int) $head->id));
+        $this->assertTrue(claim_manager::can_write($this->context, $agent, (int) $user->id));
+        try {
+            claim_manager::reply($claim, (int) $head->id, 'Je réponds à sa place.');
+            $this->fail('Réponse du responsable dans l\'appel d\'un agent.');
+        } catch (\required_capability_exception $e) {
+            $this->assertCount(1, claim_manager::messages((int) $claim->id));
+        }
+    }
+
+    /**
+     * Appel : la réponse et la décision de la direction partent par courriel, avec leur texte ;
+     * deux décisions croisées sur le même appel : la seconde est refusée explicitement.
+     */
+    public function test_claim_notifications_and_concurrency(): void {
+        global $DB;
+
+        $user = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($user->id, $this->course->id, 'student');
+        [$agent] = $this->cneca_agent(['userid' => $user->id]);
+        individual::publish($this->campaign, [$agent], 2);
+        $sink = $this->redirectMessages();
+        $claim = claim_manager::open($this->campaign, $agent, 'Il manque une mission.', (int) $user->id);
+        // La mise à disposition a son propre courriel : il part ici, hors du décompte qui suit.
+        \mod_ose\local\notification\mailer::send_pending((int) $this->campaign->id);
+        $sink->clear();
+
+        // La réponse de l'agent ne lui est pas renvoyée ; celle de la direction, si.
+        claim_manager::reply($claim, (int) $user->id, 'Mission du 3 mars.');
+        $this->assertFalse($DB->record_exists('ose_notification', ['type' => 'claimreply']));
+        claim_manager::reply($claim, 2, 'Pouvez-vous joindre la lettre de mission ?');
+        $this->assertTrue($DB->record_exists('ose_notification', ['type' => 'claimreply', 'userid' => $user->id]));
+        $messages = array_values(array_filter($sink->get_messages(), static function ($message) use ($user): bool {
+            return (int) $message->useridto === (int) $user->id;
+        }));
+        $this->assertCount(1, $messages);
+        $this->assertStringContainsString('lettre de mission', $messages[0]->fullmessage);
+
+        // Deux onglets ouverts sur le même appel : la première décision passe, la seconde est refusée.
+        $displayed = $DB->get_record('ose_claim', ['id' => $claim->id]);
+        $sink->clear();
+        claim_manager::decide($this->campaign, $displayed, false, 'Non fondé.', 2);
+        try {
+            claim_manager::decide($this->campaign, $displayed, true, 'Fondé.', 2);
+            $this->fail('Seconde décision sur un appel déjà tranché.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:claimstatechanged', $e->errorcode);
+        }
+        $this->assertSame(claim_manager::STATE_REJECTED, $DB->get_field('ose_claim', 'state', ['id' => $claim->id]));
+        $this->assertSame(1, $DB->count_records('ose_notification', ['type' => 'claimdecided', 'userid' => $user->id]));
+        $messages = $sink->get_messages();
+        $this->assertCount(1, $messages);
+        $this->assertStringContainsString('Non fondé.', $messages[0]->fullmessage);
+        $this->assertStringContainsString(get_string('claimstate_rejected', 'mod_ose'), $messages[0]->fullmessage);
+    }
+
+    /**
      * Le PDF de l'OSE individuel imprime les chiffres de la page : indicateurs, barre et calcul.
      */
     public function test_individual_pdf_matches_page(): void {
@@ -406,6 +510,7 @@ final class outputs_test extends \advanced_testcase {
         global $DB;
 
         $user = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($user->id, $this->course->id, 'student');
         [$agent] = $this->cneca_agent(['userid' => $user->id]);
         $campaignid = (int) $this->campaign->id;
         $this->assertSame(claim_manager::STATUS_UNPUBLISHED, claim_manager::status($agent));
@@ -431,6 +536,7 @@ final class outputs_test extends \advanced_testcase {
         $this->assertTrue($DB->record_exists('ose_log', ['action' => 'appeal_opened', 'objectid' => $agent->id]));
         // Hors de ce cas, nul ne dépose pour un autre.
         $other = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($other->id, $this->course->id, 'student');
         [$second] = $this->cneca_agent(['userid' => $other->id]);
         individual::publish($this->campaign, [$second], 2);
         try {
@@ -526,7 +632,9 @@ final class outputs_test extends \advanced_testcase {
         global $DB;
 
         $user = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($user->id, $this->course->id, 'student');
         $head = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($head->id, $this->course->id, 'student');
         $dept = $this->generator->create_dept($this->campaign);
         $this->generator->create_dept_head($dept, (int) $head->id);
         [$agent] = $this->cneca_agent(['userid' => $user->id, 'deptid' => $dept->id]);

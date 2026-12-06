@@ -123,31 +123,42 @@ class ose_pdf extends base_pdf {
             get_string('individualstudent', 'mod_ose'), get_string('bilantitle', 'mod_ose'), get_string('bilaneqtd', 'mod_ose')],
             $view->theses
         );
-        $this->heading(get_string('individualtrainings', 'mod_ose'));
-        $this->table($view->trainings['head'], $view->trainings['rows']);
-        $rows = [];
-        foreach ($view->mandatory as $label => $done) {
-            $rows[] = [$label, $done ? get_string('yes') : get_string('no')];
+        // Rubriques confidentielles pour le lecteur : ni leurs sections, ni « aucun » trompeur.
+        $hidden = $view->hidden ?? [];
+        if (!empty($view->masked)) {
+            $this->MultiCell(0, 0, get_string('individualconfidential', 'mod_ose'), 0, 'L');
         }
-        $this->heading(get_string('individualmandatory', 'mod_ose'), 2);
-        $this->table(['', get_string('individualdone', 'mod_ose')], $rows);
-        $this->heading(get_string('individualexpertises', 'mod_ose'));
-        $this->table($view->expertises['head'], $view->expertises['rows']);
-        $this->heading(get_string('individualpublications', 'mod_ose'));
-        $rows = [];
-        foreach ($view->publications['declared'] as $publication) {
-            $rows[] = [$publication->reference, $publication->year, $publication->hal !== '' ? $publication->hal
-                : get_string('individualnothal', 'mod_ose')];
+        if (empty($hidden['trainings'])) {
+            $this->heading(get_string('individualtrainings', 'mod_ose'));
+            $this->table($view->trainings['head'], $view->trainings['rows']);
+            $rows = [];
+            foreach ($view->mandatory as $label => $done) {
+                $rows[] = [$label, $done ? get_string('yes') : get_string('no')];
+            }
+            $this->heading(get_string('individualmandatory', 'mod_ose'), 2);
+            $this->table(['', get_string('individualdone', 'mod_ose')], $rows);
         }
-        $this->table([get_string('individualreference', 'mod_ose'), get_string('individualyear', 'mod_ose'),
-            get_string('individualinhal', 'mod_ose')], $rows);
-        $rows = [];
-        foreach ($view->publications['hal'] as $doc) {
-            $rows[] = [$doc->title, $doc->year, $doc->doctype, $doc->position];
+        if (empty($hidden['expertises'])) {
+            $this->heading(get_string('individualexpertises', 'mod_ose'));
+            $this->table($view->expertises['head'], $view->expertises['rows']);
         }
-        $this->heading(get_string('individualhalnotdeclared', 'mod_ose'), 2);
-        $this->table([get_string('bilantitle', 'mod_ose'), get_string('individualyear', 'mod_ose'),
-            get_string('individualdoctype', 'mod_ose'), get_string('individualposition', 'mod_ose')], $rows);
+        if (empty($hidden['publications'])) {
+            $this->heading(get_string('individualpublications', 'mod_ose'));
+            $rows = [];
+            foreach ($view->publications['declared'] as $publication) {
+                $rows[] = [$publication->reference, $publication->year, $publication->hal !== '' ? $publication->hal
+                    : get_string('individualnothal', 'mod_ose')];
+            }
+            $this->table([get_string('individualreference', 'mod_ose'), get_string('individualyear', 'mod_ose'),
+                get_string('individualinhal', 'mod_ose')], $rows);
+            $rows = [];
+            foreach ($view->publications['hal'] as $doc) {
+                $rows[] = [$doc->title, $doc->year, $doc->doctype, $doc->position];
+            }
+            $this->heading(get_string('individualhalnotdeclared', 'mod_ose'), 2);
+            $this->table([get_string('bilantitle', 'mod_ose'), get_string('individualyear', 'mod_ose'),
+                get_string('individualdoctype', 'mod_ose'), get_string('individualposition', 'mod_ose')], $rows);
+        }
 
         if ($view->cneca) {
             $this->AddPage('L');

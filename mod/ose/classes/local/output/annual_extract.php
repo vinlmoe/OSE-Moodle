@@ -421,8 +421,14 @@ class annual_extract {
                 : '–', ''],
             [get_string('individualexpertises', 'mod_ose'), count($view->expertises['rows']), ''],
         ];
+        // Rubriques confidentielles pour le lecteur : leurs tuiles et leurs sections disparaissent.
+        $hidden = $view->hidden ?? [];
+        $sections = [0 => 'publications', 1 => 'publications', 3 => 'trainings', 4 => 'trainings', 5 => 'expertises'];
         $tiles = [];
-        foreach ($summary as [$label, $value, $detail]) {
+        foreach ($summary as $index => [$label, $value, $detail]) {
+            if (isset($sections[$index]) && !empty($hidden[$sections[$index]])) {
+                continue;
+            }
             $tiles[] = ['label' => $label, 'value' => (string) $value, 'detail' => $detail];
         }
         $theses = [];
@@ -452,6 +458,10 @@ class annual_extract {
             'mandatory' => $mandatory,
             'trainings' => self::table($view->trainings),
             'expertises' => self::table($view->expertises),
+            'showpublications' => empty($hidden['publications']),
+            'showtrainings' => empty($hidden['trainings']),
+            'showexpertises' => empty($hidden['expertises']),
+            'confidential' => !empty($view->masked) ? get_string('individualconfidential', 'mod_ose') : '',
         ];
     }
 

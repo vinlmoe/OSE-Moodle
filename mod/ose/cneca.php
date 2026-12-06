@@ -74,6 +74,8 @@ if (!cneca::applies($settings, $agent)) {
 }
 $own = individual::is_own($agent, (int) $USER->id);
 $verifier = has_capability('mod/ose:verify', $context);
+// Le responsable de département lit le tableau ; seuls l'agent, le validateur et la direction en émettent une édition certifiée.
+$canissue = individual::can_issue($context, $agent, (int) $USER->id);
 $table = cneca::for_agent($agent);
 if (!$own) {
     \mod_ose\local\verification\verification_manager::trigger(
@@ -85,7 +87,13 @@ if (!$own) {
 }
 $name = trim($agent->lastname . ' ' . $agent->firstname);
 
-if ($issue && confirm_sesskey()) {
+if ($issue) {
+    if (!$canissue) {
+        throw new required_capability_exception($context, 'mod/ose:verify', 'nopermissions', '');
+    }
+    if (!data_submitted() || !confirm_sesskey()) {
+        throw new moodle_exception('invalidsesskey', 'error');
+    }
     $edition = cneca::issue($campaign, $agent, (int) $USER->id);
     redirect(moodle_url::make_pluginfile_url(
         $context->id,
@@ -143,21 +151,24 @@ echo html_writer::div($OUTPUT->single_button(
 echo $OUTPUT->render_from_template('mod_ose/cneca_table', $template);
 
 // Éditer, aperçu, image.
-$buttons = [
-    $OUTPUT->single_button(
+$buttons = [];
+if ($canissue) {
+    $buttons[] = $OUTPUT->single_button(
         new moodle_url($pageurl, ['issue' => 1]),
         get_string('cnecaissue', 'mod_ose'),
         'post',
         ['type' => single_button::BUTTON_PRIMARY]
-    ),
-    $OUTPUT->single_button(new moodle_url($pageurl, ['format' => 'pdf']), get_string('cnecapreviewpdf', 'mod_ose'), 'get'),
-];
+    );
+}
+$buttons[] = $OUTPUT->single_button(new moodle_url($pageurl, ['format' => 'pdf']), get_string('cnecapreviewpdf', 'mod_ose'), 'get');
 if (class_exists('Imagick')) {
     $buttons[] = $OUTPUT->single_button(new moodle_url($pageurl, ['format' => 'png']), get_string('cnecaimage', 'mod_ose'), 'get');
 }
 $buttons[] = $OUTPUT->single_button(new moodle_url($pageurl, ['format' => 'print']), get_string('cnecaprint', 'mod_ose'), 'get');
 echo html_writer::div(implode('', $buttons), 'd-flex flex-wrap mt-2 mb-2');
-echo html_writer::tag('p', get_string('cnecaissuehelp', 'mod_ose'), ['class' => 'text-muted']);
+if ($canissue) {
+    echo html_writer::tag('p', get_string('cnecaissuehelp', 'mod_ose'), ['class' => 'text-muted']);
+}
 if (!class_exists('Imagick')) {
     echo $OUTPUT->notification(get_string('cnecanoimage', 'mod_ose'), 'info');
 }
