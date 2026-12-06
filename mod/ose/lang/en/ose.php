@@ -3419,3 +3419,5 @@ $string['action_appeal_opened'] = 'Appeal filed';
 $string['action_appeal_decided'] = 'Appeal decided';
 $string['action_appeal_extended'] = 'Appeal period extended';
 $string['privacy:metadata:ose_claim:filedby'] = 'Manager who filed the appeal on behalf of the agent.';
+$string['missiondeleteconfirm'] = 'Delete the mission « {$a->label} »? Its {$a->count} assignment(s) will be deleted with it. The lines already prefilled are not changed.';
+$string['missionunassignconfirm'] = 'Remove the assignment of {$a->agent} to the mission « {$a->label} »?';

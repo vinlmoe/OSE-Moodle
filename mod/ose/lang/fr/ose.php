@@ -3419,3 +3419,5 @@ $string['action_appeal_opened'] = 'Appel déposé';
 $string['action_appeal_decided'] = 'Appel décidé';
 $string['action_appeal_extended'] = 'Délai d\'appel prolongé';
 $string['privacy:metadata:ose_claim:filedby'] = 'Gestionnaire qui a déposé l\'appel pour le compte de l\'agent.';
+$string['missiondeleteconfirm'] = 'Supprimer la mission « {$a->label} » ? Ses {$a->count} affectation(s) seront supprimées avec elle. Les lignes déjà préremplies ne sont pas modifiées.';
+$string['missionunassignconfirm'] = 'Retirer l\'affectation de {$a->agent} à la mission « {$a->label} » ?';

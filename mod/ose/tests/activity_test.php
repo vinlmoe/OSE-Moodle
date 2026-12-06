@@ -24,6 +24,7 @@ use mod_ose\local\activity\training;
 use mod_ose\local\campaign_manager;
 use mod_ose\local\config\config_manager;
 use mod_ose\local\config\config_validator;
+use mod_ose\local\calc\decimal;
 use mod_ose\local\calc\formula_evaluator;
 use mod_ose\local\connector\stage_connector;
 use mod_ose\local\connector\sync_manager;
@@ -44,6 +45,8 @@ use mod_ose\local\source\analyser;
  * @covers    \mod_ose\local\activity\training
  * @covers    \mod_ose\local\activity\proof
  * @covers    \mod_ose\local\activity\mission_manager
+ * @covers    \mod_ose\form\mission_form
+ * @covers    \mod_ose\form\mission_assign_form
  * @covers    \mod_ose\local\connector\missions_connector
  * @covers    \mod_ose\local\connector\stage_connector
  * @covers    \mod_ose\local\connector\these_connector
@@ -389,6 +392,51 @@ final class activity_test extends \advanced_testcase {
         // Rejouée, la reprise ne duplique pas la mission.
         $this->assertSame([0, 1, 1], mission_manager::copy_from_previous($next, 2));
         $this->assertCount(1, mission_manager::missions((int) $next->id));
+    }
+
+    /**
+     * eqTD d'une mission en décimal de bout en bout : la saisie à virgule est gardée exacte,
+     * la quote-part se calcule sans flottant, les formulaires refusent ce que l'enregistrement
+     * refuse ; la suppression annonce et emporte les affectations.
+     */
+    public function test_mission_eqtd_decimal_and_delete(): void {
+        global $DB;
+
+        $a = $this->generator->create_agent($this->campaign);
+        $b = $this->generator->create_agent($this->campaign);
+        $mission = mission_manager::save_mission($this->campaign, ['label' => 'Tutorat', 'eqtd' => '0,1'], 2);
+        $this->assertSame('0.1', decimal::of($DB->get_field('ose_mission', 'eqtd', ['id' => $mission]))->to_string());
+        mission_manager::assign($this->campaign, $mission, (int) $a->id, '', '', 2, '33,3333');
+        mission_manager::assign($this->campaign, $mission, (int) $b->id, '2,0001', '', 2);
+        $eqtd = [];
+        foreach (mission_manager::assignments((int) $this->campaign->id) as $assignment) {
+            $eqtd[(int) $assignment->agentid] = mission_manager::eqtd($assignment);
+        }
+        $this->assertSame([(int) $a->id => '0.0333', (int) $b->id => '2.0001'], $eqtd);
+
+        $this->assertNull(mission_manager::input_error('', 'error:missioneqtd'));
+        $this->assertNull(mission_manager::input_error('12,5', 'error:missioneqtd'));
+        $this->assertNotNull(mission_manager::input_error('-1', 'error:missioneqtd'));
+        $this->assertNotNull(mission_manager::input_error('1e3', 'error:missioneqtd'));
+        $this->assertNull(mission_manager::input_error('50 %', 'error:missionshare'));
+        $this->assertNotNull(mission_manager::input_error('0', 'error:missionshare'));
+        $this->assertNotNull(mission_manager::input_error('100,01', 'error:missionshare'));
+
+        // Les formulaires de la page des missions appliquent les mêmes règles.
+        \mod_ose\form\mission_form::mock_submit(['missionlabel' => 'Stage', 'missioneqtd' => 'beaucoup']);
+        $form = new \mod_ose\form\mission_form(null, ['groups' => ['G1' => 10.0]]);
+        $this->assertNull($form->get_data());
+        $this->assertStringContainsString('id_missionc2group', $form->render());
+        \mod_ose\form\mission_assign_form::mock_submit(['assignmission' => $mission, 'assignagent' => $a->id,
+            'assignshare' => '40', 'assigneqtd' => '1,25']);
+        $form = new \mod_ose\form\mission_assign_form(null, ['missions' => [$mission => 'Tutorat'],
+            'agents' => [(int) $a->id => 'A']]);
+        $this->assertSame('1,25', $form->get_data()->assigneqtd);
+
+        $this->assertSame(2, mission_manager::count_assignments((int) $this->campaign->id, $mission));
+        mission_manager::delete_mission($this->campaign, $mission);
+        $this->assertSame(0, mission_manager::count_assignments((int) $this->campaign->id, $mission));
+        $this->assertFalse($DB->record_exists('ose_mission', ['id' => $mission]));
     }
 
     /**

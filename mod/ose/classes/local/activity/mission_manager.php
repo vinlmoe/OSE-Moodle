@@ -16,6 +16,7 @@
 
 namespace mod_ose\local\activity;
 
+use mod_ose\local\calc\decimal;
 use mod_ose\local\campaign_manager;
 use mod_ose\local\prefill\run_context;
 
@@ -214,8 +215,17 @@ class mission_manager {
      * @return string Vide si ni l'une ni l'autre n'en donne.
      */
     public static function eqtd(\stdClass $assignment): string {
-        $value = self::granted($assignment, 'eqtd');
-        return $value === null ? '' : format_float($value, -1, false);
+        // Calcul décimal de bout en bout : cette valeur devient la base d'une ligne de mission.
+        if (isset($assignment->eqtd) && $assignment->eqtd !== null) {
+            return decimal::of((string) $assignment->eqtd)->to_string();
+        }
+        $mission = $assignment->missioneqtd ?? null;
+        if ($mission === null) {
+            return '';
+        }
+        $share = isset($assignment->share) && $assignment->share !== null ? (string) $assignment->share : '100';
+        return decimal::of((string) $mission)->mul(decimal::of($share))->div(decimal::of('100'))
+            ->round()->to_string();
     }
 
     /**
@@ -379,37 +389,62 @@ class mission_manager {
     }
 
     /**
-     * Nombre saisi (virgule admise) ; nul pour une saisie vide.
+     * Erreur de saisie d'un nombre, pour les formulaires : la règle est celle de l'enregistrement,
+     * qui la contrôle de nouveau.
+     *
+     * @param string $value Valeur saisie.
+     * @param string $error Chaîne de l'erreur (error:missioneqtd, error:missionc2points, error:missionshare).
+     * @return string|null Message, nul si la valeur est acceptée.
+     */
+    public static function input_error(string $value, string $error): ?string {
+        try {
+            if ($error === 'error:missionshare') {
+                self::percent($value);
+            } else {
+                self::number($value, $error);
+            }
+        } catch (\moodle_exception $e) {
+            return $e->getMessage();
+        }
+        return null;
+    }
+
+    /**
+     * Nombre saisi (virgule admise) ; nul pour une saisie vide. Il est gardé en texte décimal
+     * jusqu'à la base : un passage par un flottant changerait 0,1 en 0,1000000000000000055.
      *
      * @param mixed $value Valeur.
      * @param string $error Chaîne de l'erreur.
-     * @return float|null
+     * @return string|null Écriture décimale arrondie au dix-millième.
      */
-    private static function number($value, string $error = 'error:missioneqtd'): ?float {
-        $text = str_replace([',', ' ', '%'], ['.', '', ''], trim((string) $value));
+    private static function number($value, string $error = 'error:missioneqtd'): ?string {
+        $text = str_replace([' ', '%'], '', trim((string) $value));
         if ($text === '') {
             return null;
         }
-        if (!is_numeric($text) || (float) $text < 0) {
+        $number = decimal::of($text);
+        if ($number === null || $number->cmp(decimal::zero()) < 0) {
             throw new \moodle_exception($error, 'mod_ose');
         }
-        return (float) $text;
+        return $number->stored();
     }
 
     /**
      * Quote-part saisie, entre 0 (exclu) et 100 ; nulle pour une saisie vide ou 100.
      *
      * @param string $value Valeur.
-     * @return float|null
+     * @return string|null
      */
-    private static function percent(string $value): ?float {
+    private static function percent(string $value): ?string {
         $share = self::number($value, 'error:missionshare');
         if ($share === null) {
             return null;
         }
-        if ($share <= 0 || $share > 100) {
+        $number = decimal::of($share);
+        $whole = decimal::of('100');
+        if ($number->is_zero() || $number->cmp($whole) > 0) {
             throw new \moodle_exception('error:missionshare', 'mod_ose');
         }
-        return abs($share - 100) < 0.00005 ? null : $share;
+        return $number->cmp($whole) === 0 ? null : $share;
     }
 }
