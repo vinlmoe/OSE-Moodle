@@ -53,6 +53,27 @@ $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('navplanadmin', 
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
 
+// Le préremplissage écrit en lot dans le prévisionnel de tous les agents : il passe par une page
+// qui dit ce qui va être fait et pour combien d'agents.
+if ($action === 'prefill' && $manages && !optional_param('confirm', 0, PARAM_BOOL)) {
+    require_sesskey();
+    $PAGE->set_url(new moodle_url($pageurl, ['action' => 'prefill']));
+    echo ose_page_header($cm, $context, get_string('planprefill', 'mod_ose'));
+    $count = $DB->count_records('ose_agent', ['campaignid' => $campaign->id, 'included' => 1]);
+    echo $OUTPUT->confirm(
+        get_string('planprefillconfirm', 'mod_ose', $count),
+        new single_button(
+            new moodle_url($pageurl, ['action' => 'prefill', 'confirm' => 1, 'sesskey' => sesskey()]),
+            get_string('planprefill', 'mod_ose'),
+            'post',
+            single_button::BUTTON_PRIMARY
+        ),
+        new single_button($pageurl, get_string('cancel'), 'get')
+    );
+    echo $OUTPUT->footer();
+    exit;
+}
+
 if ($action !== '' && $manages && confirm_sesskey()) {
     try {
         if ($action === 'prefill') {
