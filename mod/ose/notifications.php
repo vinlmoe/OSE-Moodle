@@ -15,8 +15,9 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * « Courriels » : les textes envoyés aux déposants (ouverture de la collecte, rappel, rejet,
- * acceptation), personnalisables pour l'instance.
+ * « Courriels » : les textes envoyés par le module (collecte, déclaration, vérification, appels,
+ * prévisionnel), personnalisables pour l'instance : chaque courriel propose ses seules variables,
+ * refuse à l'enregistrement une variable qu'il ne connaît pas, et s'affiche en aperçu.
  *
  * @package   mod_ose
  * @copyright 2026 Sébastien Lefebvre
@@ -68,10 +69,12 @@ if ($type !== '' && $reset) {
 }
 
 if ($type !== '') {
-    $placeholders = implode(', ', array_map(static function (string $name): string {
-        return '{' . $name . '} : ' . get_string('mailplaceholder_' . $name, 'mod_ose');
-    }, mailer::PLACEHOLDERS));
-    $form = new mail_template_form(new moodle_url($pageurl, ['type' => $type]), ['placeholders' => $placeholders]);
+    // Seules les variables de ce courriel sont proposées : celles d'un autre resteraient vides.
+    $placeholders = html_writer::alist(array_map(static function (string $name): string {
+        return html_writer::tag('code', '{' . $name . '}') . ' : ' . get_string('mailplaceholder_' . $name, 'mod_ose');
+    }, mailer::placeholders($type)), ['class' => 'list-unstyled mb-0']);
+    $form = new mail_template_form(new moodle_url($pageurl, ['type' => $type]), ['placeholders' => $placeholders,
+        'type' => $type]);
     $template = mailer::template($ose->id, $type);
     $form->set_data(['subject' => $template->subject, 'body' => $template->body]);
     if ($form->is_cancelled()) {
@@ -87,6 +90,27 @@ if ($type !== '') {
         );
     }
     echo ose_page_header($cm, $context, get_string('mailedit', 'mod_ose', get_string('mailtype_' . $type, 'mod_ose')));
+    if (optional_param('previewbutton', '', PARAM_RAW) !== '' && confirm_sesskey()) {
+        // Aperçu du texte saisi, variables remplacées par des valeurs d'exemple.
+        [$subject, $body] = mailer::preview(
+            $type,
+            optional_param('subject', '', PARAM_TEXT),
+            optional_param('body', '', PARAM_TEXT)
+        );
+        $unknown = mailer::unknown_placeholders($type, $subject . ' ' . $body);
+        $html = $OUTPUT->heading(get_string('mailpreview', 'mod_ose'), 3)
+            . html_writer::tag('p', html_writer::tag('strong', get_string('mailsubject', 'mod_ose') . ' : ') . s($subject))
+            . html_writer::div(text_to_html(s($body), false, false, true));
+        if ($unknown) {
+            $html .= $OUTPUT->notification(get_string('error:mailplaceholder', 'mod_ose', implode(', ', array_map(
+                static function (string $name): string {
+                    return '{' . $name . '}';
+                },
+                $unknown
+            ))), 'error', false);
+        }
+        echo $OUTPUT->box($html, 'generalbox ose-mail-preview');
+    }
     $form->display();
     echo $OUTPUT->footer();
     die();

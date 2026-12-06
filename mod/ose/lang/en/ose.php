@@ -192,6 +192,13 @@ $string['agentstate_cloturee'] = 'The campaign is closed.';
 $string['agentstate_reopened'] = 'Your declaration has been reopened: you can correct it again.';
 $string['declarationsdueon'] = 'Declaration to be submitted before {$a}.';
 $string['mycampaigns'] = 'My campaigns';
+$string['todolines'] = 'Your declaration: {$a->toconfirm} line(s) to confirm and {$a->incomplete} incomplete line(s).';
+$string['todolinesbutton'] = 'Process these lines';
+$string['todosubmitbefore'] = 'Submit your declaration before {$a}.';
+$string['todosubmit'] = 'Submit your declaration.';
+$string['todorequests'] = '{$a} confirmation request(s) await your answer.';
+$string['todorequestsbutton'] = 'Answer';
+$string['todoclaim'] = 'Your appeal of {$a} is pending.';
 
 // Administration, dashboards and log.
 $string['administration'] = 'Administration';
@@ -838,6 +845,8 @@ $string['error:sourcedeftypelocked'] = 'The type of a source can no longer chang
 $string['error:sourcedefhasbatches'] = 'This source has received deposits: it cannot be deleted.';
 $string['error:batchstate'] = 'This deposit is no longer a draft.';
 $string['error:batchstatechanged'] = 'This deposit is no longer in the "To check" state: someone else has already handled it, or it has been replaced.';
+$string['depositcancel'] = 'Cancel this deposit';
+$string['depositcancelled'] = 'Deposit cancelled: the file has been removed.';
 
 // Source collection: analysis report.
 $string['batchreportof'] = 'Analysis report — {$a}';
@@ -1074,6 +1083,25 @@ $string['reminderdays'] = 'Reminders before the due date';
 $string['reminderdays_desc'] = 'Numbers of days before the due date of a source at which a reminder is sent to its depositors, separated by commas.';
 $string['analysisthreshold'] = 'Deferred analysis threshold';
 $string['analysisthreshold_desc'] = 'Above this number of rows, a deposit is analysed by a background task rather than in the page.';
+$string['mailpreview'] = 'Preview';
+$string['error:mailplaceholder'] = 'Unknown placeholder(s) for this email: {$a}.';
+$string['mailsample_firstname'] = 'Camille';
+$string['mailsample_lastname'] = 'Martin';
+$string['mailsample_campaign'] = '2025-2026';
+$string['mailsample_source'] = 'Timetable';
+$string['mailsample_sources'] = '- Timetable (by 15/10/2025)';
+$string['mailsample_duedate'] = '15/10/2025';
+$string['mailsample_reason'] = 'Two lines refer to the wrong group.';
+$string['mailsample_url'] = 'https://moodle.example.com/mod/ose/view.php?id=1';
+$string['mailsample_agent'] = 'Dominique Durand';
+$string['mailsample_count'] = '12';
+$string['mailsample_question'] = 'Did you give this practical session?';
+$string['mailsample_retained'] = '204.50';
+$string['mailsample_obligation'] = '192.00';
+$string['mailsample_topay'] = '12.50';
+$string['mailsample_claimdue'] = '30/06/2026';
+$string['mailsample_decision'] = 'Accepted';
+$string['mailsample_line'] = 'Teaching · Animal physiology · 12 h';
 
 // Source collection: log actions, events, privacy.
 $string['action_batch_submitted'] = 'Source deposited';
@@ -1824,6 +1852,9 @@ $string['lineeqtdentered'] = 'eqTD entered, subject to validation';
 $string['linemissingfield'] = '“{$a}” must be filled in.';
 $string['linenotinlist'] = '“{$a->value}” is not an allowed value for “{$a->field}”.';
 $string['linenotcalculable'] = 'The eqTD cannot be calculated: {$a}';
+$string['gridfilter_establishment'] = 'Added by the institution';
+$string['gridunsavedwarning'] = 'Changes are only kept once you press "Save": changing page, tab or filter without saving loses them.';
+$string['todomore'] = '{$a->shown} of {$a->total} lines shown: save them, the next ones will then appear.';
 
 // Ligne de la déclaration.
 $string['linetitle'] = 'Line {$a->ref} · {$a->rubric}';
@@ -1857,6 +1888,11 @@ $string['lineaddforecast_help'] = 'Add an activity you do not do this year but w
 $string['lineaddsubmit'] = 'Add the line';
 $string['lineadded'] = 'Line {$a} added.';
 $string['lineaddedincomplete'] = 'Line {$a} added, but incomplete: it prevents submission until it is completed.';
+$string['linehistoryby'] = 'By';
+$string['linehistoryvalue'] = '{$a->field}: “{$a->value}”';
+$string['linehistorysystem'] = 'Institution (automatic)';
+$string['linehistory_add_prefill'] = 'Prefilled by the institution';
+$string['linehistory_add_establishment'] = 'Added by the institution after publication';
 
 // Soumission de la déclaration.
 $string['submitdeclaration'] = 'Submit my declaration';
@@ -1871,6 +1907,7 @@ $string['declarationalreadysubmitted'] = 'Your declaration is already submitted.
 $string['recalldeclaration'] = 'Recall my declaration';
 $string['recalldeclarationconfirm'] = 'Recall your declaration to change it? It goes back to “to complete”: remember to submit it again before {$a}.';
 $string['declarationrecalled'] = 'Declaration recalled: you can change it again.';
+$string['submittotals'] = 'Your totals';
 
 // Import et export xlsx de la déclaration.
 $string['declarationexport'] = 'Export (xlsx)';
@@ -1991,6 +2028,16 @@ We are still waiting for your answer (reminder no. {count}) about a line of the 
 {url}
 
 Regards';
+$string['mailtype_reopened'] = 'Individual reopening of the declaration';
+$string['mail:reopened:subject'] = '{campaign}: your declaration is reopened';
+$string['mail:reopened:body'] = 'Hello {firstname},
+
+Your service declaration for {campaign} has been reopened so that you can change it. Reason: {reason}
+It must be submitted again before {duedate}:
+{url}
+
+Kind regards';
+$string['declarationreopenedreason'] = 'Your declaration has been reopened. Reason: {$a}';
 
 // Déclaration : compléments.
 $string['declcelllabel'] = '{$a->field}, line {$a->ref}';
@@ -2728,6 +2775,29 @@ $string['privacy:metadata:ose_cneca_fix:colid'] = 'Table column chosen.';
 $string['privacy:metadata:ose_cneca_fix:reason'] = 'Reason for the correction.';
 $string['privacy:metadata:ose_cneca_fix:userid'] = 'Validator.';
 $string['privacy:metadata:ose_cneca_fix:revokedby'] = 'Person who revoked the correction.';
+$string['individualconfidential'] = 'Some sections (trainings, expertise, publications) are confidential and are not shown to department heads.';
+$string['error:claimstatechanged'] = 'This appeal has already been decided by someone else: reload the page.';
+$string['mailtype_claimreply'] = 'Reply to an appeal';
+$string['mailtype_claimdecided'] = 'Decision on an appeal';
+$string['mailplaceholder_decision'] = 'decision on the appeal';
+$string['mail:claimreply:subject'] = '{campaign}: reply to your appeal';
+$string['mail:claimreply:body'] = 'Hello {firstname},
+
+The management has replied to your appeal on your individual OSE for {campaign}:
+{reason}
+
+See the thread: {url}
+
+Kind regards';
+$string['mail:claimdecided:subject'] = '{campaign}: decision on your appeal';
+$string['mail:claimdecided:body'] = 'Hello {firstname},
+
+Your appeal on your individual OSE for {campaign} has been decided: {decision}.
+{reason}
+
+{url}
+
+Kind regards';
 
 // Référentiels d'activités : types de formation, missions, référents de stage, thèses.
 $string['configsection_trainings'] = 'Training types';
@@ -3288,3 +3358,43 @@ $string['action_appeal_opened'] = 'Appeal filed';
 $string['action_appeal_decided'] = 'Appeal decided';
 $string['action_appeal_extended'] = 'Appeal period extended';
 $string['privacy:metadata:ose_claim:filedby'] = 'Manager who filed the appeal on behalf of the agent.';
+$string['plansubmitrecap'] = 'What you are submitting';
+$string['plansubmitrecap_added'] = 'Lines added: {$a}';
+$string['plansubmitrecap_modified'] = 'Lines changed: {$a}';
+$string['plansubmitrecap_deleted'] = 'Lines deleted: {$a}';
+$string['plansubmitrecap_kept'] = 'Lines kept as proposed: {$a}';
+$string['plansubmitconfirm'] = 'Submit this forecast to the management? You can recall it as long as the management has not decided on any line.';
+$string['planrecall'] = 'Recall my forecast';
+$string['planrecalled'] = 'Forecast recalled: you can change it again.';
+$string['plangivenbackreason'] = 'The management gave your forecast back. Reason: {$a}';
+$string['plangivebackreason'] = 'Reason for giving back';
+$string['action_plan_recalled'] = 'Upstream forecast recalled by the teacher';
+$string['error:plannotrecallable'] = 'This forecast can no longer be recalled: the management has started deciding, or the entry period is over.';
+$string['mailtype_plangivenback'] = 'Forecast given back';
+$string['mailtype_planrefused'] = 'Forecast line refused';
+$string['mailplaceholder_line'] = 'refused line';
+$string['mail:plangivenback:subject'] = '{campaign}: your forecast is given back to you';
+$string['mail:plangivenback:body'] = 'Hello {firstname},
+
+The management has given your forecast for {campaign} back to you. Reason: {reason}
+
+Change it and submit it again: {url}
+
+Kind regards';
+$string['mail:planrefused:subject'] = '{campaign}: a line of your forecast is refused';
+$string['mail:planrefused:body'] = 'Hello {firstname},
+
+The management has refused a line of your forecast for {campaign}:
+{line}
+Reason: {reason}
+
+{url}
+
+Kind regards';
+$string['linechange_applyall'] = 'Take all the source values';
+$string['linechange_keepall'] = 'Keep all my values';
+$string['linechange_applyallconfirm'] = 'Take the source values for {$a} pending change(s)? Fields you changed yourself are kept.';
+$string['linechange_keepallconfirm'] = 'Keep your values for {$a} pending change(s)? The source values are not taken.';
+$string['linechange_applyalldone'] = 'Source values taken: {$a->done}; not processed: {$a->failed}.';
+$string['linechange_keepalldone'] = 'Values kept: {$a->done}; not processed: {$a->failed}.';
+$string['recordvalidateallconfirm'] = 'Validate the {$a} pending entry(ies) of this record?';

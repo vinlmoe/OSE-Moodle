@@ -69,6 +69,21 @@ class mailer {
     /** OSE individuel mis à disposition : copie aux responsables du département de l'agent. */
     const TYPE_INDIVIDUALCOPY = 'individualcopy';
 
+    /** Déclaration rouverte individuellement par le gestionnaire : à l'agent, avec le motif et l'échéance. */
+    const TYPE_REOPENED = 'reopened';
+    /** Réponse dans le fil d'un appel, par un autre que l'agent : refkey désigne le message. */
+    const TYPE_CLAIMREPLY = 'claimreply';
+    /** Décision sur un appel : refkey désigne l'appel. */
+    const TYPE_CLAIMDECIDED = 'claimdecided';
+    /** Prévisionnel rendu à l'enseignant : refkey désigne l'entrée du journal qui porte le motif. */
+    const TYPE_PLANGIVENBACK = 'plangivenback';
+    /** Ligne du prévisionnel refusée par la direction : refkey désigne la ligne. */
+    const TYPE_PLANREFUSED = 'planrefused';
+
+    /** Courriels qui annoncent à l'agent une décision prise sur son dossier. */
+    const AGENT_TYPES = [self::TYPE_REOPENED, self::TYPE_CLAIMREPLY, self::TYPE_CLAIMDECIDED, self::TYPE_PLANGIVENBACK,
+        self::TYPE_PLANREFUSED];
+
     /** Courriels de mise à disposition : refkey désigne la mise à disposition (une par version validée). */
     const INDIVIDUAL_TYPES = [self::TYPE_INDIVIDUAL, self::TYPE_INDIVIDUALCOPY];
 
@@ -79,6 +94,9 @@ class mailer {
     const DECLARATION_TYPES = [self::TYPE_PUBLISHED, self::TYPE_PUBLISHEDCOPY, self::TYPE_COMPLEMENT, self::TYPE_SUBMITTED,
         self::TYPE_DECLREMINDER, self::TYPE_DECLREMINDERCOPY];
 
+    /** Courriels de l'appel, envoyés au nom de l'OSE individuel. */
+    const CLAIM_TYPES = [self::TYPE_CLAIMREPLY, self::TYPE_CLAIMDECIDED];
+
     /** Courriels qui portent sur l'agent désigné par refkey et vont à un autre que lui. */
     const COPY_TYPES = [self::TYPE_PUBLISHEDCOPY, self::TYPE_DECLREMINDERCOPY];
 
@@ -86,11 +104,41 @@ class mailer {
     const TEMPLATES = [self::TYPE_OPENING, self::TYPE_REMINDER, self::TYPE_REJECTED, self::TYPE_ACCEPTED,
         self::TYPE_PUBLISHED, self::TYPE_PUBLISHEDCOPY, self::TYPE_COMPLEMENT, self::TYPE_SUBMITTED, self::TYPE_DECLREMINDER,
         self::TYPE_DECLREMINDERCOPY, self::TYPE_CONFIRMREQUEST, self::TYPE_CONFIRMREMINDER, self::TYPE_INDIVIDUAL,
-        self::TYPE_INDIVIDUALCOPY];
+        self::TYPE_INDIVIDUALCOPY, self::TYPE_REOPENED, self::TYPE_CLAIMREPLY, self::TYPE_CLAIMDECIDED,
+        self::TYPE_PLANGIVENBACK, self::TYPE_PLANREFUSED];
 
     /** Variables remplacées dans les textes. */
     const PLACEHOLDERS = ['firstname', 'lastname', 'campaign', 'source', 'sources', 'duedate', 'reason', 'url', 'agent',
-        'count', 'question', 'retained', 'obligation', 'topay', 'claimdue'];
+        'count', 'question', 'retained', 'obligation', 'topay', 'claimdue', 'decision', 'line'];
+
+    /** Variables communes à tous les courriels. */
+    const COMMON_PLACEHOLDERS = ['firstname', 'lastname', 'campaign', 'url'];
+
+    /**
+     * Variables propres à chaque courriel, en plus des variables communes : la page « Courriels »
+     * ne propose que celles-là, et refuse un texte qui en emploie une autre.
+     */
+    const TYPE_PLACEHOLDERS = [
+        self::TYPE_OPENING => ['sources'],
+        self::TYPE_REMINDER => ['source', 'sources', 'duedate'],
+        self::TYPE_REJECTED => ['source', 'sources', 'duedate', 'reason'],
+        self::TYPE_ACCEPTED => ['source', 'sources', 'duedate'],
+        self::TYPE_PUBLISHED => ['count', 'duedate', 'agent'],
+        self::TYPE_PUBLISHEDCOPY => ['count', 'duedate', 'agent'],
+        self::TYPE_COMPLEMENT => ['count', 'duedate', 'agent'],
+        self::TYPE_SUBMITTED => ['count', 'duedate', 'agent'],
+        self::TYPE_DECLREMINDER => ['count', 'duedate', 'agent'],
+        self::TYPE_DECLREMINDERCOPY => ['count', 'duedate', 'agent'],
+        self::TYPE_CONFIRMREQUEST => ['agent', 'question', 'count'],
+        self::TYPE_CONFIRMREMINDER => ['agent', 'question', 'count'],
+        self::TYPE_INDIVIDUAL => ['agent', 'retained', 'obligation', 'topay', 'claimdue'],
+        self::TYPE_INDIVIDUALCOPY => ['agent', 'retained', 'obligation', 'topay', 'claimdue'],
+        self::TYPE_REOPENED => ['duedate', 'reason'],
+        self::TYPE_CLAIMREPLY => ['reason'],
+        self::TYPE_CLAIMDECIDED => ['decision', 'reason'],
+        self::TYPE_PLANGIVENBACK => ['reason'],
+        self::TYPE_PLANREFUSED => ['line', 'reason'],
+    ];
 
     /** En attente d'expédition. */
     const STATUS_PENDING = 'pending';
@@ -127,6 +175,52 @@ class mailer {
     }
 
     /**
+     * Variables qu'un courriel peut employer : les communes, puis les siennes.
+     *
+     * @param string $type Type de courriel.
+     * @return string[]
+     */
+    public static function placeholders(string $type): array {
+        $type = $type === self::TYPE_MANUAL ? self::TYPE_REMINDER : $type;
+        return array_values(array_unique(array_merge(self::COMMON_PLACEHOLDERS, self::TYPE_PLACEHOLDERS[$type] ?? [])));
+    }
+
+    /**
+     * Variables d'un texte que ce courriel ne connaît pas : une faute de frappe ou une variable
+     * d'un autre courriel partirait telle quelle chez le destinataire.
+     *
+     * @param string $type Type de courriel.
+     * @param string $text Objet ou corps.
+     * @return string[] Variables inconnues, sans accolades.
+     */
+    public static function unknown_placeholders(string $type, string $text): array {
+        preg_match_all('/\{\{?\s*([a-zA-Z0-9_]+)\s*\}\}?/', $text, $matches);
+        return array_values(array_unique(array_diff($matches[1], self::placeholders($type))));
+    }
+
+    /**
+     * Aperçu d'un courriel : objet et corps, les variables remplacées par des valeurs d'exemple.
+     *
+     * @param string $type Type de courriel.
+     * @param string $subject Objet.
+     * @param string $body Corps.
+     * @return string[] [objet, corps].
+     */
+    public static function preview(string $type, string $subject, string $body): array {
+        global $USER;
+
+        $replace = [];
+        foreach (self::placeholders($type) as $name) {
+            $value = get_string('mailsample_' . $name, 'mod_ose');
+            if ($name === 'firstname' || $name === 'lastname') {
+                $value = (string) $USER->$name;
+            }
+            $replace['{' . $name . '}'] = $value;
+        }
+        return [strtr($subject, $replace), strtr($body, $replace)];
+    }
+
+    /**
      * Personnalise le texte d'un courriel pour une instance.
      *
      * @param int $oseid Instance du module.
@@ -139,6 +233,12 @@ class mailer {
 
         if (!in_array($type, self::TEMPLATES, true)) {
             throw new \coding_exception('Unknown mail template: ' . $type);
+        }
+        $unknown = self::unknown_placeholders($type, $subject . ' ' . $body);
+        if ($unknown) {
+            throw new \moodle_exception('error:mailplaceholder', 'mod_ose', '', implode(', ', array_map(static function ($name) {
+                return '{' . $name . '}';
+            }, $unknown)));
         }
         $record = (object) ['oseid' => $oseid, 'type' => $type, 'subject' => \core_text::substr(trim($subject), 0, 255),
             'body' => $body, 'usermodified' => $USER->id, 'timemodified' => time()];
@@ -368,7 +468,14 @@ class mailer {
                 if (!$notification) {
                     continue;
                 }
-                $status = self::send($notification);
+                try {
+                    $status = self::send($notification);
+                } catch (\Throwable $error) {
+                    // Un envoi qui échoue (texte, destinataire, passerelle) ne bloque pas la file :
+                    // il compte comme une tentative et reste éligible jusqu'à la dernière.
+                    debugging('mod_ose: notification ' . $notification->id . ' failed: ' . $error->getMessage(), DEBUG_DEVELOPER);
+                    $status = $notification->attempts + 1 >= self::MAX_ATTEMPTS ? self::STATUS_SKIPPED : self::STATUS_PENDING;
+                }
                 $DB->update_record('ose_notification', (object) ['id' => $notification->id, 'status' => $status,
                     'attempts' => $notification->attempts + 1, 'timesent' => $status === self::STATUS_SENT ? time() : 0]);
                 $sent += (int) ($status === self::STATUS_SENT);
@@ -398,11 +505,15 @@ class mailer {
 
         $message = new \core\message\message();
         $message->component = 'mod_ose';
-        $message->name = in_array($notification->type, self::DECLARATION_TYPES, true) ? 'declarationnotice' : 'depositnotice';
+        $declaration = array_merge(
+            self::DECLARATION_TYPES,
+            [self::TYPE_REOPENED, self::TYPE_PLANGIVENBACK, self::TYPE_PLANREFUSED]
+        );
+        $message->name = in_array($notification->type, $declaration, true) ? 'declarationnotice' : 'depositnotice';
         if (in_array($notification->type, self::CONFIRM_TYPES, true)) {
             $message->name = 'confirmrequest';
         }
-        if (in_array($notification->type, self::INDIVIDUAL_TYPES, true)) {
+        if (in_array($notification->type, array_merge(self::INDIVIDUAL_TYPES, self::CLAIM_TYPES), true)) {
             $message->name = 'individualnotice';
         }
         $message->userfrom = \core_user::get_noreply_user();
@@ -438,9 +549,12 @@ class mailer {
         $url = new \moodle_url('/mod/ose/deposits.php', $params);
         $values = ['firstname' => $user->firstname, 'lastname' => $user->lastname, 'campaign' => $campaign->label,
             'source' => '', 'sources' => '', 'duedate' => '', 'reason' => '', 'agent' => '', 'count' => '', 'question' => '',
-            'retained' => '', 'obligation' => '', 'topay' => '', 'claimdue' => ''];
+            'retained' => '', 'obligation' => '', 'topay' => '', 'claimdue' => '', 'decision' => '', 'line' => ''];
         if (in_array($notification->type, self::DECLARATION_TYPES, true)) {
             return self::render_declaration($notification, $campaign, $user, $cm, $values);
+        }
+        if (in_array($notification->type, self::AGENT_TYPES, true)) {
+            return self::render_agent($notification, $campaign, $user, $cm, $values);
         }
         if (in_array($notification->type, self::INDIVIDUAL_TYPES, true)) {
             $individual = $DB->get_record('ose_individual', ['id' => $notification->refkey]);
@@ -504,6 +618,69 @@ class mailer {
         }
         $values['url'] = $url->out(false);
 
+        $template = self::template((int) $notification->oseid, $notification->type, $user->lang);
+        $replace = [];
+        foreach ($values as $name => $value) {
+            $replace['{' . $name . '}'] = $value;
+        }
+        return [strtr($template->subject, $replace), strtr($template->body, $replace), $url];
+    }
+
+    /**
+     * Sujet et texte d'un courriel qui annonce à l'agent une décision prise sur son dossier :
+     * réouverture, réponse ou décision d'appel, prévisionnel rendu ou ligne refusée. Le motif
+     * saisi par le gestionnaire ou la direction est repris tel quel.
+     *
+     * @param \stdClass $notification Envoi.
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass $user Destinataire.
+     * @param \stdClass $cm Module de cours.
+     * @param array $values Variables communes.
+     * @return array [sujet, texte, adresse].
+     */
+    private static function render_agent(
+        \stdClass $notification,
+        \stdClass $campaign,
+        \stdClass $user,
+        \stdClass $cm,
+        array $values
+    ): array {
+        global $DB;
+
+        $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
+        $url = new \moodle_url('/mod/ose/declaration.php', $params);
+        switch ($notification->type) {
+            case self::TYPE_REOPENED:
+                $reopening = $DB->get_record('ose_reopening', ['campaignid' => $campaign->id, 'userid' => $user->id]);
+                $values['reason'] = $reopening ? (string) $reopening->reason : '';
+                $values['duedate'] = $reopening && $reopening->deadline
+                    ? userdate((int) $reopening->deadline, get_string('strftimedate', 'langconfig'), $user->timezone) : '';
+                break;
+            case self::TYPE_CLAIMREPLY:
+                $message = $DB->get_record('ose_claim_message', ['id' => $notification->refkey]);
+                $values['reason'] = $message ? (string) $message->message : '';
+                $url = new \moodle_url('/mod/ose/claim.php', $params + ['claimid' => $message ? $message->claimid : 0]);
+                break;
+            case self::TYPE_CLAIMDECIDED:
+                $claim = $DB->get_record('ose_claim', ['id' => $notification->refkey]);
+                $values['reason'] = $claim ? (string) $claim->decision : '';
+                $values['decision'] = $claim ? get_string('claimstate_' . $claim->state, 'mod_ose') : '';
+                $url = new \moodle_url('/mod/ose/claim.php', $params + ['claimid' => $notification->refkey]);
+                break;
+            case self::TYPE_PLANGIVENBACK:
+                $entry = $DB->get_record('ose_log', ['id' => $notification->refkey]);
+                $values['reason'] = $entry ? (string) (json_decode((string) $entry->detail, true)['reason'] ?? '') : '';
+                $url = new \moodle_url('/mod/ose/plan.php', $params);
+                break;
+            case self::TYPE_PLANREFUSED:
+                $line = $DB->get_record('ose_plan_line', ['id' => $notification->refkey]);
+                $values['reason'] = $line ? (string) $line->reason : '';
+                $data = $line ? array_filter(array_map('strval', (array) json_decode((string) $line->data, true)), 'strlen') : [];
+                $values['line'] = implode(' · ', array_slice($data, 0, 3));
+                $url = new \moodle_url('/mod/ose/plan.php', $params);
+                break;
+        }
+        $values['url'] = $url->out(false);
         $template = self::template((int) $notification->oseid, $notification->type, $user->lang);
         $replace = [];
         foreach ($values as $name => $value) {

@@ -328,6 +328,9 @@ class declaration_manager {
         $declaration->timemodified = time();
         $declaration->usermodified = $byuserid;
         $DB->update_record('ose_declaration', $declaration);
+        // L'agent l'apprend par courriel, avec le motif et sa nouvelle échéance ; l'instant de la
+        // réouverture identifie l'envoi. Il part avec la file (tâche planifiée), après la transaction.
+        mailer::queue($campaign, mailer::TYPE_REOPENED, 0, $userid, (int) $declaration->timemodified);
     }
 
     /**

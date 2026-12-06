@@ -192,6 +192,13 @@ $string['agentstate_cloturee'] = 'La campagne est clôturée.';
 $string['agentstate_reopened'] = 'Votre déclaration a été rouverte : vous pouvez de nouveau la corriger.';
 $string['declarationsdueon'] = 'Déclaration à soumettre avant le {$a}.';
 $string['mycampaigns'] = 'Mes campagnes';
+$string['todolines'] = 'Votre déclaration : {$a->toconfirm} ligne(s) à confirmer et {$a->incomplete} ligne(s) incomplète(s).';
+$string['todolinesbutton'] = 'Traiter ces lignes';
+$string['todosubmitbefore'] = 'Soumettre votre déclaration avant le {$a}.';
+$string['todosubmit'] = 'Soumettre votre déclaration.';
+$string['todorequests'] = '{$a} demande(s) de confirmation attendent votre réponse.';
+$string['todorequestsbutton'] = 'Répondre';
+$string['todoclaim'] = 'Votre appel du {$a} est en attente.';
 
 // Administration, dashboards and log.
 $string['administration'] = 'Administration';
@@ -838,6 +845,8 @@ $string['error:sourcedeftypelocked'] = 'Le type d\'une source ne peut plus chang
 $string['error:sourcedefhasbatches'] = 'Cette source a reçu des dépôts : elle ne peut pas être supprimée.';
 $string['error:batchstate'] = 'Ce dépôt n\'est plus un brouillon.';
 $string['error:batchstatechanged'] = 'Ce dépôt n\'est plus à l\'état « À contrôler » : une autre personne l\'a déjà traité, ou il a été remplacé.';
+$string['depositcancel'] = 'Annuler ce dépôt';
+$string['depositcancelled'] = 'Dépôt annulé : le fichier a été supprimé.';
 
 // Source collection: analysis report.
 $string['batchreportof'] = 'Rapport d\'analyse — {$a}';
@@ -1074,6 +1083,25 @@ $string['reminderdays'] = 'Rappels avant échéance';
 $string['reminderdays_desc'] = 'Nombres de jours avant l\'échéance d\'une source auxquels un rappel est envoyé à ses déposants, séparés par des virgules.';
 $string['analysisthreshold'] = 'Seuil d\'analyse différée';
 $string['analysisthreshold_desc'] = 'Au-delà de ce nombre de lignes, un dépôt est analysé par une tâche de fond et non dans la page.';
+$string['mailpreview'] = 'Aperçu';
+$string['error:mailplaceholder'] = 'Variable(s) inconnue(s) pour ce courriel : {$a}.';
+$string['mailsample_firstname'] = 'Camille';
+$string['mailsample_lastname'] = 'Martin';
+$string['mailsample_campaign'] = '2025-2026';
+$string['mailsample_source'] = 'Emploi du temps';
+$string['mailsample_sources'] = '- Emploi du temps (avant le 15/10/2025)';
+$string['mailsample_duedate'] = '15/10/2025';
+$string['mailsample_reason'] = 'Deux lignes portent sur le mauvais groupe.';
+$string['mailsample_url'] = 'https://moodle.example.com/mod/ose/view.php?id=1';
+$string['mailsample_agent'] = 'Dominique Durand';
+$string['mailsample_count'] = '12';
+$string['mailsample_question'] = 'Avez-vous assuré cette séance de travaux pratiques ?';
+$string['mailsample_retained'] = '204,50';
+$string['mailsample_obligation'] = '192,00';
+$string['mailsample_topay'] = '12,50';
+$string['mailsample_claimdue'] = '30/06/2026';
+$string['mailsample_decision'] = 'Accepté';
+$string['mailsample_line'] = 'Enseignement · Physiologie animale · 12 h';
 
 // Source collection: log actions, events, privacy.
 $string['action_batch_submitted'] = 'Source déposée';
@@ -1824,6 +1852,9 @@ $string['lineeqtdentered'] = 'eqTD saisi, soumis à validation';
 $string['linemissingfield'] = '« {$a} » est à renseigner.';
 $string['linenotinlist'] = '« {$a->value} » n\'est pas une valeur admise pour « {$a->field} ».';
 $string['linenotcalculable'] = 'L\'eqTD ne peut pas être calculé : {$a}';
+$string['gridfilter_establishment'] = 'Ajoutées par l\'établissement';
+$string['gridunsavedwarning'] = 'Les modifications ne sont conservées qu\'après « Enregistrer » : changer de page, d\'onglet ou de filtre sans enregistrer les perd.';
+$string['todomore'] = '{$a->shown} lignes affichées sur {$a->total} : enregistrez-les, les suivantes apparaîtront ensuite.';
 
 // Ligne de la déclaration.
 $string['linetitle'] = 'Ligne {$a->ref} · {$a->rubric}';
@@ -1857,6 +1888,11 @@ $string['lineaddforecast_help'] = 'Ajoutez une activité que vous ne faites pas 
 $string['lineaddsubmit'] = 'Ajouter la ligne';
 $string['lineadded'] = 'Ligne {$a} ajoutée.';
 $string['lineaddedincomplete'] = 'Ligne {$a} ajoutée, mais incomplète : elle empêche la soumission tant qu\'elle n\'est pas complétée.';
+$string['linehistoryby'] = 'Par';
+$string['linehistoryvalue'] = '{$a->field} : « {$a->value} »';
+$string['linehistorysystem'] = 'Établissement (automatique)';
+$string['linehistory_add_prefill'] = 'Préremplie par l\'établissement';
+$string['linehistory_add_establishment'] = 'Ajoutée par l\'établissement après publication';
 
 // Soumission de la déclaration.
 $string['submitdeclaration'] = 'Soumettre ma déclaration';
@@ -1871,6 +1907,7 @@ $string['declarationalreadysubmitted'] = 'Votre déclaration est déjà soumise.
 $string['recalldeclaration'] = 'Rappeler ma déclaration';
 $string['recalldeclarationconfirm'] = 'Rappeler votre déclaration pour la modifier ? Elle redevient à compléter : pensez à la soumettre de nouveau avant le {$a}.';
 $string['declarationrecalled'] = 'Déclaration rappelée : vous pouvez de nouveau la modifier.';
+$string['submittotals'] = 'Vos totaux';
 
 // Import et export xlsx de la déclaration.
 $string['declarationexport'] = 'Exporter (xlsx)';
@@ -1991,6 +2028,16 @@ Nous attendons toujours votre réponse (relance n° {count}) sur une ligne de la
 {url}
 
 Cordialement';
+$string['mailtype_reopened'] = 'Réouverture individuelle de la déclaration';
+$string['mail:reopened:subject'] = '{campaign} : votre déclaration est rouverte';
+$string['mail:reopened:body'] = 'Bonjour {firstname},
+
+Votre déclaration de services pour {campaign} a été rouverte pour que vous puissiez la modifier. Motif : {reason}
+Elle est à soumettre de nouveau avant le {duedate} :
+{url}
+
+Cordialement';
+$string['declarationreopenedreason'] = 'Votre déclaration a été rouverte. Motif : {$a}';
 
 // Déclaration : compléments.
 $string['declcelllabel'] = '{$a->field}, ligne {$a->ref}';
@@ -2728,6 +2775,29 @@ $string['privacy:metadata:ose_cneca_fix:colid'] = 'Colonne du tableau retenue.';
 $string['privacy:metadata:ose_cneca_fix:reason'] = 'Motif de la correction.';
 $string['privacy:metadata:ose_cneca_fix:userid'] = 'Validateur.';
 $string['privacy:metadata:ose_cneca_fix:revokedby'] = 'Personne qui a annulé la correction.';
+$string['individualconfidential'] = 'Certaines rubriques (formations, expertises, publications) sont confidentielles et ne sont pas montrées aux responsables de département.';
+$string['error:claimstatechanged'] = 'Cet appel vient d\'être tranché par quelqu\'un d\'autre : rechargez la page.';
+$string['mailtype_claimreply'] = 'Réponse à un appel';
+$string['mailtype_claimdecided'] = 'Décision sur un appel';
+$string['mailplaceholder_decision'] = 'décision sur l\'appel';
+$string['mail:claimreply:subject'] = '{campaign} : réponse à votre appel';
+$string['mail:claimreply:body'] = 'Bonjour {firstname},
+
+La direction a répondu à votre appel sur votre OSE individuel {campaign} :
+{reason}
+
+Voir le fil : {url}
+
+Cordialement';
+$string['mail:claimdecided:subject'] = '{campaign} : décision sur votre appel';
+$string['mail:claimdecided:body'] = 'Bonjour {firstname},
+
+Votre appel sur votre OSE individuel {campaign} a été tranché : {decision}.
+{reason}
+
+{url}
+
+Cordialement';
 
 // Référentiels d'activités : types de formation, missions, référents de stage, thèses.
 $string['configsection_trainings'] = 'Types de formation';
@@ -3288,3 +3358,43 @@ $string['action_appeal_opened'] = 'Appel déposé';
 $string['action_appeal_decided'] = 'Appel décidé';
 $string['action_appeal_extended'] = 'Délai d\'appel prolongé';
 $string['privacy:metadata:ose_claim:filedby'] = 'Gestionnaire qui a déposé l\'appel pour le compte de l\'agent.';
+$string['plansubmitrecap'] = 'Ce que vous soumettez';
+$string['plansubmitrecap_added'] = 'Lignes ajoutées : {$a}';
+$string['plansubmitrecap_modified'] = 'Lignes modifiées : {$a}';
+$string['plansubmitrecap_deleted'] = 'Lignes supprimées : {$a}';
+$string['plansubmitrecap_kept'] = 'Lignes gardées telles que proposées : {$a}';
+$string['plansubmitconfirm'] = 'Soumettre ce prévisionnel à la direction ? Vous pourrez le rappeler tant que la direction n\'a décidé d\'aucune ligne.';
+$string['planrecall'] = 'Rappeler mon prévisionnel';
+$string['planrecalled'] = 'Prévisionnel rappelé : vous pouvez de nouveau le modifier.';
+$string['plangivenbackreason'] = 'La direction vous a rendu votre prévisionnel. Motif : {$a}';
+$string['plangivebackreason'] = 'Motif du retour';
+$string['action_plan_recalled'] = 'Prévisionnel amont rappelé par l\'enseignant';
+$string['error:plannotrecallable'] = 'Ce prévisionnel ne peut plus être rappelé : la direction a commencé à décider, ou la saisie est close.';
+$string['mailtype_plangivenback'] = 'Prévisionnel rendu';
+$string['mailtype_planrefused'] = 'Ligne du prévisionnel refusée';
+$string['mailplaceholder_line'] = 'ligne refusée';
+$string['mail:plangivenback:subject'] = '{campaign} : votre prévisionnel vous est rendu';
+$string['mail:plangivenback:body'] = 'Bonjour {firstname},
+
+La direction vous a rendu votre prévisionnel {campaign}. Motif : {reason}
+
+Modifiez-le puis soumettez-le de nouveau : {url}
+
+Cordialement';
+$string['mail:planrefused:subject'] = '{campaign} : une ligne de votre prévisionnel est refusée';
+$string['mail:planrefused:body'] = 'Bonjour {firstname},
+
+La direction a refusé une ligne de votre prévisionnel {campaign} :
+{line}
+Motif : {reason}
+
+{url}
+
+Cordialement';
+$string['linechange_applyall'] = 'Reprendre toutes les valeurs de la source';
+$string['linechange_keepall'] = 'Garder toutes mes valeurs';
+$string['linechange_applyallconfirm'] = 'Reprendre les valeurs de la source pour {$a} changement(s) en attente ? Les champs que vous avez modifiés vous-même sont conservés.';
+$string['linechange_keepallconfirm'] = 'Garder vos valeurs pour {$a} changement(s) en attente ? Les valeurs de la source ne sont pas reprises.';
+$string['linechange_applyalldone'] = 'Valeurs de la source reprises : {$a->done} ; non traités : {$a->failed}.';
+$string['linechange_keepalldone'] = 'Valeurs gardées : {$a->done} ; non traités : {$a->failed}.';
+$string['recordvalidateallconfirm'] = 'Valider les {$a} entrée(s) en attente de ce dossier ?';
