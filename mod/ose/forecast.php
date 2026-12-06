@@ -52,7 +52,17 @@ if ($format === 'xlsx') {
     foreach ($tables as $title => $table) {
         $sheet = $workbook->createSheet();
         $sheet->setTitle(core_text::substr(str_replace(['\\', '/', '?', '*', '[', ']', ':'], ' ', $title), 0, 31));
-        $sheet->fromArray(array_merge([$table['headers']], $table['rows']), null, 'A1', true);
+        // Cellule par cellule : fromArray() ferait une formule de tout texte commençant par « = ».
+        foreach (array_merge([$table['headers']], $table['rows']) as $r => $values) {
+            foreach (array_values($values) as $c => $value) {
+                $coordinate = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($c + 1) . ($r + 1);
+                if (is_string($value)) {
+                    $sheet->setCellValueExplicit($coordinate, $value, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+                } else {
+                    $sheet->setCellValue($coordinate, $value);
+                }
+            }
+        }
         $sheet->getStyle('1:1')->getFont()->setBold(true);
     }
     \mod_ose\local\declaration\declaration_xlsx::send($workbook, get_string(

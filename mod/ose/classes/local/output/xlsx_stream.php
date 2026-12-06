@@ -16,6 +16,8 @@
 
 namespace mod_ose\local\output;
 
+use OpenSpout\Common\Entity\Cell;
+use OpenSpout\Common\Entity\Cell\StringCell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\XLSX\Writer;
 
@@ -63,6 +65,10 @@ class xlsx_stream {
     /**
      * Écrit une ligne. Les décimaux deviennent des nombres.
      *
+     * Un texte est toujours écrit comme une cellule de texte : OpenSpout ferait une formule de
+     * toute chaîne commençant par « = », et un commentaire libre de l'agent s'exécuterait à
+     * l'ouverture du classeur.
+     *
      * @param array $values Valeurs.
      */
     public function row(array $values): void {
@@ -72,12 +78,14 @@ class xlsx_stream {
                 $value = round($value->to_float(), 4);
             } else if (is_bool($value)) {
                 $value = $value ? 1 : 0;
-            } else if ($value !== null && !is_int($value) && !is_float($value)) {
-                $value = (string) $value;
             }
-            $cells[] = $value;
+            if ($value === null || is_int($value) || is_float($value)) {
+                $cells[] = Cell::fromValue($value);
+            } else {
+                $cells[] = new StringCell((string) $value, null);
+            }
         }
-        $this->writer->addRow(Row::fromValues($cells));
+        $this->writer->addRow(new Row($cells));
         $this->rows++;
     }
 

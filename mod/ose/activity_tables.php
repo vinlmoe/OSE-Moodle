@@ -86,7 +86,10 @@ if ($download !== '') {
         $download,
         $columns,
         new ArrayIterator($rows),
-        $export
+        // Textes libres neutralisés : ils ne s'exécutent pas comme des formules dans le tableur.
+        static function ($record, $html = false) use ($export) {
+            return \mod_ose\local\output\spreadsheet_text::row($export($record, $html));
+        }
     );
     die();
 }

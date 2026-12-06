@@ -243,7 +243,13 @@ if ($dataformat !== '' && isset($tables[$download])) {
     [$title, $head, , $raw] = $tables[$download];
     $filename = clean_filename(get_string('dashboardfile', 'mod_ose', (object) ['campaign' => $campaign->label,
         'table' => $download]));
-    \core\dataformat::download_data($filename, $dataformat, $head, new ArrayIterator($raw));
+    \core\dataformat::download_data(
+        $filename,
+        $dataformat,
+        $head,
+        new ArrayIterator($raw),
+        [\mod_ose\local\output\spreadsheet_text::class, 'row']
+    );
     die();
 }
 

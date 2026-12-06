@@ -29,6 +29,10 @@ Constats de l'audit technique (`docs/audit/audit-technique/`), tests de régress
   effacée.
 - Suppression d'une mission ou d'une source attendue en transaction ; la suppression d'une
   mission est journalisée.
+- Exports : un texte libre commençant par « = », « + », « - » ou « @ » (commentaire, motif,
+  réponse) devenait une formule dans le classeur. Les exports xlsx écrivent chaque texte comme
+  une cellule de texte, et les exports par l'API dataformat (CSV compris) préfixent ces textes
+  d'une apostrophe (`mod_ose\local\output\spreadsheet_text`, `tests/spreadsheet_text_test.php`).
 
 ### Documentation
 

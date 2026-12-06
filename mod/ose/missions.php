@@ -63,7 +63,8 @@ if ($download !== '') {
         clean_filename(get_string('ripecc2export', 'mod_ose') . ' ' . format_string($campaign->label)),
         $download,
         ripec_c2::export_columns(),
-        new ArrayIterator($ripec->export_rows())
+        new ArrayIterator($ripec->export_rows()),
+        [\mod_ose\local\output\spreadsheet_text::class, 'row']
     );
     die();
 }
