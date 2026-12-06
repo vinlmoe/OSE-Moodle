@@ -36,6 +36,12 @@ class agent_manager {
     /** Colonnes de tri permises dans la liste. */
     const SORTABLE = ['lastname', 'status', 'campus', 'quota', 'included'];
 
+    /**
+     * Champs de la fiche dont les valeurs viennent d'une liste du paramétrage de la campagne, et
+     * identifiant de cette liste (le même que lisent les contrôles et le préremplissage).
+     */
+    const LIST_FIELDS = ['status' => 'statuts_agent', 'campus' => 'campus'];
+
     /** Filtre de département : les agents qui n'en ont pas. */
     const NO_DEPARTMENT = -1;
 
@@ -236,6 +242,96 @@ class agent_manager {
     }
 
     /**
+     * Valeurs permises des champs de la fiche qui prennent leurs valeurs dans une liste du
+     * paramétrage en vigueur. Une liste absente ou vide laisse le champ libre.
+     *
+     * @param int $campaignid Campagne.
+     * @return array Champ => valeurs permises (vide : saisie libre).
+     */
+    public static function allowed_values(int $campaignid): array {
+        $settings = new \mod_ose\local\prefill\settings($campaignid);
+        $allowed = [];
+        foreach (self::LIST_FIELDS as $field => $listid) {
+            $allowed[$field] = $settings->list($listid);
+        }
+        return $allowed;
+    }
+
+    /**
+     * Valeur de la liste qui correspond à une saisie, sans tenir compte de la casse ni des accents
+     * (« VETO » d'un export RH est la valeur « Veto » de la liste).
+     *
+     * @param string[] $values Valeurs de la liste.
+     * @param string $value Saisie.
+     * @return string|null La valeur de la liste, nul si aucune ne correspond.
+     */
+    public static function canonical(array $values, string $value): ?string {
+        $key = \mod_ose\local\import\table_reader::normalise_header($value);
+        foreach ($values as $candidate) {
+            if (\mod_ose\local\import\table_reader::normalise_header($candidate) === $key) {
+                return $candidate;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Ramène les champs à valeurs de liste d'une ligne importée à la valeur de la liste, ou dit
+     * pourquoi la ligne est refusée : même contrôle qu'à la saisie dans la fiche.
+     *
+     * @param array $allowed Champ => valeurs permises (allowed_values).
+     * @param array $values Champ => valeur, complétées.
+     * @param string[] $messages Messages de la ligne, complétés.
+     * @return bool Faux si une valeur n'est pas dans sa liste.
+     */
+    public static function match_lists(array $allowed, array &$values, array &$messages): bool {
+        $valid = true;
+        foreach (array_keys(self::LIST_FIELDS) as $field) {
+            if (empty($allowed[$field]) || !isset($values[$field]) || $values[$field] === '') {
+                continue;
+            }
+            $match = self::canonical($allowed[$field], (string) $values[$field]);
+            if ($match === null) {
+                $messages[] = get_string('error:valuenotinlist', 'mod_ose', (object) ['value' => $values[$field],
+                    'values' => implode(', ', $allowed[$field])]);
+                $valid = false;
+            } else {
+                $values[$field] = $match;
+            }
+        }
+        return $valid;
+    }
+
+    /**
+     * Contrôle les champs à valeurs de liste. Une valeur déjà enregistrée qui n'est plus dans la
+     * liste reste acceptée tant qu'on ne la change pas : la fiche d'une année précédente doit
+     * pouvoir s'enregistrer, la valeur restant signalée par les contrôles de la campagne.
+     *
+     * @param array $allowed Champ => valeurs permises (allowed_values).
+     * @param \stdClass $data Fiche.
+     * @param \stdClass|null $original Fiche enregistrée, pour une modification.
+     * @return string[] Erreurs par champ.
+     */
+    public static function check_lists(array $allowed, \stdClass $data, ?\stdClass $original = null): array {
+        $errors = [];
+        foreach (array_keys(self::LIST_FIELDS) as $field) {
+            if (!property_exists($data, $field) || empty($allowed[$field])) {
+                continue;
+            }
+            $value = trim((string) $data->$field);
+            if ($value === '' || in_array($value, $allowed[$field], true)) {
+                continue;
+            }
+            if ($original && (string) ($original->$field ?? '') === $value) {
+                continue;
+            }
+            $errors[$field] = get_string('error:valuenotinlist', 'mod_ose', (object) ['value' => $value,
+                'values' => implode(', ', $allowed[$field])]);
+        }
+        return $errors;
+    }
+
+    /**
      * Crée ou modifie un agent. Seuls les champs présents dans la fiche sont touchés.
      *
      * @param \stdClass $campaign Campagne.
@@ -272,7 +368,7 @@ class agent_manager {
         if (!empty($record->included)) {
             $record->exclusionreason = '';
         }
-        $errors = self::validate($record);
+        $errors = self::validate($record) + self::check_lists(self::allowed_values((int) $campaign->id), $record, $existing);
         if ($errors) {
             throw new \moodle_exception('error:agentinvalid', 'mod_ose', '', implode(' ', $errors));
         }

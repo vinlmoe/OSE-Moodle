@@ -631,7 +631,13 @@ class config_manager {
         if (!is_array($data) || !array_intersect(self::SECTIONS, array_keys($data))) {
             throw new \moodle_exception('error:configjson', 'mod_ose');
         }
-        return self::normalise($data);
+        // Un fichier lisible mais mal formé (une section qui n'est pas une suite d'éléments, un
+        // élément qui n'est pas un objet) est refusé avec le même message, pas avec une erreur PHP.
+        try {
+            return self::normalise($data);
+        } catch (\TypeError | \ValueError $error) {
+            throw new \moodle_exception('error:configjson', 'mod_ose');
+        }
     }
 
     /**

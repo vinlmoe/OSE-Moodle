@@ -1,0 +1,44 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_ose/import_changes
+
+    Ce qu'une ligne d'import changera dans une fiche : chaque champ, valeur actuelle puis valeur
+    importée (la valeur seule pour une création).
+
+    Context variables required for this template:
+    * hasitems - Vrai s'il y a au moins un champ.
+    * items - Champs : text (« Champ : ancienne → nouvelle », ou « Champ : valeur » pour une
+      création).
+
+    Example context (json):
+    {
+        "hasitems": true,
+        "items": [
+            {"text": "Status: PRAG → EC"},
+            {"text": "Email: agathe.lenoir@example.com"}
+        ]
+    }
+}}
+{{#hasitems}}
+<ul class="list-unstyled mb-0">
+    {{#items}}
+    <li>{{text}}</li>
+    {{/items}}
+</ul>
+{{/hasitems}}
+{{^hasitems}}–{{/hasitems}}

@@ -318,6 +318,8 @@ $string['mysituationstatus'] = 'Status and corps: {$a}';
 $string['mysituationdept'] = 'Department: {$a}';
 $string['mysituationquota'] = 'Working time quota: {$a}%';
 $string['mysituationleave'] = 'Leave or absence recorded from {$a->from} to {$a->to}';
+$string['listchoicenone'] = '(not set)';
+$string['listchoiceoutside'] = '{$a} (not in the list)';
 
 // Departments.
 $string['admindepartments'] = 'Departments';
@@ -425,6 +427,8 @@ $string['importmessages'] = 'Messages';
 $string['importnothing'] = 'The file brings no change.';
 $string['importconfirm'] = 'Confirm the import';
 $string['importdone'] = 'Import completed. Created: {$a->create}; updated: {$a->update}; unchanged: {$a->unchanged}; to reconcile: {$a->unmatched}; in error: {$a->error}.';
+$string['importchangeupdate'] = '{$a->field}: {$a->old} → {$a->new}';
+$string['importchangeset'] = '{$a->field}: {$a->new}';
 
 // Reconciliation between the teacher list and the SLE.
 $string['reconciliation'] = 'Teacher list ↔ SLE reconciliation';
@@ -758,6 +762,8 @@ $string['error:configpreset'] = 'Parameter set not found.';
 $string['error:confignochange'] = 'No change to save.';
 $string['error:configreasonrequired'] = 'A reason is required once statements are open.';
 $string['error:configstale'] = 'The settings were changed by someone else since you started: your version was not saved and does not overwrite theirs. Discard your draft, then redo your changes from the version in force.';
+$string['error:valuenotinlist'] = '"{$a->value}" is not in the campaign list ({$a->values}).';
+$string['error:deptinvalid'] = 'Invalid department. {$a}';
 
 // Referential log actions and events.
 $string['action_agent_created'] = 'Staff member added';

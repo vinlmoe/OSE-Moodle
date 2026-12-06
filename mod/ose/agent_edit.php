@@ -58,6 +58,8 @@ $form = new agent_form(null, [
     'departments' => department_manager::menu($campaign->id),
     'sensitive' => $sensitive,
     'leaveeqtd' => has_capability('mod/ose:verify', $context),
+    'lists' => agent_manager::allowed_values($campaign->id),
+    'agent' => $agent,
 ]);
 $defaults = $agent ? (array) agent_manager::for_reader($context, $agent, $USER->id) : ['quota' => 100, 'included' => 1];
 unset($defaults['id']);

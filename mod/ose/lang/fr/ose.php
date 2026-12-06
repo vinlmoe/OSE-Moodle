@@ -318,6 +318,8 @@ $string['mysituationstatus'] = 'Statut et corps : {$a}';
 $string['mysituationdept'] = 'Département : {$a}';
 $string['mysituationquota'] = 'Quotité : {$a} %';
 $string['mysituationleave'] = 'Congé ou arrêt enregistré du {$a->from} au {$a->to}';
+$string['listchoicenone'] = '(non renseigné)';
+$string['listchoiceoutside'] = '{$a} (hors liste)';
 
 // Departments.
 $string['admindepartments'] = 'Départements';
@@ -425,6 +427,8 @@ $string['importmessages'] = 'Messages';
 $string['importnothing'] = 'Le fichier n\'apporte aucun changement.';
 $string['importconfirm'] = 'Confirmer l\'import';
 $string['importdone'] = 'Import terminé. Créés : {$a->create} ; modifiés : {$a->update} ; inchangés : {$a->unchanged} ; à rapprocher : {$a->unmatched} ; en erreur : {$a->error}.';
+$string['importchangeupdate'] = '{$a->field} : {$a->old} → {$a->new}';
+$string['importchangeset'] = '{$a->field} : {$a->new}';
 
 // Reconciliation between the teacher list and the SLE.
 $string['reconciliation'] = 'Rapprochement liste des enseignants ↔ SLE';
@@ -758,6 +762,8 @@ $string['error:configpreset'] = 'Jeu de paramètres introuvable.';
 $string['error:confignochange'] = 'Aucune modification à enregistrer.';
 $string['error:configreasonrequired'] = 'Un motif est obligatoire à partir de l\'ouverture de la déclaration.';
 $string['error:configstale'] = 'Le paramétrage a été modifié par une autre personne depuis que vous avez commencé : votre version n\'a pas été enregistrée et ne recouvre pas la sienne. Abandonnez votre brouillon, puis reprenez vos modifications à partir de la version en vigueur.';
+$string['error:valuenotinlist'] = '« {$a->value} » n\'est pas dans la liste de la campagne ({$a->values}).';
+$string['error:deptinvalid'] = 'Département invalide. {$a}';
 
 // Referential log actions and events.
 $string['action_agent_created'] = 'Agent ajouté';

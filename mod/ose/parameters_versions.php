@@ -102,8 +102,13 @@ if (!$closed && ($data = $form->get_data())) {
     if ($json === '') {
         $json = (string) $data->pasted;
     }
-    // L'import ne remplace rien : il devient le brouillon, qui passe par la simulation.
-    config_manager::save_draft($campaign, $USER->id, config_manager::import_json($json));
+    // L'import ne remplace rien : il devient le brouillon, qui passe par la simulation. Le
+    // formulaire a contrôlé le texte ; un refus tardif ramène ici avec le message.
+    try {
+        config_manager::save_draft($campaign, $USER->id, config_manager::import_json($json));
+    } catch (moodle_exception $error) {
+        redirect($pageurl, $error->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+    }
     redirect(
         new moodle_url('/mod/ose/parameters_save.php', $params),
         get_string('configimported', 'mod_ose'),

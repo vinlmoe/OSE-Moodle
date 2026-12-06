@@ -55,7 +55,16 @@ class agent_form extends \moodleform {
             + $this->_customdata['users']);
 
         $mform->addElement('header', 'situation', get_string('agentsituation', 'mod_ose'));
+        // Statut et campus prennent leurs valeurs dans les listes de la campagne : celles que
+        // lisent le préremplissage et les barèmes. Sans liste, la saisie reste libre.
+        $allowed = $this->_customdata['lists'] ?? [];
+        $agent = $this->_customdata['agent'] ?? null;
         foreach (['campus' => 20, 'status' => 20, 'corps' => 50, 'discipline' => 255] as $field => $length) {
+            if (isset(agent_manager::LIST_FIELDS[$field])) {
+                $label = get_string($field === 'campus' ? 'campus' : 'agent' . $field, 'mod_ose');
+                list_choice::add($mform, $field, $label, $allowed[$field] ?? [], (string) ($agent->$field ?? ''), $length);
+                continue;
+            }
             $mform->addElement(
                 'text',
                 $field,
@@ -107,6 +116,8 @@ class agent_form extends \moodleform {
     public function validation($data, $files) {
         $errors = parent::validation($data, $files);
         $errors += agent_manager::validate((object) $data);
+        $original = $this->_customdata['agent'] ?? null;
+        $errors += agent_manager::check_lists($this->_customdata['lists'] ?? [], (object) $data, $original);
         if (isset($data['leaveeqtd']) && $data['leaveeqtd'] !== '' && unformat_float($data['leaveeqtd'], true) === false) {
             $errors['leaveeqtd'] = get_string('err_numeric', 'form');
         }

@@ -58,7 +58,8 @@ class config_import_form extends \moodleform {
         try {
             config_manager::import_json($json);
         } catch (\moodle_exception $error) {
-            $errors['pasted'] = $error->getMessage();
+            // Le message va sous le champ d'où vient le texte refusé.
+            $errors[$file ? 'importfile' : 'pasted'] = $error->getMessage();
         }
         return $errors;
     }
