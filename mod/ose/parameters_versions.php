@@ -61,8 +61,10 @@ if (!$closed && ($data = $form->get_data())) {
     if ($json === '') {
         $json = (string) $data->pasted;
     }
-    // L'import ne remplace rien : il devient le brouillon, qui passe par la simulation.
-    config_manager::save_draft($campaign, $USER->id, config_manager::import_json($json));
+    // L'import ne remplace rien : il devient le brouillon, qui passe par la simulation. Les
+    // sections absentes du fichier gardent leur contenu.
+    [$working] = config_manager::working($campaign->id, $USER->id);
+    config_manager::save_draft($campaign, $USER->id, config_manager::import_json_into($working, $json));
     redirect(
         new moodle_url('/mod/ose/parameters_save.php', $params),
         get_string('configimported', 'mod_ose'),

@@ -191,6 +191,15 @@ if (!$items) {
         case 'tables':
             array_push($table->head, get_string('configkeys', 'mod_ose'), get_string('configrows', 'mod_ose'));
             break;
+        case 'referential':
+            array_push(
+                $table->head,
+                get_string('configrulerubric', 'mod_ose'),
+                get_string('configtext', 'mod_ose'),
+                get_string('configref', 'mod_ose'),
+                get_string('configcounted', 'mod_ose')
+            );
+            break;
         case 'rubrics':
             array_push(
                 $table->head,
@@ -260,6 +269,18 @@ if (!$items) {
                     s(config_manager::format_rows($item['rows'])),
                     ['class' => 'mb-0']
                 ));
+                break;
+            case 'referential':
+                $value = \mod_ose\local\config\referential::value($content, $item);
+                array_push(
+                    $row,
+                    $item['rubric'] === '' ? get_string('referentialgeneral', 'mod_ose')
+                        : html_writer::tag('code', s($item['rubric'])),
+                    s($item['text']),
+                    $item['ref'] === '' ? '–' : html_writer::tag('code', s($item['ref']))
+                        . ($value === null ? '' : ' = ' . s(config_manager::format_scalar($value))),
+                    ose_render_status_badge(...\mod_ose\output\referential_table::counted_badge($item))
+                );
                 break;
             case 'rubrics':
                 array_push(

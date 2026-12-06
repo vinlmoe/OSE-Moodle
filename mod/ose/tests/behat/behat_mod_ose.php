@@ -38,7 +38,7 @@ class behat_mod_ose extends behat_base {
      * Publications, Reassign, Pre-filling, My declaration, Declarations, My department, Forecast summary,
      * Full recalculation, Verification, Verification queue, Confirmation requests, My confirmation requests,
      * Manual arbitrations, Decision history, My individual OSE, Individual OSE publication, Payment bilan,
-     * Exports, Claims, Missions, Shared tables.
+     * Exports, Framework, Claims, Missions, Shared tables.
      *
      * @param string $type Type de page.
      * @param string $identifier Nom ou idnumber de l'activité.
@@ -82,6 +82,7 @@ class behat_mod_ose extends behat_base {
             'individual ose publication' => 'individual_publish.php',
             'payment bilan' => 'bilan.php',
             'exports' => 'exports.php',
+            'framework' => 'referential.php',
             'claims' => 'claims.php',
             'missions' => 'missions.php',
             'shared tables' => 'activity_tables.php',

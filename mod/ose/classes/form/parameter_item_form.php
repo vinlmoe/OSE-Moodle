@@ -92,6 +92,30 @@ class parameter_item_form extends \moodleform {
                 $mform->addHelpButton('keys', 'configkeys', 'mod_ose');
                 $textarea('rows', 12);
                 break;
+            case 'referential':
+                $content = $this->_customdata['content'];
+                $rubrics = ['' => get_string('referentialgeneral', 'mod_ose')];
+                foreach ($content['rubrics'] as $rubric) {
+                    $rubrics[$rubric['id']] = $rubric['label'] !== '' ? $rubric['label'] : $rubric['id'];
+                }
+                $mform->addElement('select', 'rubric', get_string('configrulerubric', 'mod_ose'), $rubrics);
+                $lists = ['' => get_string('none')];
+                foreach ($content['lists'] as $list) {
+                    $lists[$list['id']] = $list['label'] !== '' ? $list['label'] : $list['id'];
+                }
+                $mform->addElement('select', 'list', get_string('configreferentiallist', 'mod_ose'), $lists);
+                $mform->addHelpButton('list', 'configreferentiallist', 'mod_ose');
+                $textarea('text', 4);
+                $text('ref');
+                $mform->addHelpButton('ref', 'configref', 'mod_ose');
+                $text('unit');
+                $mform->addElement('advcheckbox', 'counted', get_string('configcounted', 'mod_ose'));
+                $mform->setDefault('counted', 1);
+                $mform->addHelpButton('counted', 'configcounted', 'mod_ose');
+                $textarea('description', 2);
+                $mform->addElement('text', 'position', get_string('configposition', 'mod_ose'), ['size' => 4]);
+                $mform->setType('position', PARAM_INT);
+                break;
             case 'rubrics':
                 $mform->addElement('advcheckbox', 'enabled', get_string('configenabled', 'mod_ose'));
                 $mform->setDefault('enabled', 1);
@@ -216,9 +240,10 @@ class parameter_item_form extends \moodleform {
             (string) ($data['item'] ?? '')
         );
         $position = (int) ($data['position'] ?? 0);
-        if ($position > 0 && (in_array($section, config_manager::FORMULA_SECTIONS, true) || $section === 'rules')) {
-            // L'ordre des indicateurs est celui du calcul, celui des règles celui de leur essai :
-            // on replace l'élément au rang demandé.
+        $ordered = in_array($section, config_manager::FORMULA_SECTIONS, true) || in_array($section, ['rules', 'referential'], true);
+        if ($position > 0 && $ordered) {
+            // L'ordre des indicateurs est celui du calcul, celui des règles celui de leur essai,
+            // celui du référentiel celui de sa lecture : on replace l'élément au rang demandé.
             $id = trim((string) $data['itemid']);
             $item = config_manager::get_item($content, $section, $id);
             $content = config_manager::delete_item($content, $section, $id);

@@ -47,6 +47,10 @@ class item_codec {
                     'description' => $item['description']];
             case 'tables':
                 return $data + ['keys' => implode($sep, $item['keys']), 'rows' => config_manager::format_rows($item['rows'])];
+            case 'referential':
+                return $data + ['rubric' => $item['rubric'], 'list' => $item['list'], 'text' => $item['text'],
+                    'ref' => $item['ref'], 'unit' => $item['unit'], 'counted' => (int) $item['counted'],
+                    'description' => $item['description']];
             case 'rubrics':
                 $fields = [];
                 foreach ($item['fields'] as $field) {
@@ -104,6 +108,12 @@ class item_codec {
             case 'tables':
                 $keys = config_manager::parse_columns($data['keys'] ?? '');
                 $item += ['keys' => $keys[0] ?? [], 'rows' => config_manager::parse_rows($data['rows'] ?? '')];
+                break;
+            case 'referential':
+                foreach (['rubric', 'list', 'text', 'ref', 'unit', 'description'] as $name) {
+                    $item[$name] = $data[$name] ?? '';
+                }
+                $item['counted'] = !empty($data['counted']);
                 break;
             case 'rubrics':
                 $fields = [];

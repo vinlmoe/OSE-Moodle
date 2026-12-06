@@ -11,6 +11,31 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 - Audit du code par acteur (`docs/audit/audit-acteurs/`) : constats sur les parcours de l'agent,
   du gestionnaire, de la direction et de l'administrateur, fiabilité technique, feuille de route.
 
+## mod_ose 0.18.0 — 2026-12-21
+
+Version 2026122100, alpha. Schéma inchangé ; le paramétrage gagne la section `referential`.
+
+### Ajouté
+
+- Référentiel d'équivalences horaires : nouvelle page du paramétrage « Phrases du référentiel »
+  (section `referential` du JSON). Chaque phrase garde le texte publié du référentiel, sa
+  rubrique, la valeur de liste qu'elle explique, son unité et dit si elle ouvre droit à des OSE ;
+  sa valeur n'est pas recopiée mais lue dans la variable ou la table du barème qu'elle désigne.
+  Le contrôle du paramétrage refuse une référence introuvable.
+- Page « Référentiel » (`referential.php`), ouverte à tous les participants, qui donne les phrases
+  pour information, rubrique par rubrique, avec la valeur du barème en vigueur. Chacun y
+  télécharge le référentiel seul en JSON ; le gestionnaire y exporte le barème complet, référentiel
+  compris, réimportable dans toute campagne.
+- Jeu livré « 2025-2026 » : 73 phrases reprises du formulaire Excel (intitulés complets des
+  types d'encadrement, missions pédagogiques, innovation, contextes, statuts, service).
+- Tests : `referential_test.php` et `equivalence_framework.feature`.
+
+### Modifié
+
+- Import JSON du paramétrage : seules les sections que le fichier contient remplacent celles du
+  brouillon. Un export complet remplace tout, comme avant ; un fichier qui ne porte que le
+  référentiel le met à jour sans toucher au barème.
+
 ## mod_ose 0.17.0 — 2026-12-20
 
 Version 2026122000, alpha. Schéma : le champ `lines` de `ose_arbitration` devient `verifids`.
