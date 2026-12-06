@@ -67,10 +67,10 @@
     color: #a3135a;
 }
 
-/* Bootstrap impose .text-danger en !important : la règle doit l'être aussi. */
-.path-mod-ose #region-main .table-warning .text-danger,
-.path-mod-ose #region-main .table-danger .text-danger {
-    color: #96220f !important;
+/* Message d'erreur d'une cellule ou d'une ligne : rouge sombre, lisible aussi sur le fond
+   orangé ou rosé d'une ligne en anomalie (.text-danger de Bootstrap, imposé, ne l'est pas). */
+.path-mod-ose #region-main .ose-error-text {
+    color: #96220f;
 }
 
 /* Petits écrans : les champs, graphiques et listes de définitions tiennent dans la largeur. */
@@ -100,10 +100,10 @@
 /* Téléphone : champs du formulaire des missions sur toute la largeur, en-tête de la synthèse de la
    déclaration sans les marges négatives de la grille. */
 @media (max-width: 575.98px) {
-    .ose-mission-form .form-control {
+    .path-mod-ose #region-main .ose-mission-form .form-control {
         display: block;
-        width: 100% !important;
-        margin-right: 0 !important;
+        width: 100%;
+        margin-right: 0;
     }
 }
 
