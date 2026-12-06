@@ -63,7 +63,7 @@ if ($decision !== '' && optional_param('confirm', 0, PARAM_BOOL)) {
     $value = $valuetext !== '' ? unformat_float($valuetext) : null;
     if ($reason === '') {
         redirect(
-            new moodle_url($pageurl, ['action' => $decision, 'ids' => $ids, 'sesskey' => sesskey()]),
+            new moodle_url($pageurl, ['action' => $decision, 'ids' => $ids]),
             get_string('error:reasonrequired', 'mod_ose'),
             null,
             \core\output\notification::NOTIFY_ERROR
@@ -71,7 +71,7 @@ if ($decision !== '' && optional_param('confirm', 0, PARAM_BOOL)) {
     }
     if ($value === false) {
         redirect(
-            new moodle_url($pageurl, ['action' => $decision, 'ids' => $ids, 'sesskey' => sesskey()]),
+            new moodle_url($pageurl, ['action' => $decision, 'ids' => $ids]),
             get_string('error:prefillvalue', 'mod_ose'),
             null,
             \core\output\notification::NOTIFY_ERROR
@@ -87,8 +87,8 @@ if ($decision !== '' && optional_param('confirm', 0, PARAM_BOOL)) {
 }
 
 if ($decision !== '') {
-    // Page de confirmation : nombre de propositions et de lignes, motif obligatoire.
-    require_sesskey();
+    // Page de confirmation : nombre de propositions et de lignes, motif obligatoire. Elle ne fait que
+    // lire ; l'écriture, plus haut, exige le sesskey envoyé en POST par son formulaire.
     $selected = [];
     if ($ids) {
         [$insql, $inparams] = $DB->get_in_or_equal($ids, SQL_PARAMS_NAMED);

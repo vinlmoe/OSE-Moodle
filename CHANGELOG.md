@@ -11,7 +11,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 - Audit du code par acteur (`docs/audit/audit-acteurs/`) : constats sur les parcours de l'agent,
   du gestionnaire, de la direction et de l'administrateur, fiabilité technique, feuille de route.
 
-## mod_ose 0.17.0 — 2026-12-20
+## mod_ose 0.17.0 — 2026-12-06
 
 Version 2026122001, alpha. Corrections issues de l'audit par acteur. Schéma : le champ `lines` de
 `ose_arbitration` devient `verifids` (étape 2026122000) ; nouvelle table `ose_publish_run`
@@ -82,6 +82,9 @@ Version 2026122001, alpha. Corrections issues de l'audit par acteur. Schéma : l
 - Feuille de style sans `!important`, refusé par stylelint : les messages d'erreur d'une ligne ou
   d'une cellule prennent la classe `ose-error-text` au lieu de `text-danger`.
 - Générateur de tests : une déclaration soumise compte une soumission, comme dans l'interface.
+- Propositions du préremplissage : le retour à la page de confirmation après une saisie refusée
+  ne met plus le `sesskey` dans l'adresse ; un test interdit désormais tout `sesskey` hors d'un
+  formulaire POST.
 
 ## mod_ose 0.16.1 — 2026-12-19
 
