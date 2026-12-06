@@ -98,7 +98,7 @@
                         {{/isselect}}
                         {{/editable}}
                         {{^editable}}{{display}}{{/editable}}
-                        <span class="d-block small text-danger" data-ose-cell-error>{{error}}</span>
+                        <span class="d-block small ose-error-text" data-ose-cell-error>{{error}}</span>
                     </td>
                     {{/cells}}
                     <td class="align-middle text-right text-nowrap" data-ose-eqtd>{{eqtd}}</td>
@@ -107,7 +107,7 @@
                 </tr>
                 {{#hasrowerrors}}
                 <tr class="table-danger">
-                    <td colspan="{{colspan}}" class="small text-danger">
+                    <td colspan="{{colspan}}" class="small ose-error-text">
                         {{#rowerrors}}<span class="d-block">{{.}}</span>{{/rowerrors}}
                     </td>
                 </tr>

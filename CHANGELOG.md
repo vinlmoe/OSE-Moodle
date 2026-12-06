@@ -22,6 +22,8 @@ Version 2026122000, alpha. Schéma : le champ `lines` de `ose_arbitration` devie
   toujours.
 - Contrôle continu : l'étape `grunt` s'exécute sur la copie installée du module, seule placée
   sous le `Gruntfile` de Moodle.
+- Feuille de style sans `!important`, refusé par stylelint : les messages d'erreur d'une ligne ou
+  d'une cellule prennent la classe `ose-error-text` au lieu de `text-danger`.
 
 ## mod_ose 0.16.1 — 2026-12-19
 

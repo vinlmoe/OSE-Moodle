@@ -44,8 +44,9 @@ faut en reprendre est écrit ci-dessous, sections « Mise en forme » et « Bonn
   hoc (`db/tasks.php`), API Fichiers, API Messages (`db/messages.php`), API Privacy
   (`classes/privacy/provider.php`), sauvegarde/restauration (`backup/moodle2`), événements
   (`classes/event`), chaînes de langue fr et en (interface en français par défaut).
-- Lecture des classeurs avec PhpSpreadsheet fourni par Moodle ; écriture xlsx avec
-  PhpSpreadsheet ; PDF avec `lib/pdflib.php` ; graphiques avec l'API `core\chart_*`. Aucune
+- Lecture des classeurs avec PhpSpreadsheet fourni par Moodle ; écriture xlsx en flux avec
+  OpenSpout, fourni lui aussi par Moodle (les exports volumineux ne tiennent pas en mémoire
+  avec PhpSpreadsheet) ; PDF avec `lib/pdflib.php` ; graphiques avec l'API `core\chart_*`. Aucune
   dépendance externe (ni Composer, ni CDN).
 - Tous les montants d'heures sont stockés en DECIMAL(10,4) ; les arrondis ne se font qu'à
   l'affichage.
@@ -57,8 +58,7 @@ faut en reprendre est écrit ci-dessous, sections « Mise en forme » et « Bonn
 - Identifiants (classes, fonctions, variables, tables, champs, clés de chaînes) en anglais ;
   commentaires et blocs de documentation en français ; libellés d'interface via `get_string()`.
 - Pages rendues par le serveur, utilisables sans JavaScript. Un module AMD/ES6 (`amd/src`) n'est
-  écrit que comme amélioration d'une page qui fonctionne déjà sans lui (voir « Mise en forme ») ;
-  le seul prévu est l'enregistrement en place de la grille de déclaration (prompt 6).
+  écrit que comme amélioration d'une page qui fonctionne déjà sans lui (voir « Mise en forme »).
 - Rôles : uniquement les rôles standard de Moodle, aucun rôle propre au module (voir « Rôles »).
 
 ## Mise en forme (reprise de StageCompagnon)
@@ -114,10 +114,13 @@ context (json) » valide. Classe de rendu correspondante dans `classes/output` (
 classes préfixées `ose-`, chacune précédée d'un commentaire disant à quoi elle sert.
 
 **JavaScript.** Aucune page ne dépend de JavaScript : les scénarios Behat des parcours tournent
-sans navigateur piloté. Une grille de saisie s'enregistre par un bouton « Enregistrer ». Seule la
-grille de déclaration de l'agent reçoit en plus un module AMD d'enregistrement en place
-(prompt 6) : le bouton reste, la page fonctionne à l'identique sans le module, et un scénario
-`@javascript` le couvre. Les graphiques `core\chart_*` sont toujours doublés du tableau de leurs
+sans navigateur piloté. Une grille de saisie s'enregistre par un bouton « Enregistrer ». Quatre
+modules AMD, et quatre seulement, améliorent des pages qui fonctionnent sans eux :
+`declaration_grid` (enregistrement en place de la grille de déclaration, prompt 6, couvert par
+un scénario `@javascript`), `grid_fill` (recopie de la ligne du dessus, que le serveur sait
+aussi faire), `combobox` (listes filtrées au clavier, la `datalist` restant l'aide sans
+JavaScript) et `reassign` (compte des lignes cochées). Tout nouveau module suit la même règle :
+le bouton ou le formulaire reste, la page fonctionne à l'identique sans lui. Les graphiques `core\chart_*` sont toujours doublés du tableau de leurs
 valeurs.
 
 ## Rôles
