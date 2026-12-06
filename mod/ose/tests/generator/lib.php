@@ -401,7 +401,11 @@ class mod_ose_generator extends testing_module_generator {
         global $DB;
 
         $declaration = $this->create_declaration($campaign, $agent);
-        $DB->set_field('ose_declaration', 'state', declaration_manager::STATE_SUBMITTED, ['id' => $declaration->id]);
+        // Comme une vraie soumission : l'état, mais aussi le compte et la date, que d'autres
+        // règles lisent (retour au contrôle interdit, rappel).
+        $DB->update_record('ose_declaration', (object) ['id' => $declaration->id,
+            'state' => declaration_manager::STATE_SUBMITTED, 'submitcount' => $declaration->submitcount + 1,
+            'timesubmitted' => time(), 'attestation' => 1]);
         \mod_ose\local\verification\verification_manager::refresh_agent((int) $campaign->id, (int) $agent->id);
     }
     /**

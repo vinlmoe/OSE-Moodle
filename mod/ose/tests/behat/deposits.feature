@@ -68,8 +68,8 @@ Feature: Source collection
     And I should not see "Accept the deposit"
     # The manager finds the deposit in the pending actions and rejects it.
     When I am on the "Service statements" "mod_ose > Campaign" page logged in as manager1
-    Then I should see "Pending actions"
-    When I follow "Check 1 deposit(s)"
+    Then I should see "1" in the "Deposits to check" "table_row"
+    When I click on "Open" "link" in the "Deposits to check" "table_row"
     And I click on "Check" "link" in the "Department meetings" "table_row"
     And I follow "Reject the deposit"
     And I press "Reject the deposit"
