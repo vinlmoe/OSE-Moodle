@@ -16,6 +16,8 @@
 
 namespace mod_ose\local\matching;
 
+use mod_ose\local\journal;
+
 /**
  * Rapprochement des noms : toutes les sources désignent les personnes par du texte libre, ce
  * service retrouve l'agent de la campagne qu'un tel texte désigne.
@@ -260,16 +262,118 @@ class name_matcher {
         global $DB;
 
         $entry = $DB->get_record('ose_unmatched', ['id' => $unmatchedid, 'campaignid' => $this->campaignid], '*', MUST_EXIST);
-        if ($entry->status !== self::STATUS_PENDING) {
-            throw new \moodle_exception('error:namealreadyresolved', 'mod_ose');
+        // Deux gestionnaires peuvent trancher le même nom en même temps, depuis la liste ou depuis
+        // le formulaire : le verrou sur le nom fait passer l'un après l'autre, et le second voit
+        // que le nom est déjà rapproché au lieu d'écraser l'alias du premier.
+        $lock = \core\lock\lock_config::get_lock_factory('mod_ose_names')
+            ->get_lock('ose_name_' . $this->campaignid . '_' . md5((string) $entry->normkey), 10);
+        if (!$lock) {
+            throw new \moodle_exception('error:statechanged', 'mod_ose');
         }
-        $transaction = $DB->start_delegated_transaction();
-        $this->set_alias($entry->rawname, $outcome, $agentid);
-        // Le même nom peut attendre dans plusieurs sources : la décision vaut pour toutes.
-        $DB->set_field('ose_unmatched', 'status', self::STATUS_RESOLVED, ['campaignid' => $this->campaignid,
-            'normkey' => $entry->normkey, 'status' => self::STATUS_PENDING]);
-        $DB->set_field('ose_unmatched', 'timemodified', time(), ['campaignid' => $this->campaignid, 'normkey' => $entry->normkey]);
-        $transaction->allow_commit();
+        try {
+            $status = $DB->get_field('ose_unmatched', 'status', ['id' => $entry->id], MUST_EXIST);
+            if ($status !== self::STATUS_PENDING) {
+                throw new \moodle_exception('error:namealreadyresolved', 'mod_ose');
+            }
+            $transaction = $DB->start_delegated_transaction();
+            $this->set_alias($entry->rawname, $outcome, $agentid);
+            // Le même nom peut attendre dans plusieurs sources : la décision vaut pour toutes.
+            $DB->execute(
+                'UPDATE {ose_unmatched} SET status = :resolved, timemodified = :now
+                  WHERE campaignid = :campaignid AND normkey = :normkey AND status = :pending',
+                ['resolved' => self::STATUS_RESOLVED, 'now' => time(), 'campaignid' => $this->campaignid,
+                    'normkey' => $entry->normkey, 'pending' => self::STATUS_PENDING]
+            );
+            $transaction->allow_commit();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Tranche un nom et le trace : journal du module et événement Moodle.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \context_module $context Contexte de l'activité.
+     * @param int $unmatchedid Inscription dans la file.
+     * @param string $outcome OUTCOME_AGENT, OUTCOME_EXTERNAL ou OUTCOME_IGNORE.
+     * @param int|null $agentid Agent retenu, pour OUTCOME_AGENT.
+     * @return \stdClass L'inscription tranchée.
+     */
+    public static function decide(
+        \stdClass $campaign,
+        \context_module $context,
+        int $unmatchedid,
+        string $outcome,
+        ?int $agentid = null
+    ): \stdClass {
+        global $DB;
+
+        \mod_ose\local\campaign_manager::require_not_closed($campaign);
+        $matcher = new self((int) $campaign->id);
+        $matcher->resolve($unmatchedid, $outcome, $agentid);
+        $entry = $DB->get_record('ose_unmatched', ['id' => $unmatchedid], '*', MUST_EXIST);
+        journal::add($campaign->oseid, $campaign->id, 'name_resolved', 'unmatched', $entry->id, ['name' => $entry->rawname,
+            'outcome' => $outcome, 'agentid' => (int) $agentid]);
+        \mod_ose\event\name_resolved::create([
+            'objectid' => $entry->id,
+            'context' => $context,
+            'other' => ['label' => $campaign->label, 'outcome' => $outcome],
+        ])->trigger();
+        return $entry;
+    }
+
+    /**
+     * Noms en attente pour lesquels une seule proposition existe : ce sont ceux que le
+     * gestionnaire accepte d'habitude sans hésiter, et qu'il peut accepter en lot.
+     *
+     * @return int[] Inscription => agent proposé.
+     */
+    public function unique_proposals(): array {
+        global $DB;
+
+        $unique = [];
+        $entries = $DB->get_records(
+            'ose_unmatched',
+            ['campaignid' => $this->campaignid, 'status' => self::STATUS_PENDING],
+            'id',
+            'id, rawname'
+        );
+        foreach ($entries as $entry) {
+            $proposals = $this->proposals($entry->rawname);
+            if (count($proposals) === 1) {
+                $unique[(int) $entry->id] = (int) array_key_first($proposals);
+            }
+        }
+        return $unique;
+    }
+
+    /**
+     * Accepte en lot les propositions uniques confirmées par le gestionnaire. Une proposition qui
+     * a changé depuis la page de confirmation (nom déjà tranché, autre proposition) est écartée.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \context_module $context Contexte de l'activité.
+     * @param int[] $confirmed Inscription => agent, tels qu'affichés à la confirmation.
+     * @return array ['accepted' => int, 'skipped' => int]
+     */
+    public static function accept_unique(\stdClass $campaign, \context_module $context, array $confirmed): array {
+        $current = (new self((int) $campaign->id))->unique_proposals();
+        $result = ['accepted' => 0, 'skipped' => 0];
+        foreach ($confirmed as $entryid => $agentid) {
+            if (($current[$entryid] ?? null) !== (int) $agentid) {
+                $result['skipped']++;
+                continue;
+            }
+            try {
+                self::decide($campaign, $context, (int) $entryid, self::OUTCOME_AGENT, (int) $agentid);
+                $result['accepted']++;
+            } catch (\moodle_exception $e) {
+                // Le même nom écrit dans une autre source a déjà été tranché avec celui-ci.
+                $result['skipped']++;
+            }
+        }
+        return $result;
     }
 
     /**

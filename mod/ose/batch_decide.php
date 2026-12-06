@@ -52,8 +52,11 @@ if (!in_array($action, ['accept', 'reject', 'reanalyse'], true)) {
     throw new moodle_exception('invalidparameter', 'debug');
 }
 
-$pageurl = new moodle_url('/mod/ose/batch_decide.php', ['id' => $cm->id, 'batchid' => $batch->id, 'action' => $action]);
-$reporturl = new moodle_url('/mod/ose/batch.php', ['id' => $cm->id, 'batchid' => $batch->id]);
+// Le retour mène au rapport du lot, qui garde la page d'où le gestionnaire est parti.
+$returnurl = ose_get_returnurl(new moodle_url('/mod/ose/sources.php', ['id' => $cm->id, 'campaignid' => $campaign->id]));
+$back = ['returnurl' => $returnurl->out_as_local_url(false)];
+$pageurl = new moodle_url('/mod/ose/batch_decide.php', ['id' => $cm->id, 'batchid' => $batch->id, 'action' => $action] + $back);
+$reporturl = new moodle_url('/mod/ose/batch.php', ['id' => $cm->id, 'batchid' => $batch->id] + $back);
 $title = get_string('batch' . $action, 'mod_ose');
 $PAGE->set_url($pageurl);
 $PAGE->set_title(format_string($ose->name) . ' - ' . $title);

@@ -17,6 +17,7 @@
 /**
  * Noms à rapprocher : noms lus dans les sources et reconnus pour aucun agent. Le gestionnaire
  * choisit un agent, déclare un intervenant extérieur ou ignore ; sa décision devient un alias.
+ * Une proposition s'accepte d'un clic, et les propositions uniques en lot après confirmation.
  * La page liste aussi les alias de la campagne.
  *
  * @package   mod_ose
@@ -38,6 +39,9 @@ $status = optional_param('status', name_matcher::STATUS_PENDING, PARAM_ALPHA);
 $deletealias = optional_param('deletealias', 0, PARAM_INT);
 $confirm = optional_param('confirm', 0, PARAM_BOOL);
 $page = optional_param('page', 0, PARAM_INT);
+$accept = optional_param('accept', 0, PARAM_INT);
+$acceptagent = optional_param('agentid', 0, PARAM_INT);
+$acceptunique = optional_param('acceptunique', 0, PARAM_BOOL);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -53,6 +57,67 @@ $PAGE->set_url($listurl);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('names', 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
+
+// Acceptation d'une proposition, depuis la ligne du nom.
+if ($accept) {
+    require_sesskey();
+    try {
+        $entry = name_matcher::decide($campaign, $context, $accept, name_matcher::OUTCOME_AGENT, $acceptagent);
+    } catch (moodle_exception $e) {
+        redirect($listurl, $e->getMessage(), null, \core\output\notification::NOTIFY_WARNING);
+    }
+    redirect(
+        $listurl,
+        get_string('nameresolved', 'mod_ose', s($entry->rawname)),
+        null,
+        \core\output\notification::NOTIFY_SUCCESS
+    );
+}
+
+// Acceptation en lot des propositions uniques : la confirmation dit combien de noms seront
+// rapprochés ; seules les propositions affichées et encore valables sont acceptées.
+if ($acceptunique) {
+    \mod_ose\local\campaign_manager::require_not_closed($campaign);
+    if ($confirm && confirm_sesskey()) {
+        $confirmed = [];
+        foreach (explode(',', optional_param('pairs', '', PARAM_TEXT)) as $pair) {
+            $parts = array_map('intval', explode(':', $pair));
+            if (count($parts) === 2 && $parts[0] > 0 && $parts[1] > 0) {
+                $confirmed[$parts[0]] = $parts[1];
+            }
+        }
+        $result = name_matcher::accept_unique($campaign, $context, $confirmed);
+        redirect(
+            $baseurl,
+            get_string('nameacceptuniquedone', 'mod_ose', (object) $result),
+            null,
+            $result['skipped'] ? \core\output\notification::NOTIFY_WARNING : \core\output\notification::NOTIFY_SUCCESS
+        );
+    }
+    $unique = (new name_matcher($campaign->id))->unique_proposals();
+    echo ose_page_header($cm, $context, get_string('nameacceptunique', 'mod_ose'));
+    if (!$unique) {
+        echo $OUTPUT->notification(get_string('nameacceptuniquenone', 'mod_ose'), 'info');
+        echo $OUTPUT->single_button($baseurl, get_string('back'), 'get');
+        echo $OUTPUT->footer();
+        die();
+    }
+    $pairs = [];
+    foreach ($unique as $entryid => $agentid) {
+        $pairs[] = $entryid . ':' . $agentid;
+    }
+    echo $OUTPUT->confirm(
+        get_string('nameacceptuniqueconfirm', 'mod_ose', count($unique)),
+        new single_button(
+            new moodle_url($baseurl, ['acceptunique' => 1, 'confirm' => 1, 'pairs' => implode(',', $pairs)]),
+            get_string('nameacceptunique', 'mod_ose'),
+            'post'
+        ),
+        new single_button($baseurl, get_string('cancel'), 'get')
+    );
+    echo $OUTPUT->footer();
+    die();
+}
 
 if ($deletealias) {
     $alias = $DB->get_record('ose_alias', ['id' => $deletealias, 'campaignid' => $campaign->id], '*', MUST_EXIST);
@@ -98,6 +163,14 @@ if ($view === 'queue') {
     ]]];
     $form = new list_filters($baseurl, ['status'], $search, get_string('namesearch', 'mod_ose'), $selects);
     echo $OUTPUT->render_from_template('mod_ose/list_filters', $form->export_for_template($OUTPUT));
+    $writable = $campaign->state !== \mod_ose\local\campaign_manager::STATE_CLOTUREE;
+    if ($writable && $status === name_matcher::STATUS_PENDING) {
+        echo $OUTPUT->single_button(
+            new moodle_url($baseurl, ['acceptunique' => 1]),
+            get_string('nameacceptunique', 'mod_ose'),
+            'get'
+        );
+    }
 
     $where = 'campaignid = :campaignid AND status = :status AND ' . $DB->sql_like('normkey', ':search', false, false);
     $params = ['campaignid' => $campaign->id, 'status' => $status, 'search' => $like];
@@ -122,13 +195,22 @@ if ($view === 'queue') {
             get_string('actions')];
         foreach ($entries as $entry) {
             $pending = $entry->status === name_matcher::STATUS_PENDING;
-            $proposals = $pending ? array_map($agentname, array_keys($matcher->proposals($entry->rawname))) : [];
+            // Chaque proposition est un bouton qui l'accepte (POST), libellé du nom de l'agent.
+            $proposals = [];
+            foreach ($pending ? array_keys($matcher->proposals($entry->rawname)) : [] as $agentid) {
+                $proposals[] = $writable ? $OUTPUT->single_button(
+                    new moodle_url($listurl, ['accept' => $entry->id, 'agentid' => $agentid]),
+                    get_string('nameaccept', 'mod_ose', $agentname($agentid)),
+                    'post',
+                    ['class' => 'd-inline-block mr-1 mb-1']
+                ) : $agentname($agentid);
+            }
             $refs = json_decode((string) $entry->linerefs, true) ?: [];
             $table->data[] = [
                 s($entry->rawname),
                 s($entry->source),
                 s(implode(', ', $refs)),
-                $proposals ? implode(', ', $proposals) : '–',
+                $proposals ? implode(' ', $proposals) : '–',
                 ose_render_status_badge(
                     get_string('namestatus_' . $entry->status, 'mod_ose'),
                     $pending ? 'badge-warning' : 'badge-success'

@@ -164,7 +164,8 @@ foreach ($sourcedefs as $sourcedef) {
     $fromconnector = in_array($sourcedef->sourcetype, source_type::connector_codes(), true);
     if ($batch) {
         $key = $batch->state === batch_manager::STATE_CHECKED ? 'batchcontrol' : 'depositreport';
-        $rowactions[get_string($key, 'mod_ose')] = new moodle_url('/mod/ose/batch.php', $params + ['batchid' => $batch->id]);
+        $rowactions[get_string($key, 'mod_ose')] = new moodle_url('/mod/ose/batch.php', $params + ['batchid' => $batch->id,
+            'returnurl' => $PAGE->url->out_as_local_url(false)]);
     } else if ($fromconnector) {
         $rowactions[get_string('adminconnectors', 'mod_ose')] = new moodle_url('/mod/ose/connectors.php', $params);
     } else if ($self) {

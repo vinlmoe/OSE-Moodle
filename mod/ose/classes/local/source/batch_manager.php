@@ -559,6 +559,35 @@ class batch_manager {
     }
 
     /**
+     * Dépôt contrôlé suivant, qui attend la décision du gestionnaire : celui qui suit le dépôt
+     * courant, ou le premier de la file quand le courant est le dernier.
+     *
+     * @param int $campaignid Campagne.
+     * @param int $after Dépôt courant, exclu.
+     * @return int|null Identifiant du dépôt, null si aucun autre n'attend.
+     */
+    public static function next_to_check(int $campaignid, int $after): ?int {
+        global $DB;
+
+        $ids = array_map('intval', $DB->get_fieldset_select(
+            'ose_source_batch',
+            'id',
+            'campaignid = :campaignid AND state = :state AND id <> :after',
+            ['campaignid' => $campaignid, 'state' => self::STATE_CHECKED, 'after' => $after]
+        ));
+        if (!$ids) {
+            return null;
+        }
+        sort($ids);
+        foreach ($ids as $id) {
+            if ($id > $after) {
+                return $id;
+            }
+        }
+        return $ids[0];
+    }
+
+    /**
      * Tous les dépôts d'une source, du plus récent au plus ancien, brouillons exclus.
      *
      * @param int $sourcedefid Source attendue.
