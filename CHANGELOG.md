@@ -10,6 +10,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 - Audit du code par acteur (`docs/audit/audit-acteurs/`) : constats sur les parcours de l'agent,
   du gestionnaire, de la direction et de l'administrateur, fiabilité technique, feuille de route.
+- Audit du code par acteur, version 2.0 du rapport, sur la version 0.21.0 : nouveaux constats sur
+  les propositions P1 et P2 acceptées en lot, le recalcul sur une campagne clôturée, le
+  justificatif de mission, la confidentialité des congés, la cohérence des sorties et les
+  arbitrages ; feuille de route 0.21.1 à 0.24.0 ; suivi de l'audit précédent.
 
 ## mod_ose 0.21.0 — 2026-12-06
 
