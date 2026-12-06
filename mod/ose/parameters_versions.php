@@ -111,10 +111,12 @@ if (!$closed && ($data = $form->get_data())) {
     if ($json === '') {
         $json = (string) $data->pasted;
     }
-    // L'import ne remplace rien : il devient le brouillon, qui passe par la simulation. Le
-    // formulaire a contrôlé le texte ; un refus tardif ramène ici avec le message.
+    // L'import ne remplace rien : il devient le brouillon, qui passe par la simulation. Les
+    // sections absentes du fichier gardent leur contenu. Le formulaire a contrôlé le texte ; un
+    // refus tardif ramène ici avec le message.
     try {
-        config_manager::save_draft($campaign, $USER->id, config_manager::import_json($json));
+        [$working] = config_manager::working($campaign->id, $USER->id);
+        config_manager::save_draft($campaign, $USER->id, config_manager::import_json_into($working, $json));
     } catch (moodle_exception $error) {
         redirect($pageurl, $error->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
     }

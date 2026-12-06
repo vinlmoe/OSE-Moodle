@@ -87,6 +87,9 @@ class config_validator {
                 $this->error('config:trainingkind', $training['id']);
             }
         }
+        foreach (referential::problems($content) as [$key, $a]) {
+            $this->error($key, $a);
+        }
         $base = [];
         foreach ($content['variables'] as $variable) {
             if (trim((string) $variable['value']) === '') {

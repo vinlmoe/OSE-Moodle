@@ -228,6 +228,8 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
         'navdashboard' => ['dashboard.php', has_capability('mod/ose:viewdashboard', $context) || ($campaign
             && has_capability('mod/ose:viewdepartment', $context) && responsibility::departments_headed($campaign->id, $USER->id))],
         'navexports' => ['exports.php', has_capability('mod/ose:export', $context)],
+        // Le référentiel est donné pour information à tous ceux qui voient l'activité.
+        'navreferential' => ['referential.php', (bool) $campaign],
         'navadministration' => ['administration.php', $manages || has_capability('mod/ose:managehr', $context)],
     ];
 

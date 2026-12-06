@@ -39,7 +39,7 @@ class config_usage {
     const FORMULA_FIELDS = ['formula', 'condition'];
 
     /** Champs qui ne désignent rien : jamais lus ni réécrits. */
-    const TEXT_FIELDS = ['id', 'label', 'description', 'unit'];
+    const TEXT_FIELDS = ['id', 'label', 'description', 'unit', 'text'];
 
     /** Sections dont les éléments ne se nomment, dans une formule, qu'entre guillemets. */
     const QUOTED_SECTIONS = ['lists', 'rubrics', 'trainings', 'circuits', 'rules'];

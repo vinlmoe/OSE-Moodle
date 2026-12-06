@@ -33,8 +33,8 @@ use mod_ose\local\journal;
  */
 class config_manager {
     /** Sections du paramétrage, dans l'ordre des pages. */
-    const SECTIONS = ['lists', 'trainings', 'variables', 'tables', 'rubrics', 'synthesis', 'circuits', 'rules', 'payment',
-        'cneca', 'hints'];
+    const SECTIONS = ['lists', 'trainings', 'variables', 'tables', 'referential', 'rubrics', 'synthesis', 'circuits', 'rules',
+        'payment', 'cneca', 'hints'];
 
     /** Sections faites d'une suite ordonnée de formules nommées. */
     const FORMULA_SECTIONS = ['synthesis', 'circuits', 'payment', 'cneca', 'hints'];
@@ -111,6 +111,17 @@ class config_manager {
                 }
                 return $base + ['keys' => array_values(array_filter(array_map($text, (array) ($item['keys'] ?? [])), 'strlen')),
                     'rows' => $rows];
+            case 'referential':
+                // Phrases du référentiel, données pour information : aucune n'entre dans un calcul.
+                return $base + [
+                    'rubric' => $text($item['rubric'] ?? ''),
+                    'list' => $text($item['list'] ?? ''),
+                    'text' => $text($item['text'] ?? ''),
+                    'ref' => $text($item['ref'] ?? ''),
+                    'unit' => $text($item['unit'] ?? ''),
+                    'counted' => !isset($item['counted']) || !empty($item['counted']),
+                    'description' => $text($item['description'] ?? ''),
+                ];
             case 'rubrics':
                 $fields = [];
                 foreach ((array) ($item['fields'] ?? []) as $field) {
@@ -621,6 +632,23 @@ class config_manager {
     }
 
     /**
+     * Écrit en JSON le seul référentiel d'un paramétrage, avec les valeurs que le barème donne à
+     * ses phrases. Les valeurs sont là pour le lecteur du fichier : à l'import, elles sont
+     * ignorées et se relisent dans le barème de la campagne qui l'importe.
+     *
+     * @param array $content Paramétrage.
+     * @return string
+     */
+    public static function export_referential_json(array $content): string {
+        $content = self::normalise($content);
+        $items = [];
+        foreach ($content['referential'] as $item) {
+            $items[] = $item + ['value' => referential::value($content, $item)];
+        }
+        return json_encode(['referential' => $items], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
+    }
+
+    /**
      * Lit un paramétrage écrit en JSON.
      *
      * @param string $json Texte.
@@ -638,6 +666,27 @@ class config_manager {
         } catch (\TypeError | \ValueError $error) {
             throw new \moodle_exception('error:configjson', 'mod_ose');
         }
+    }
+
+    /**
+     * Lit un paramétrage écrit en JSON et le reporte sur un paramétrage existant : seules les
+     * sections que le fichier contient sont remplacées. Un fichier qui ne porte que le
+     * référentiel, par exemple, met à jour le référentiel sans toucher au barème.
+     *
+     * @param array $content Paramétrage de départ (le brouillon).
+     * @param string $json Texte.
+     * @return array Paramétrage normalisé.
+     */
+    public static function import_json_into(array $content, string $json): array {
+        $imported = self::import_json($json);
+        $present = array_keys((array) json_decode($json, true));
+        $merged = self::normalise($content);
+        foreach (array_merge(['label', 'departments'], self::SECTIONS) as $key) {
+            if (in_array($key, $present, true)) {
+                $merged[$key] = $imported[$key];
+            }
+        }
+        return $merged;
     }
 
     /**

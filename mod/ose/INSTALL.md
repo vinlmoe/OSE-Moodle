@@ -110,6 +110,7 @@ qu'elles n'existent pas.
 | Appels | `claims.php` | `mod/ose:manageappeals` ou `mod/ose:verify` |
 | Tableaux de bord | `dashboard.php` | `mod/ose:viewdashboard`, ou responsable d'au moins un département |
 | Exports | `exports.php` | `mod/ose:export` |
+| Référentiel | `referential.php` | `mod/ose:view` (tous, dès qu'une campagne existe) |
 | Administration | `administration.php` | `mod/ose:managecampaign` ou `mod/ose:managehr` |
 
 À l'ouverture de l'activité, chacun arrive sur sa page : le gestionnaire sur le suivi de la
@@ -272,13 +273,14 @@ L'onglet « Alias » les liste ; supprimer un alias remet le nom à rapprocher.
 
 « Administration » → « Paramétrage des calculs » (`parameters.php`, `mod/ose:managecampaign`).
 Aucune valeur ni aucune formule métier n'est écrite dans le code : tout se règle ici, campagne
-par campagne. Neuf pages, reliées par une barre d'onglets :
+par campagne. Dix pages, reliées par une barre d'onglets :
 
 | Page | Contenu |
 |---|---|
 | Listes de valeurs | Valeurs des listes déroulantes ; pour chacune, les valeurs « comptées comme réalisées » |
 | Variables | Constantes nommées : identifiant, libellé, valeur, unité, description |
 | Tables | Tables de correspondance à une ou plusieurs clés ; la clé `*` convient à toute valeur |
+| Phrases du référentiel | Phrases du référentiel d'équivalences horaires, données pour information (voir ci-dessous) |
 | Rubriques | Champs de chaque rubrique de la déclaration, valeur de base, unité, formule de l'eqTD d'une ligne, plafonds par agent, saisie directe de l'eqTD ; une rubrique s'ajoute, se désactive ou se renomme ici |
 | Synthèse de l'agent | Indicateurs calculés dans l'ordre ; chacun peut utiliser les précédents |
 | Circuits et paiement | Formules utilisées par la vérification et les exports (étapes à venir) |
@@ -292,6 +294,35 @@ Une campagne sans paramétrage propose de charger le jeu livré « 2025-2026 »
 (`db/presets/2025-2026.json`) : il devient la version 1. Sinon, importer un fichier JSON depuis
 l'onglet « Versions ». Les valeurs du jeu livré dont la description porte la mention « [À CONFIRMER] »
 doivent être relues avant l'ouverture de la déclaration, notamment la période de TC d'été.
+
+### Référentiel d'équivalences horaires
+
+La page « Phrases du référentiel » garde le texte du référentiel tel qu'il est publié (arrêté du
+27 décembre 2010, référentiel de l'établissement validé le 10 mars 2023), une phrase par élément :
+rubrique, libellé, liste de valeurs, phrase, valeur lue dans, unité, « ouvre droit à des OSE ».
+Les phrases sont données pour information : aucune n'entre dans un calcul. Leur valeur n'est pas
+recopiée, elle se lit dans la variable ou la table du barème que désigne le champ « Valeur lue
+dans » (pour une table, la ligne dont la première clé est le libellé, à défaut la ligne `*`) :
+changer un forfait change aussitôt la valeur affichée en face de sa phrase. Une phrase rattachée à
+une liste porte exactement le libellé d'une valeur de cette liste ; le contrôle du paramétrage
+refuse une rubrique, une liste, une valeur, une variable ou une ligne de table introuvable.
+
+Le jeu livré « 2025-2026 » contient 73 phrases reprises du formulaire Excel
+(`Formulaire.xlsx`, feuilles « Listes » et « Statut ») : obligations de service et plafonds par
+statut, types d'heure, contextes de décompte (b et c pour information), statuts en réunion, les
+21 types d'encadrement avec leur intitulé complet, coordination de module, organisation de
+visite, innovation, missions, et les rubriques qui n'ouvrent pas droit à des OSE.
+
+Tous les participants lisent le référentiel de la campagne par le bouton « Référentiel » de la
+barre de navigation (`referential.php`), rubrique par rubrique, avec la valeur du barème en
+vigueur. Chacun peut « Télécharger le référentiel (JSON) » : le fichier ne contient que la section
+`referential`, avec pour chaque phrase la valeur du barème (`value`, donnée au lecteur, ignorée à
+l'import). Le gestionnaire y trouve aussi « Exporter le barème (JSON) » : le fichier contient tout le
+paramétrage, référentiel compris, et se réimporte par l'onglet « Versions » dans n'importe quelle
+campagne. Un import ne remplace, dans le brouillon, que les sections que le fichier contient : un
+fichier qui ne porte que la section `referential` met à jour le référentiel d'une campagne déjà
+paramétrée sans toucher à son barème (c'est ainsi qu'une campagne créée avant cette version le
+reçoit).
 
 ### Langage de formules
 
@@ -442,8 +473,9 @@ Si deux gestionnaires partent de la même version, le premier enregistrement l'e
 est refusé avec un message qui le dit, et rien n'est recouvert. Il abandonne son brouillon et
 reprend ses modifications à partir de la version en vigueur.
 
-L'export JSON suivi d'un import redonne un paramétrage identique. Un import remplace le
-brouillon, jamais la version en vigueur : il passe par la simulation comme toute modification.
+L'export JSON suivi d'un import redonne un paramétrage identique. Un import remplace, dans le
+brouillon, les sections que le fichier contient (toutes pour un export complet), jamais la
+version en vigueur : il passe par la simulation comme toute modification.
 
 Le chargement du jeu livré passe par une page de confirmation qui en donne le contenu (rubriques,
 variables, départements) ; tout est écrit en une transaction. Le paramétrage de la campagne
@@ -1965,6 +1997,7 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/calc_runtime_test.php` | Résultats enregistrés au dix-millième et relus à l'identique, trois jeux séparés ; recalcul à l'enregistrement d'une ligne ; recalcul complet appliqué seul avant la déclaration, en attente de confirmation ensuite, écarté, repris après une panne ; rapport ; tâche ad hoc ; 300 agents et 60 000 lignes dans la mémoire par défaut ; recalcul refusé sur une campagne clôturée ; résultats d'un agent dont une ligne a été sautée non réécrits ; OSE mis à disposition comptés au rapport ; barème figé à la validation : recalcul limité au jeu déclaré, jeu validé gardé sur la version figée, gel levé par un retour en vérification sans OSE mis à disposition et maintenu après |
 | `tests/formula_evaluator_test.php` | Opérateurs, fonctions et tables ; chaque erreur de formule et son message ; validation ; détail du calcul ; aucun code exécuté |
 | `tests/config_test.php` | Jeu livré et fixture valides ; formule invalide et référence circulaire refusées avec un message précis ; export JSON puis import identiques ; versions ; enregistrement concurrent refusé ; motif exigé à partir de la déclaration ; campagne clôturée ; brouillon ; reprise ; synthèse et simulation ; chargement du jeu livré résumé avant confirmation ; paramétrage recopié invalide gardé en brouillon ; variables `rubrique_*`, `champ_*`, `circuit_*`, `indicateur_*`, `contexte_*`, `realise_*` et `tc_ete_type` qui ne désignent rien refusées |
+| `tests/referential_test.php` | Phrases du référentiel : valeurs par défaut ; valeur lue dans la variable ou la ligne de table du libellé, à défaut la ligne `*`, sans copie ; rubrique, liste, valeur, variable et ligne introuvables refusées ; jeu livré cohérent (chaque type d'encadrement a sa phrase et sa valeur) ; export puis import JSON et formulaire sans perte ; import partiel qui ne remplace que ses sections ; regroupement par rubrique et gabarit |
 | `tests/agent_test.php` | Dates d'absence lues seulement avec `managehr` ou `verify`, ou par l'agent pour les siennes ; journal sans valeur sensible ; seul le responsable d'un département lit les fiches de ses collègues ; règles de saisie ; filtres, agents sans département, doublons ; reprise ; départements |
 | `tests/import_test.php` | Lecture csv et xlsx ; import du SLE et écarts du rapprochement ; SLE aux colonnes dans le désordre, avec accents et lignes vides ; congé saisi à la main conservé ; erreurs ligne par ligne ; correspondance mémorisée ; double confirmation refusée ; liste des enseignants |
 | `tests/source_types_test.php` | Pour chacun des treize types : gabarit rempli puis redéposé accepté sans correspondance manuelle, fichier valide, colonne obligatoire manquante, date hors période, nom inconnu, doublon, cellules fusionnées, colonnes dans le désordre ; scission d'une ligne à deux types d'heure ; feuilles multiples ; colonnes d'heures de la formation continue ; rôles d'une thèse |

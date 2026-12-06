@@ -66,7 +66,7 @@ if ($itemid !== '' && !$item) {
 $form = new parameter_item_form(null, ['section' => $section, 'content' => $content, 'item' => $itemid,
     'campaignid' => $campaign->id]);
 $defaults = $item ? item_codec::to_form($section, $item) : [];
-if ($item && (in_array($section, config_manager::FORMULA_SECTIONS, true) || $section === 'rules')) {
+if ($item && (in_array($section, config_manager::FORMULA_SECTIONS, true) || in_array($section, ['rules', 'referential'], true))) {
     $defaults['position'] = array_search($itemid, array_column($content[$section], 'id'), true) + 1;
 }
 $form->set_data($defaults + $params + ['item' => $itemid]);
