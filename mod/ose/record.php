@@ -53,9 +53,16 @@ $PAGE->set_url($pageurl, $showdeleted ? ['showdeleted' => 1] : []);
 $PAGE->set_context($context);
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('records', 'mod_ose'));
+$defaultback = $access->own ? new moodle_url('/mod/ose/view.php', ['id' => $cm->id])
+    : new moodle_url('/mod/ose/record.php', $params);
+$returnurl = ose_get_returnurl($defaultback);
+if (optional_param('returnurl', '', PARAM_LOCALURL) !== '') {
+    // La page appelante suit chaque action, pour y revenir à la fin.
+    $pageurl->param('returnurl', $returnurl->out_as_local_url(false));
+}
 
 // Reprise de l'existant : lignes des campagnes versées au dossier (direction).
-if ($action === 'import' && $access->direction && !$access->agent && confirm_sesskey()) {
+if ($action === 'import' && $access->direction && !$access->agent && data_submitted() && confirm_sesskey()) {
     $from = $DB->get_record(
         'ose_campaign',
         ['id' => required_param('fromcampaign', PARAM_INT), 'oseid' => $ose->id],
@@ -66,8 +73,30 @@ if ($action === 'import' && $access->direction && !$access->agent && confirm_ses
     redirect($pageurl, get_string('recordimported', 'mod_ose', $created), null, \core\output\notification::NOTIFY_SUCCESS);
 }
 
-// Validation de toutes les entrées en attente d'une personne (direction).
-if ($action === 'validateall' && $access->agent && $access->direction && confirm_sesskey()) {
+// Validation de toutes les entrées en attente d'une personne (direction) : action en lot, donc
+// précédée d'une confirmation qui annonce combien d'entrées seront validées.
+if ($action === 'validateall' && $access->agent && $access->direction) {
+    $pending = count(array_filter(record_manager::for_person((int) $ose->id, $access->agent, true), [record_manager::class,
+        'is_pending']));
+    if (!$pending) {
+        redirect($pageurl, get_string('recordvalidatedall', 'mod_ose', 0), null, \core\output\notification::NOTIFY_INFO);
+    }
+    if (!optional_param('confirm', 0, PARAM_BOOL) || !data_submitted()) {
+        echo ose_page_header($cm, $context, get_string('records', 'mod_ose'));
+        echo $OUTPUT->confirm(
+            get_string('recordvalidateallconfirm', 'mod_ose', $pending),
+            new single_button(
+                new moodle_url($pageurl, ['action' => 'validateall', 'confirm' => 1, 'sesskey' => sesskey()]),
+                get_string('recordvalidateall', 'mod_ose'),
+                'post',
+                single_button::BUTTON_PRIMARY
+            ),
+            new single_button($pageurl, get_string('cancel'), 'get')
+        );
+        echo $OUTPUT->footer();
+        exit;
+    }
+    require_sesskey();
     $count = record_manager::validate_all($campaign, $access->agent, (int) $USER->id);
     redirect($pageurl, get_string('recordvalidatedall', 'mod_ose', $count), null, \core\output\notification::NOTIFY_SUCCESS);
 }
@@ -78,16 +107,21 @@ if ($access->agent && $recordid && in_array($action, ['delete', 'restore', 'vali
     if (!isset(record_manager::for_person((int) $ose->id, $access->agent, true)[$record->id])) {
         throw new moodle_exception('error:recordlocked', 'mod_ose');
     }
-    if ($action === 'delete' && !optional_param('confirm', 0, PARAM_BOOL)) {
+    if ($action === 'delete' && (!optional_param('confirm', 0, PARAM_BOOL) || !data_submitted())) {
         echo ose_page_header($cm, $context, get_string('records', 'mod_ose'));
         $values = array_filter(array_map('strval', (array) json_decode((string) $record->data, true)), 'strlen');
         echo $OUTPUT->confirm(
             get_string('recorddeleteconfirm', 'mod_ose', s(implode(' · ', array_slice($values, 0, 3)))),
-            new moodle_url($pageurl, ['action' => 'delete', 'recordid' => $record->id, 'confirm' => 1, 'sesskey' => sesskey()]),
-            $pageurl
+            new single_button(new moodle_url($pageurl, ['action' => 'delete', 'recordid' => $record->id, 'confirm' => 1,
+                'sesskey' => sesskey()]), get_string('recorddelete', 'mod_ose'), 'post', single_button::BUTTON_PRIMARY),
+            new single_button($pageurl, get_string('cancel'), 'get')
         );
         echo $OUTPUT->footer();
         exit;
+    }
+    // Toute écriture arrive en POST : un lien suivi (préchargement, historique) ne change rien.
+    if (!data_submitted()) {
+        redirect($pageurl);
     }
     require_sesskey();
     try {
@@ -213,7 +247,7 @@ echo html_writer::tag('p', get_string($access->own ? 'records_help' : 'records_d
 $records = record_manager::for_person((int) $ose->id, $agent, true);
 $pending = count(array_filter($records, [record_manager::class, 'is_pending']));
 if ($access->direction && $pending) {
-    $validateall = new moodle_url($pageurl, ['action' => 'validateall', 'sesskey' => sesskey()]);
+    $validateall = new moodle_url($pageurl, ['action' => 'validateall']);
     echo $OUTPUT->notification(get_string('recordpendingcount', 'mod_ose', $pending), 'warning', false);
     echo html_writer::div(html_writer::link(
         $validateall,
@@ -269,22 +303,23 @@ foreach ($rubrics as $rubricid) {
         } else {
             $by .= ' ' . ose_render_status_badge(get_string('recordvalidated', 'mod_ose'), 'badge-success');
         }
+        // Modifier et supprimer mènent à une page (formulaire, confirmation) ; valider et rétablir
+        // écrivent aussitôt, donc en POST avec la clé de session.
         $actions = [];
+        $posts = '';
         if ($record->state === record_manager::STATE_ACTIVE && record_manager::can_edit($record, $access->direction)) {
             $editparams = $base + ['rubric' => $rubricid, 'recordid' => $record->id];
             $actions[get_string('recordedit', 'mod_ose')] = new moodle_url('/mod/ose/record_edit.php', $editparams);
             $deleteparams = ['action' => 'delete', 'recordid' => $record->id];
             $actions[get_string('recorddelete', 'mod_ose')] = new moodle_url($pageurl, $deleteparams);
             if ($access->direction && record_manager::is_pending($record)) {
-                $validateparams = ['action' => 'validate', 'recordid' => $record->id, 'sesskey' => sesskey()];
-                $actions[get_string('recordvalidate', 'mod_ose')] = new moodle_url($pageurl, $validateparams);
+                $posts .= record_post_button($pageurl, 'validate', (int) $record->id, get_string('recordvalidate', 'mod_ose'));
             }
         } else if ($record->state === record_manager::STATE_DELETED && $access->direction) {
-            $actions[get_string('recordrestore', 'mod_ose')] = new moodle_url($pageurl, ['action' => 'restore',
-                'recordid' => $record->id, 'sesskey' => sesskey()]);
+            $posts .= record_post_button($pageurl, 'restore', (int) $record->id, get_string('recordrestore', 'mod_ose'));
         }
         $row[] = html_writer::span($by, 'small');
-        $row[] = $actions ? ose_render_actions($actions, 'btn btn-sm btn-secondary mr-1 mb-1')
+        $row[] = $actions || $posts ? ($actions ? ose_render_actions($actions, 'btn btn-sm btn-secondary mr-1 mb-1') : '') . $posts
             : html_writer::span(get_string('recordlockedshort', 'mod_ose'), 'small text-muted');
         $table->data[] = $row;
     }
@@ -324,9 +359,26 @@ if (!$history) {
     }
     echo html_writer::div(html_writer::table($table), 'table-responsive');
 }
-$back = $access->own ? new moodle_url('/mod/ose/view.php', ['id' => $cm->id]) : new moodle_url('/mod/ose/record.php', $params);
-echo html_writer::div(html_writer::link($back, get_string('back'), ['class' => 'btn btn-secondary']), 'mt-3');
+echo html_writer::div(html_writer::link($returnurl, get_string('back'), ['class' => 'btn btn-secondary']), 'mt-3');
 echo $OUTPUT->footer();
+
+/**
+ * Bouton d'une action qui écrit aussitôt, envoyé en POST avec la clé de session.
+ *
+ * @param moodle_url $url Page.
+ * @param string $action validate ou restore.
+ * @param int $recordid Entrée.
+ * @param string $label Libellé.
+ * @return string HTML
+ */
+function record_post_button(moodle_url $url, string $action, int $recordid, string $label): string {
+    $html = html_writer::start_tag('form', ['method' => 'post', 'action' => $url->out(false), 'class' => 'd-inline']);
+    $html .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'sesskey', 'value' => sesskey()]);
+    $html .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'action', 'value' => $action]);
+    $html .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'recordid', 'value' => $recordid]);
+    $html .= html_writer::tag('button', $label, ['type' => 'submit', 'class' => 'btn btn-sm btn-secondary mr-1 mb-1']);
+    return $html . html_writer::end_tag('form');
+}
 
 /**
  * Ce qu'un geste a changé : chaque champ, avant → après.

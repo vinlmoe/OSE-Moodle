@@ -16,7 +16,8 @@
 
 /**
  * Changements des sources sur les lignes déjà publiées : l'agent reprend les nouvelles valeurs
- * ou garde les siennes ; la gestion et la vérification en suivent la trace, agent par agent.
+ * ou garde les siennes, ligne par ligne ou toutes à la fois après confirmation ; la gestion et
+ * la vérification en suivent la trace, agent par agent.
  *
  * @package   mod_ose
  * @copyright 2026 Sébastien Lefebvre
@@ -56,8 +57,62 @@ $PAGE->set_url($pageurl);
 $PAGE->set_context($context);
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('linechanges', 'mod_ose'));
+$returnurl = ose_get_returnurl(new moodle_url($own ? '/mod/ose/declaration.php' : '/mod/ose/line_changes.php', $params));
+if (optional_param('returnurl', '', PARAM_LOCALURL) !== '') {
+    // La page appelante suit chaque action, pour y revenir à la fin.
+    $pageurl->param('returnurl', $returnurl->out_as_local_url(false));
+}
 
-if ($own && in_array($action, ['apply', 'keep'], true) && confirm_sesskey()) {
+// Décision en lot : « reprendre » ne vise que les valeurs changées (une ligne retirée de la source
+// n'a rien à reprendre) ; « garder » vaut pour tous les changements en attente.
+if ($own && in_array($action, ['applyall', 'keepall'], true)) {
+    $pending = [];
+    foreach (source_changes::for_agent((int) $campaign->id, (int) $agent->id, true) as $change) {
+        $line = $DB->get_record('ose_line', ['id' => $change->lineid], 'id, rubric');
+        if (!$line || in_array($line->rubric, $access->hidden, true)) {
+            continue;
+        }
+        if ($action === 'keepall' || $change->kind === source_changes::KIND_CHANGED) {
+            $pending[] = (int) $change->id;
+        }
+    }
+    if (!$pending) {
+        redirect($pageurl, get_string('linechanges_none', 'mod_ose'), null, \core\output\notification::NOTIFY_INFO);
+    }
+    if (!optional_param('confirm', 0, PARAM_BOOL) || !data_submitted()) {
+        echo ose_page_header($cm, $context, get_string('linechanges', 'mod_ose'));
+        echo $OUTPUT->confirm(
+            get_string('linechange_' . $action . 'confirm', 'mod_ose', count($pending)),
+            new single_button(
+                new moodle_url($pageurl, ['action' => $action, 'confirm' => 1, 'sesskey' => sesskey()]),
+                get_string('linechange_' . $action, 'mod_ose'),
+                'post',
+                single_button::BUTTON_PRIMARY
+            ),
+            new single_button($pageurl, get_string('cancel'), 'get')
+        );
+        echo $OUTPUT->footer();
+        die();
+    }
+    require_sesskey();
+    // Chaque changement est décidé pour lui-même, sous le verrou de l'agent : un changement déjà
+    // tranché ailleurs (autre onglet) est compté à part, sans bloquer les autres.
+    $done = 0;
+    $failed = 0;
+    foreach ($pending as $changeid) {
+        try {
+            source_changes::decide($campaign, $changeid, $action === 'applyall', (int) $USER->id);
+            $done++;
+        } catch (moodle_exception $error) {
+            $failed++;
+        }
+    }
+    $result = (object) ['done' => $done, 'failed' => $failed];
+    redirect($pageurl, get_string('linechange_' . $action . 'done', 'mod_ose', $result), null, $failed
+        ? \core\output\notification::NOTIFY_WARNING : \core\output\notification::NOTIFY_SUCCESS);
+}
+
+if ($own && in_array($action, ['apply', 'keep'], true) && data_submitted() && confirm_sesskey()) {
     try {
         source_changes::decide($campaign, required_param('changeid', PARAM_INT), $action === 'apply', (int) $USER->id);
         $done = get_string('linechange_' . ($action === 'apply' ? 'applied' : 'kept') . 'done', 'mod_ose');
@@ -120,6 +175,19 @@ if (!$own) {
 if (!$changes) {
     echo $OUTPUT->notification(get_string('linechanges_none', 'mod_ose'), 'info', false);
 }
+$pendingcount = count(array_filter($changes, static function (stdClass $change): bool {
+    return $change->state === source_changes::STATE_PENDING;
+}));
+if ($own && $pendingcount > 1) {
+    // Plusieurs changements en attente : on les tranche tous d'un geste, après confirmation.
+    echo html_writer::div(
+        html_writer::link(new moodle_url($pageurl, ['action' => 'applyall']), get_string('linechange_applyall', 'mod_ose'), [
+            'class' => 'btn btn-secondary mr-1 mb-1']) .
+        html_writer::link(new moodle_url($pageurl, ['action' => 'keepall']), get_string('linechange_keepall', 'mod_ose'), [
+            'class' => 'btn btn-secondary mr-1 mb-1']),
+        'mb-3'
+    );
+}
 $lines = $changes ? $DB->get_records_list('ose_line', 'id', array_unique(array_column($changes, 'lineid'))) : [];
 // En attente d'abord, puis l'historique des décisions.
 usort($changes, static function (stdClass $a, stdClass $b): int {
@@ -166,13 +234,14 @@ foreach ($changes as $change) {
         } else {
             $buttons .= line_change_button($pageurl, 'keep', (int) $change->id, get_string('linechange_noted', 'mod_ose'));
         }
-        $lineurl = new moodle_url('/mod/ose/declaration_line.php', $params + ['lineid' => $line->id]);
+        $lineurl = new moodle_url('/mod/ose/declaration_line.php', $params + ['lineid' => $line->id,
+            'returnurl' => $pageurl->out_as_local_url(false)]);
         $buttons .= html_writer::link($lineurl, get_string('linechange_openline', 'mod_ose'), ['class' => 'btn btn-sm btn-link']);
         $html .= html_writer::div($buttons);
     }
     echo $OUTPUT->box($html, 'generalbox ose-line-change');
 }
-$back = $own ? new moodle_url('/mod/ose/declaration.php', $params) : new moodle_url('/mod/ose/line_changes.php', $params);
+$back = $returnurl;
 echo html_writer::div(html_writer::link($back, get_string('back'), ['class' => 'btn btn-secondary']), 'mt-3');
 echo $OUTPUT->footer();
 
