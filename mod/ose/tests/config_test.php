@@ -562,4 +562,65 @@ final class config_test extends \advanced_testcase {
             + item_codec::to_form('rubrics', $content['rubrics'][0]);
         $this->assertArrayHasKey('itemid', $form->validation($data, []));
     }
+
+    /**
+     * L'aide des formules a une fiche par fonction de l'interpréteur, avec ses arguments, sa
+     * description et son exemple ; et chaque exemple est une formule que l'analyseur lit.
+     */
+    public function test_formula_help_covers_every_function(): void {
+        $strings = get_string_manager();
+        $cards = \mod_ose\output\formula_help::functions();
+        $this->assertCount(count(\mod_ose\local\calc\interpreter::FUNCTIONS), $cards);
+        foreach (array_keys(\mod_ose\local\calc\interpreter::FUNCTIONS) as $name) {
+            foreach (['args', 'desc', 'example'] as $part) {
+                $this->assertTrue($strings->string_exists('formulafn_' . $name . '_' . $part, 'mod_ose'), $name . ' ' . $part);
+            }
+        }
+        $this->assertSame(get_string('formulafnarity_exact', 'mod_ose', 3), $cards[0]['arity']);
+        $this->assertSame(get_string('formulafnarity_atleast', 'mod_ose', 1), \mod_ose\output\formula_help::arity(1, null));
+        foreach ($cards as $card) {
+            $trace = (new formula_evaluator())->trace($card['example'], new \mod_ose\local\calc\scope());
+            $this->assertStringNotContainsString('syntax', (string) $trace->error, $card['example']);
+        }
+    }
+
+    /**
+     * Essai sur une ligne réelle : les valeurs de l'agent et de la ligne sont recopiées dans les
+     * valeurs d'exemple, et les agrégats lisent les lignes de l'agent comme le calcul.
+     */
+    public function test_formula_bench_on_real_line(): void {
+        $content = $this->generator->config_fixture();
+        $this->generator->create_config($this->campaign, $content);
+        $agent = $this->generator->create_agent($this->campaign, ['status' => 'EC', 'quota' => 80]);
+        $line = $this->generator->create_declaration_line($this->campaign, $agent, ['type_seance' => 'Magistral',
+            'heures' => 3], 'seances_demo');
+        $this->generator->create_declaration_line(
+            $this->campaign,
+            $agent,
+            ['type_seance' => 'Dirigé', 'heures' => 2],
+            'seances_demo'
+        );
+
+        $examples = \mod_ose\local\config\formula_bench::examples($content, $agent, $line);
+        $values = \mod_ose\local\config\formula_bench::parse_examples($examples);
+        $this->assertSame('EC', $values['statut']);
+        $this->assertEquals(80, $values['quotite']);
+        $this->assertEquals(3, $values['heures']);
+        $this->assertSame('seances_demo', $values['rubrique']);
+        $this->assertEquals(6, $values['eqtd']);
+
+        $evaluator = new formula_evaluator();
+        $scope = \mod_ose\local\config\formula_bench::scope($content, $values, $agent);
+        $this->assertEquals(6, $evaluator->trace('heures * coef_demo', $scope)->value);
+        // Les agrégats voient les deux lignes de l'agent.
+        $this->assertEquals(10, $evaluator->trace('SOMME("eqtd")', $scope)->value);
+        $this->assertEquals(1, $evaluator->trace('NOMBRE("type_seance"; "Dirigé")', $scope)->value);
+        // Une valeur modifiée à la main l'emporte, pour essayer un cas.
+        $scope = \mod_ose\local\config\formula_bench::scope($content, ['heures' => 5] + $values, $agent);
+        $this->assertEquals(10, $evaluator->trace('heures * coef_demo', $scope)->value);
+        $this->assertSame(
+            ['x' => true, 'y' => false, 'z' => 'texte'],
+            \mod_ose\local\config\formula_bench::parse_examples("x = VRAI\ny = faux\nz = texte\nsans signe")
+        );
+    }
 }

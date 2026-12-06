@@ -108,7 +108,7 @@ if ($item) {
     }
 }
 if ($section === 'rubrics' || in_array($section, config_manager::FORMULA_SECTIONS, true)) {
-    echo ose_render_formula_help(item_codec::available($content, $section, $item));
+    echo $OUTPUT->render(new \mod_ose\output\formula_help(item_codec::available($content, $section, $item)));
 }
 $form->display();
 echo $OUTPUT->footer();
