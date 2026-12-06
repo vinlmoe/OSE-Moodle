@@ -415,6 +415,126 @@ class config_manager {
     }
 
     /**
+     * Différences entre deux paramétrages, avec pour chaque élément modifié les valeurs qui
+     * changent : formule, valeur, ligne de table, valeur de liste… L'administrateur voit ainsi
+     * « 1,5 → 1,6 » et non seulement « modifié ».
+     *
+     * @param array $old Ancien.
+     * @param array $new Nouveau.
+     * @return array diff(), chaque entrée complétée de details : [['field', 'old', 'new']] (texte, vide
+     *      quand la valeur n'existe pas de ce côté).
+     */
+    public static function describe_changes(array $old, array $new): array {
+        $changes = self::diff($old, $new);
+        foreach ($changes as &$change) {
+            $section = $change['section'];
+            if (in_array($section, ['label', 'departments'], true)) {
+                $before = self::flatten_value($section, $old[$section] ?? '');
+                $after = self::flatten_value($section, $new[$section] ?? '');
+            } else if ($change['id'] === '*') {
+                $before = ['order' => implode(', ', array_column($old[$section] ?? [], 'id'))];
+                $after = ['order' => implode(', ', array_column($new[$section] ?? [], 'id'))];
+            } else {
+                $itembefore = self::get_item($old, $section, $change['id']);
+                $itemafter = self::get_item($new, $section, $change['id']);
+                $before = $itembefore ? self::flatten_item($itembefore) : [];
+                $after = $itemafter ? self::flatten_item($itemafter) : [];
+            }
+            $change['details'] = [];
+            foreach (array_keys($before + $after) as $field) {
+                $from = $before[$field] ?? '';
+                $to = $after[$field] ?? '';
+                if ($from !== $to) {
+                    $change['details'][] = ['field' => (string) $field, 'old' => $from, 'new' => $to];
+                }
+            }
+        }
+        unset($change);
+        return $changes;
+    }
+
+    /**
+     * Élément du paramétrage mis à plat : un champ par valeur comparable.
+     *
+     * @param array $item Élément normalisé.
+     * @return string[] Champ (« rows[EC].value », « caps[plafond].formula »…) => valeur écrite.
+     */
+    public static function flatten_item(array $item): array {
+        $flat = [];
+        foreach ($item as $field => $value) {
+            if ($field === 'id') {
+                continue;
+            }
+            $flat += self::flatten_value((string) $field, $value);
+        }
+        return $flat;
+    }
+
+    /**
+     * Une valeur mise à plat : les listes de valeurs simples restent une ligne, les suites
+     * d'objets (lignes de table, champs, plafonds) se détaillent par identifiant ou par clé.
+     *
+     * @param string $field Nom du champ.
+     * @param mixed $value Valeur.
+     * @return string[]
+     */
+    private static function flatten_value(string $field, $value): array {
+        if (!is_array($value)) {
+            return [$field => is_bool($value) ? get_string($value ? 'yes' : 'no') : self::format_scalar($value)];
+        }
+        $scalars = array_filter($value, static function ($element): bool {
+            return !is_array($element);
+        });
+        if (count($scalars) === count($value)) {
+            return [$field => implode(' · ', array_map([self::class, 'format_scalar'], $value))];
+        }
+        $flat = [];
+        foreach (array_values($value) as $index => $element) {
+            $element = (array) $element;
+            if (isset($element['id']) && $element['id'] !== '') {
+                $key = $element['id'];
+            } else if (isset($element['keys'])) {
+                $key = implode(' ' . self::COLUMN_SEPARATOR . ' ', (array) $element['keys']);
+            } else if (isset($element['name'])) {
+                $key = $element['name'];
+            } else {
+                $key = (string) ($index + 1);
+            }
+            foreach ($element as $subfield => $subvalue) {
+                if (in_array($subfield, ['id', 'keys'], true)) {
+                    continue;
+                }
+                foreach (self::flatten_value((string) $subfield, $subvalue) as $name => $text) {
+                    $flat[$field . '[' . $key . '].' . $name] = $text;
+                }
+            }
+        }
+        return $flat;
+    }
+
+    /**
+     * Recopie une version dans le brouillon d'un gestionnaire, pour la restaurer : rien n'est
+     * appliqué, la restauration repasse par la simulation et le motif comme toute version. Un
+     * brouillon en cours est remplacé ; il part de la version en vigueur.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param int $userid Gestionnaire.
+     * @param int $version Version à restaurer.
+     * @return array Contenu recopié.
+     */
+    public static function restore_to_draft(\stdClass $campaign, int $userid, int $version): array {
+        global $DB;
+
+        campaign_manager::require_not_closed($campaign);
+        $content = self::content((int) $campaign->id, $version);
+        $transaction = $DB->start_delegated_transaction();
+        self::discard_draft((int) $campaign->id, $userid);
+        self::save_draft($campaign, $userid, $content);
+        $transaction->allow_commit();
+        return $content;
+    }
+
+    /**
      * Enregistre une nouvelle version du paramétrage.
      *
      * Refusée si le contenu est fautif, s'il ne change rien, si une autre version a paru depuis

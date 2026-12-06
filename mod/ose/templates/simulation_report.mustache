@@ -1,0 +1,95 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_ose/simulation_report
+
+    Rapport de la simulation d'une version du paramétrage : chiffres d'ensemble, agents aux plus
+    forts écarts, écart par indicateur.
+
+    Context variables required for this template:
+    * summary - Chiffres d'ensemble : label, value.
+    * nothing - Vrai si aucun agent n'est touché.
+    * hastop, top - Agents aux plus forts écarts : name, lines, linediff, results, max.
+    * hasindicators, indicators - Un écart par indicateur : kind, period, indicator, count, diff, max, maxname.
+
+    Example context (json):
+    {
+        "summary": [{"label": "Agents included", "value": "12"}],
+        "nothing": false,
+        "hastop": true,
+        "top": [{"name": "Hébrard Élodie", "lines": 3, "linediff": "2,5", "results": 4, "max": "Total (Current year): 2,5"}],
+        "hasindicators": true,
+        "indicators": [{"kind": "Declared", "period": "Current year", "indicator": "Total", "count": 2, "diff": "3",
+            "max": "2,5", "maxname": "Hébrard Élodie"}]
+    }
+}}
+<table class="generaltable w-auto">
+    <tbody>
+        {{#summary}}
+        <tr><th scope="row">{{label}}</th><td>{{value}}</td></tr>
+        {{/summary}}
+    </tbody>
+</table>
+{{#nothing}}
+<div class="alert alert-info">{{#str}}configsim_nothing, mod_ose{{/str}}</div>
+{{/nothing}}
+{{#hastop}}
+<h4>{{#str}}configsim_top, mod_ose{{/str}}</h4>
+<div class="table-responsive">
+    <table class="generaltable">
+        <thead>
+            <tr>
+                <th scope="col">{{#str}}agent, mod_ose{{/str}}</th>
+                <th scope="col">{{#str}}configsim_agentlines, mod_ose{{/str}}</th>
+                <th scope="col">{{#str}}configsim_agentlinediff, mod_ose{{/str}}</th>
+                <th scope="col">{{#str}}configsim_agentresults, mod_ose{{/str}}</th>
+                <th scope="col">{{#str}}configsim_agentmax, mod_ose{{/str}}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{#top}}
+            <tr><td>{{name}}</td><td>{{lines}}</td><td>{{linediff}}</td><td>{{results}}</td><td>{{max}}</td></tr>
+            {{/top}}
+        </tbody>
+    </table>
+</div>
+{{/hastop}}
+{{#hasindicators}}
+<h4>{{#str}}configsim_indicators, mod_ose{{/str}}</h4>
+<div class="table-responsive">
+    <table class="generaltable">
+        <thead>
+            <tr>
+                <th scope="col">{{#str}}configsim_kind, mod_ose{{/str}}</th>
+                <th scope="col">{{#str}}recalcperiod, mod_ose{{/str}}</th>
+                <th scope="col">{{#str}}summaryindicator, mod_ose{{/str}}</th>
+                <th scope="col">{{#str}}configsim_indicatorcount, mod_ose{{/str}}</th>
+                <th scope="col">{{#str}}configsim_indicatordiff, mod_ose{{/str}}</th>
+                <th scope="col">{{#str}}configsim_indicatormax, mod_ose{{/str}}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{#indicators}}
+            <tr>
+                <td>{{kind}}</td><td>{{period}}</td><td>{{indicator}}</td><td>{{count}}</td><td>{{diff}}</td>
+                <td>{{max}} ({{maxname}})</td>
+            </tr>
+            {{/indicators}}
+        </tbody>
+    </table>
+</div>
+{{/hasindicators}}

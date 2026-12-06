@@ -16,8 +16,10 @@
 
 namespace mod_ose;
 
+use mod_ose\local\agent_manager;
 use mod_ose\local\calc\agent_calculator;
 use mod_ose\local\calc\formula_evaluator;
+use mod_ose\local\calc\simulator;
 use mod_ose\local\campaign_manager;
 use mod_ose\local\config\config_manager;
 use mod_ose\local\config\config_validator;
@@ -34,6 +36,7 @@ use mod_ose\local\config\item_codec;
  * @covers    \mod_ose\local\config\config_validator
  * @covers    \mod_ose\local\config\item_codec
  * @covers    \mod_ose\local\calc\agent_calculator
+ * @covers    \mod_ose\local\calc\simulator
  */
 final class config_test extends \advanced_testcase {
     /** @var \stdClass Instance du module. */
@@ -373,15 +376,114 @@ final class config_test extends \advanced_testcase {
         );
 
         // La base des « EC » passe de 100 à 120 : un seul agent inclus est touché, sur deux indicateurs.
+        $this->generator->create_config($this->campaign, $content);
+        foreach (agent_manager::get_list($this->campaign->id) as $agent) {
+            $this->generator->create_declaration_line(
+                $this->campaign,
+                $agent,
+                ['type_seance' => 'Dirigé', 'heures' => 1],
+                'seances_demo'
+            );
+        }
         $new = $content;
         $new['tables'][0]['rows'][0]['value'] = 120;
-        $report = agent_calculator::simulate($evaluator, $this->campaign->id, $content, $new);
-        $this->assertSame(2, $report->agents);
-        $this->assertSame(1, $report->agentschanged);
-        $this->assertSame(2, $report->valueschanged);
-        $this->assertEqualsWithDelta(30, $report->totaldiff, 0.000001);
+        $report = simulator::run($this->campaign->id, $content, $new);
+        $this->assertSame(2, $report['agents']);
+        $this->assertSame(1, $report['agentschanged']);
+        $this->assertSame(0, $report['lineschanged']);
+        $indicators = array_column($report['indicators'], null, 'item');
+        $this->assertSame(1, $indicators['obligation_demo']['count']);
+        // Obligation : 100 × 50 % → 120 × 50 % ; chaque indicateur garde son propre écart.
+        $this->assertSame('10.0000', $indicators['obligation_demo']['diff']);
+        $this->assertSame('20.0000', $indicators['double_demo']['diff']);
 
-        $same = agent_calculator::simulate($evaluator, $this->campaign->id, $content, $content);
-        $this->assertSame(0, $same->agentschanged);
+        $same = simulator::run($this->campaign->id, $content, $content);
+        $this->assertSame(0, $same['agentschanged']);
+    }
+
+    /**
+     * La simulation compte les lignes de déclaration : un coefficient changé dans la formule d'une
+     * rubrique déplace l'eqTD de chaque ligne, que la page annonce avant l'enregistrement. Rien
+     * n'est écrit, et la simulation annonce ce que le recalcul fera ensuite.
+     */
+    public function test_simulation_counts_declaration_lines(): void {
+        global $DB;
+
+        $content = $this->generator->config_fixture();
+        $this->generator->create_config($this->campaign, $content);
+        $ec = $this->generator->create_agent($this->campaign, ['status' => 'EC', 'lastname' => 'Hébrard']);
+        $prag = $this->generator->create_agent($this->campaign, ['status' => 'PRAG', 'lastname' => 'Vasseur']);
+        $this->generator->create_agent($this->campaign, ['status' => 'EC', 'lastname' => 'Marchand']);
+        foreach ([[$ec, 3], [$ec, 2], [$prag, 1]] as [$agent, $hours]) {
+            $this->generator->create_declaration_line($this->campaign, $agent, ['type_seance' => 'Magistral',
+                'heures' => $hours], 'seances_demo');
+        }
+        $stored = $DB->get_records_menu('ose_line', [], 'id', 'id, eqtd');
+
+        // Le coefficient passe de 2 à 2,5 : toutes les lignes bougent, de 0,5 h par heure.
+        $new = $content;
+        $new['variables'][0]['value'] = 2.5;
+        $report = simulator::run($this->campaign->id, $content, $new);
+        $this->assertSame(3, $report['agents']);
+        $this->assertSame(2, $report['agentschanged']);
+        $this->assertSame(3, $report['lineschanged']);
+        $this->assertSame('3.0000', $report['linediff']);
+        $this->assertGreaterThan(0, $report['resultschanged']);
+        // Le plus fort écart en tête : 5 heures × 0,5.
+        $this->assertSame((int) $ec->id, $report['top'][0]['agentid']);
+        $this->assertSame('2.5000', $report['top'][0]['linediff']);
+        $this->assertSame((int) $prag->id, $report['top'][1]['agentid']);
+        // À blanc : rien n'a changé en base.
+        $this->assertEquals($stored, $DB->get_records_menu('ose_line', [], 'id', 'id, eqtd'));
+
+        // Le recalcul confirme ce que la simulation annonçait.
+        config_manager::save_version($this->campaign, $new, config_manager::current_version($this->campaign->id), 'Coef');
+        $run = \mod_ose\local\calc\recalc_manager::start($this->campaign->id, 0, true);
+        \mod_ose\local\calc\recalc_manager::execute((int) $run->id);
+        $run = $DB->get_record('ose_recalc_run', ['id' => $run->id]);
+        $this->assertSame(3, json_decode($run->report, true)['lineschanged']);
+    }
+
+    /**
+     * Une version mal faite se défait : la version restaurée devient le brouillon, part de la
+     * version en vigueur, et ne s'applique qu'en passant par l'enregistrement (simulation, motif).
+     * Les changements se lisent valeur par valeur.
+     */
+    public function test_restore_version_and_describe_changes(): void {
+        global $USER;
+
+        $content = $this->generator->config_fixture();
+        $this->generator->create_config($this->campaign, $content);
+        $new = $content;
+        $new['variables'][0]['value'] = 2.5;
+        $new['tables'][0]['rows'][0]['value'] = 120;
+        $new['lists'][0]['values'][] = 'Pratique';
+        $this->generator->create_config($this->campaign, $new);
+        $this->assertSame(2, config_manager::current_version($this->campaign->id));
+
+        $details = [];
+        foreach (config_manager::describe_changes($content, $new) as $change) {
+            foreach ($change['details'] as $detail) {
+                $details[$change['id'] . ':' . $detail['field']] = [$detail['old'], $detail['new']];
+            }
+        }
+        $this->assertSame(['2', '2' . get_string('decsep', 'langconfig') . '5'], $details['coef_demo:value']);
+        $this->assertSame(['100', '120'], $details['base_demo:rows[EC].value']);
+        $this->assertSame(['Magistral · Dirigé', 'Magistral · Dirigé · Pratique'], $details['types_demo:values']);
+
+        // Un brouillon en cours est remplacé par la version restaurée.
+        config_manager::save_draft($this->campaign, $USER->id, config_manager::delete_item($new, 'lists', 'presence_demo'));
+        config_manager::restore_to_draft($this->campaign, $USER->id, 1);
+        [$draft, $base, $isdraft] = config_manager::working($this->campaign->id, $USER->id);
+        $this->assertTrue($isdraft);
+        $this->assertSame(2, $base);
+        $this->assertSame(config_manager::content($this->campaign->id, 1), $draft);
+        // Rien n'est appliqué avant l'enregistrement.
+        $this->assertSame(2, config_manager::current_version($this->campaign->id));
+
+        $version = config_manager::save_version($this->campaign, $draft, $base, 'Retour à la version 1');
+        $this->assertEquals(3, $version->version);
+        $this->assertSame(config_manager::content($this->campaign->id, 1), config_manager::content($this->campaign->id));
+        $this->assertFalse(config_manager::working($this->campaign->id, $USER->id)[2]);
     }
 }

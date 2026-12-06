@@ -53,9 +53,10 @@ class agent_manager {
     }
 
     /**
-     * Dit si une personne peut lire la fiche d'un agent : la RH, le gestionnaire de la campagne et
-     * le validateur lisent toutes les fiches ; l'agent lit la sienne ; entre collègues, seul le
-     * responsable d'un département lit celles des agents de ce département.
+     * Dit si une personne peut lire la fiche d'un agent : la RH, le gestionnaire de la campagne, le
+     * validateur et la direction (lecture de toutes les déclarations) lisent toutes les fiches ;
+     * l'agent lit la sienne ; entre collègues, seul le responsable d'un département lit celles des
+     * agents de ce département.
      *
      * @param \context_module $context Contexte de l'activité.
      * @param \stdClass $agent Agent.
@@ -66,7 +67,10 @@ class agent_manager {
         if ((int) ($agent->userid ?? 0) === $userid && $userid > 0) {
             return true;
         }
-        if (has_any_capability(['mod/ose:managehr', 'mod/ose:managecampaign', 'mod/ose:verify'], $context, $userid)) {
+        // La direction lit tout, agents sans département compris : sa capacité suffit, sans passer
+        // par un département qu'un agent n'a pas toujours.
+        $readers = ['mod/ose:managehr', 'mod/ose:managecampaign', 'mod/ose:verify', 'mod/ose:viewall'];
+        if (has_any_capability($readers, $context, $userid)) {
             return true;
         }
         return !empty($agent->deptid) && responsibility::can_view_department($context, (int) $agent->deptid, $userid);

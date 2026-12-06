@@ -203,45 +203,4 @@ class agent_calculator {
         }
         return $ordered;
     }
-
-    /**
-     * Simule un changement de paramétrage sur une campagne : combien de résultats il déplace.
-     *
-     * Seuls les indicateurs de synthèse calculables entrent dans le compte ; ceux qui dépendent
-     * de lignes de déclaration les rejoindront quand elles existeront.
-     *
-     * @param evaluator $evaluator Interpréteur.
-     * @param int $campaignid Campagne.
-     * @param array $old Paramétrage en vigueur.
-     * @param array $new Paramétrage envisagé.
-     * @return \stdClass agents, agentschanged, lineschanged, valueschanged, totaldiff.
-     */
-    public static function simulate(evaluator $evaluator, int $campaignid, array $old, array $new): \stdClass {
-        global $DB;
-
-        $report = (object) ['agents' => 0, 'agentschanged' => 0, 'lineschanged' => 0, 'valueschanged' => 0, 'totaldiff' => 0.0];
-        $agents = $DB->get_recordset('ose_agent', ['campaignid' => $campaignid, 'included' => 1]);
-        foreach ($agents as $agent) {
-            $report->agents++;
-            $before = self::synthesis($evaluator, $old, $agent);
-            $after = self::synthesis($evaluator, $new, $agent);
-            $changed = false;
-            foreach ($after + $before as $id => $unused) {
-                $from = $before[$id] ?? null;
-                $to = $after[$id] ?? null;
-                if (is_numeric($from) || is_numeric($to)) {
-                    $diff = round((float) $to - (float) $from, 4);
-                    if ($diff != 0) {
-                        $report->valueschanged++;
-                        $report->totaldiff += $diff;
-                        $changed = true;
-                    }
-                }
-            }
-            $report->agentschanged += $changed ? 1 : 0;
-        }
-        $agents->close();
-        $report->totaldiff = round($report->totaldiff, 4);
-        return $report;
-    }
 }

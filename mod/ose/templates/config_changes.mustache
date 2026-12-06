@@ -1,0 +1,69 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_ose/config_changes
+
+    Changements entre deux paramétrages : élément, nature du changement et valeurs, ancienne puis
+    nouvelle.
+
+    Context variables required for this template:
+    * hasrows - Vrai s'il y a au moins un changement.
+    * rows - Changements : section (nom de la section), id (identifiant de l'élément, vide pour la
+      section entière), change (nature du changement), hasdetails, details (field, old, new).
+
+    Example context (json):
+    {
+        "hasrows": true,
+        "rows": [
+            {"section": "Tables", "id": "coef_type_heure", "change": "modified", "hasdetails": true,
+             "details": [{"field": "rows[CM].value", "old": "1,5", "new": "1,6"}]}
+        ]
+    }
+}}
+{{#hasrows}}
+<div class="table-responsive">
+    <table class="generaltable ose-config-changes">
+        <thead>
+            <tr>
+                <th scope="col">{{#str}}configsection, mod_ose{{/str}}</th>
+                <th scope="col">{{#str}}configid, mod_ose{{/str}}</th>
+                <th scope="col">{{#str}}configchange, mod_ose{{/str}}</th>
+                <th scope="col">{{#str}}configchangedetails, mod_ose{{/str}}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{#rows}}
+            <tr>
+                <td>{{section}}</td>
+                <td>{{#id}}<code>{{id}}</code>{{/id}}{{^id}}–{{/id}}</td>
+                <td>{{change}}</td>
+                <td>
+                    {{#hasdetails}}
+                    <ul class="list-unstyled mb-0">
+                        {{#details}}
+                        <li><code>{{field}}</code> : {{old}} → {{new}}</li>
+                        {{/details}}
+                    </ul>
+                    {{/hasdetails}}
+                    {{^hasdetails}}–{{/hasdetails}}
+                </td>
+            </tr>
+            {{/rows}}
+        </tbody>
+    </table>
+</div>
+{{/hasrows}}

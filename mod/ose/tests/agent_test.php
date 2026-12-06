@@ -155,6 +155,22 @@ final class agent_test extends \advanced_testcase {
     }
 
     /**
+     * La direction (mod/ose:viewall) lit toutes les fiches, y compris celle d'un agent sans
+     * département, qu'aucun responsable ne couvre ; elle ne lit pas pour autant les dates
+     * d'absence.
+     */
+    public function test_viewall_reads_agent_without_department(): void {
+        $direction = $this->user_with('mod/ose:viewall');
+        $orphan = $this->generator->create_agent($this->campaign, ['lastname' => 'Vasseur', 'onleave' => 1,
+            'leavestart' => make_timestamp(2026, 3, 2)]);
+        $this->assertEmpty($orphan->deptid);
+
+        $this->assertTrue(agent_manager::can_view($this->context, $orphan, $direction->id));
+        $this->assertFalse(agent_manager::can_view_sensitive($this->context, $orphan, $direction->id));
+        $this->assertObjectNotHasProperty('leavestart', agent_manager::for_reader($this->context, $orphan, $direction->id));
+    }
+
+    /**
      * Le journal dit quels champs ont changé, jamais les dates d'absence.
      */
     public function test_log_has_no_sensitive_value(): void {

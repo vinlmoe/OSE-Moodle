@@ -89,8 +89,68 @@ class mission_manager {
         global $DB;
 
         campaign_manager::require_not_closed($campaign);
+        // La mission et ses affectations partent ensemble : une panne entre les deux ne laisse ni
+        // affectation orpheline ni mission vidée de ses agents.
+        $transaction = $DB->start_delegated_transaction();
         $DB->delete_records('ose_mission_agent', ['campaignid' => $campaign->id, 'missionid' => $missionid]);
         $DB->delete_records('ose_mission', ['campaignid' => $campaign->id, 'id' => $missionid]);
+        $transaction->allow_commit();
+    }
+
+    /**
+     * Nombre d'affectations d'une mission, annoncé avant sa suppression.
+     *
+     * @param int $campaignid Campagne.
+     * @param int $missionid Mission.
+     * @return int
+     */
+    public static function count_assignments(int $campaignid, int $missionid): int {
+        global $DB;
+        return $DB->count_records('ose_mission_agent', ['campaignid' => $campaignid, 'missionid' => $missionid]);
+    }
+
+    /**
+     * Copie dans une nouvelle campagne le catalogue des missions d'une autre et les affectations
+     * des agents repris. À appeler dans la transaction qui crée la campagne : la copie des agents
+     * est déjà faite et donne la correspondance.
+     *
+     * @param \stdClass $campaign Nouvelle campagne.
+     * @param \stdClass $previous Campagne reprise.
+     * @param int[] $agentmap Ancien identifiant d'agent => nouvel identifiant (vide : catalogue seul).
+     * @param int $userid Auteur.
+     * @return int Nombre de missions copiées.
+     */
+    public static function copy_catalogue(\stdClass $campaign, \stdClass $previous, array $agentmap, int $userid): int {
+        global $DB;
+
+        $now = time();
+        $map = [];
+        foreach (self::missions((int) $previous->id) as $mission) {
+            $oldid = (int) $mission->id;
+            unset($mission->id);
+            $mission->campaignid = $campaign->id;
+            $mission->usermodified = $userid;
+            $mission->timecreated = $now;
+            $mission->timemodified = $now;
+            $map[$oldid] = (int) $DB->insert_record('ose_mission', $mission);
+        }
+        $rs = $DB->get_recordset('ose_mission_agent', ['campaignid' => $previous->id], 'id');
+        foreach ($rs as $assignment) {
+            // Un agent non repris perd son affectation : elle désignerait une fiche de l'an passé.
+            if (!isset($map[(int) $assignment->missionid]) || !isset($agentmap[(int) $assignment->agentid])) {
+                continue;
+            }
+            unset($assignment->id);
+            $assignment->campaignid = $campaign->id;
+            $assignment->missionid = $map[(int) $assignment->missionid];
+            $assignment->agentid = $agentmap[(int) $assignment->agentid];
+            $assignment->usermodified = $userid;
+            $assignment->timecreated = $now;
+            $assignment->timemodified = $now;
+            $DB->insert_record('ose_mission_agent', $assignment);
+        }
+        $rs->close();
+        return count($map);
     }
 
     /**
