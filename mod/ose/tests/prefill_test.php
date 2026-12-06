@@ -762,7 +762,8 @@ final class prefill_test extends \advanced_testcase {
 
         // Dans tout le module, seules la publication et la restauration d'une sauvegarde créent des
         // lignes initiales ; la suppression d'une instance et l'effacement des données personnelles
-        // les suppriment ; le calcul des résultats et la vérification les lisent ; rien ne les modifie.
+        // les suppriment ; le calcul des résultats, la vérification et l'avancement des tableaux de bord
+        // les lisent ; rien ne les modifie.
         $mentions = [];
         $root = $CFG->dirroot . '/mod/ose';
         $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS));
@@ -775,7 +776,8 @@ final class prefill_test extends \advanced_testcase {
         }
         sort($mentions);
         $this->assertSame(['backup/moodle2/backup_ose_stepslib.php', 'backup/moodle2/restore_ose_stepslib.php',
-            'classes/local/calc/result_store.php', 'classes/local/notification/mailer.php', 'classes/local/prefill/publisher.php',
+            'classes/local/calc/result_store.php', 'classes/local/notification/mailer.php', 'classes/local/output/dashboard.php',
+            'classes/local/prefill/publisher.php',
             'classes/local/verification/verification_manager.php', 'classes/local/verification/verification_view.php',
             'classes/privacy/provider.php', 'db/upgrade.php', 'lib.php'], $mentions);
         $update = '/(update_record|set_field\w*|execute)\(\s*[\'"]?(UPDATE\s+\{)?ose_line_initial/i';
