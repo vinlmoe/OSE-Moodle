@@ -16,8 +16,8 @@
 
 /**
  * Mise à disposition des OSE individuels validés, pour un département ou l'établissement : page
- * de confirmation, puis une mise à disposition et une notification par agent et par version des
- * chiffres.
+ * de confirmation, puis une tâche de fond qui met à disposition et notifie agent par agent (une
+ * fois par version des chiffres) ; la page suit son avancement.
  *
  * @package   mod_ose
  * @copyright 2026 Sébastien Lefebvre
@@ -29,6 +29,7 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\local\department_manager;
 use mod_ose\local\output\individual;
+use mod_ose\local\output\individual_publisher;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -55,14 +56,43 @@ $PAGE->set_heading(format_string($course->fullname));
 if (!in_array($campaign->state, individual::STATES, true)) {
     redirect($returnurl, get_string('error:individualstate', 'mod_ose'), null, \core\output\notification::NOTIFY_ERROR);
 }
-$agents = individual::publishable((int) $campaign->id, $deptid);
 if ($confirm && confirm_sesskey()) {
-    $count = individual::publish($campaign, $agents, (int) $USER->id);
-    \mod_ose\local\notification\mailer::send_pending((int) $campaign->id);
-    redirect($returnurl, get_string('individualpublished', 'mod_ose', $count), null, \core\output\notification::NOTIFY_SUCCESS);
+    if (individual_publisher::is_active((int) $campaign->id)) {
+        redirect($pageurl, get_string('individualpublishbusy', 'mod_ose'), null, \core\output\notification::NOTIFY_WARNING);
+    }
+    individual_publisher::queue($campaign, $deptid, (int) $USER->id);
+    redirect($pageurl, get_string('individualpublishqueued', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
 }
 
 echo ose_page_header($cm, $context, get_string('individualpublish', 'mod_ose'));
+
+// Avancement de la dernière mise à disposition.
+$run = individual_publisher::latest((int) $campaign->id);
+if ($run) {
+    $badges = [individual_publisher::STATE_QUEUED => 'badge-info', individual_publisher::STATE_RUNNING => 'badge-info',
+        individual_publisher::STATE_DONE => 'badge-success', individual_publisher::STATE_FAILED => 'badge-danger'];
+    $done = count(array_filter(
+        individual::publishable((int) $campaign->id, (int) $run->deptid),
+        static function (stdClass $agent) use ($run): bool {
+            return (int) $agent->id <= (int) $run->position;
+        }
+    ));
+    echo html_writer::tag('p', ose_render_status_badge(
+        get_string('individualrun_' . $run->state, 'mod_ose'),
+        $badges[$run->state]
+    ) . ' ' . get_string('individualrundetail', 'mod_ose', (object) [
+            'done' => min($done, (int) $run->total), 'total' => (int) $run->total, 'published' => (int) $run->published,
+            'scope' => $run->deptid ? ($depts[$run->deptid] ?? '') : get_string('exportwhole', 'mod_ose'),
+            'date' => userdate((int) ($run->timefinished ?: $run->timemodified)),
+            'message' => s((string) $run->message)]));
+    if (individual_publisher::is_active((int) $campaign->id)) {
+        echo html_writer::tag('p', html_writer::link($pageurl, get_string('refresh')));
+        echo html_writer::link($returnurl, get_string('back'), ['class' => 'btn btn-secondary']);
+        echo $OUTPUT->footer();
+        die();
+    }
+}
+$agents = individual::publishable((int) $campaign->id, $deptid);
 $message = get_string('individualpublishconfirm', 'mod_ose', (object) ['count' => count($agents),
     'scope' => $deptid ? $depts[$deptid] : get_string('exportwhole', 'mod_ose')]);
 echo $OUTPUT->confirm(

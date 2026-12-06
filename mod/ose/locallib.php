@@ -155,10 +155,22 @@ function ose_render_status_badge(string $label, string $class = 'badge-secondary
  * @return string HTML
  */
 function ose_render_navlinks(stdClass $cm, context $context): string {
-    global $USER, $PAGE, $OUTPUT;
+    global $USER, $PAGE, $OUTPUT, $DB;
 
     $campaign = campaign_manager::get_current($cm->instance);
     $manages = has_capability('mod/ose:managecampaign', $context);
+    // Une campagne autre que la courante est consultée : la barre la garde d'une page à l'autre.
+    $extra = [];
+    $consulted = optional_param('campaignid', 0, PARAM_INT);
+    if ($consulted && (!$campaign || (int) $campaign->id !== $consulted)) {
+        $other = $DB->get_record('ose_campaign', ['id' => $consulted, 'oseid' => $cm->instance]);
+        if ($other) {
+            $extra = ['campaignid' => $consulted];
+            $campaign = $other;
+        }
+    }
+    $myagent = $campaign && has_capability('mod/ose:declare', $context)
+        ? \mod_ose\local\agent_manager::get_for_user((int) $campaign->id, (int) $USER->id) : null;
 
     // Destination : [page, visible pour cet utilisateur]. Déposer et suivre un département ne
     // sont proposés qu'à ceux à qui les données en donnent la responsabilité.
@@ -178,9 +190,12 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
         'navsources' => ['sources.php', has_capability('mod/ose:managesources', $context)],
         'navprefill' => ['prefill.php', has_capability('mod/ose:prefill', $context)],
         'navplanadmin' => ['plan_admin.php', has_capability('mod/ose:validateplan', $context) || $manages],
+        'navdeclarations' => ['declarations.php', has_any_capability(['mod/ose:managecampaign', 'mod/ose:verify',
+            'mod/ose:viewall'], $context)],
         'navverification' => ['verification.php', has_capability('mod/ose:verify', $context)],
-        'navindividual' => ['individual.php', $campaign && has_capability('mod/ose:declare', $context)
-            && \mod_ose\local\agent_manager::get_for_user((int) $campaign->id, (int) $USER->id)],
+        // L'OSE individuel n'apparaît à l'agent qu'une fois mis à disposition.
+        'navindividual' => ['individual.php', $myagent
+            && \mod_ose\local\output\individual::published((int) $campaign->id, (int) $myagent->id)],
         'navbilan' => ['bilan.php', has_capability('mod/ose:export', $context) || has_capability('mod/ose:verify', $context)],
         'navappeals' => ['claims.php', has_capability('mod/ose:manageappeals', $context)
             || has_capability('mod/ose:verify', $context)],
@@ -194,7 +209,7 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
     $children = [
         'declaration.php' => ['view.php', 'declaration_line.php', 'declaration_add.php', 'declaration_submit.php',
             'declaration_xlsx.php', 'declaration_calc.php', 'line_changes.php'],
-        'campaign.php' => ['declarations.php', 'campaign_reopen.php', 'forecast.php', 'recalc.php'],
+        'campaign.php' => ['campaign_reopen.php', 'campaign_transition.php', 'forecast.php', 'recalc.php'],
         'deposits.php' => ['deposit.php', 'deposit_grid.php'],
         'plan.php' => ['plan_line.php'],
         'record.php' => ['record_edit.php'],
@@ -205,6 +220,7 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
         'prefill.php' => ['prefill_cases.php', 'prefill_proposals.php', 'prefill_publish.php', 'prefill_agent.php',
             'plan_compare.php'],
         'verification.php' => ['verify_queue.php', 'verify_agent.php', 'verify_decide.php', 'verify_bulk.php',
+            'verify_ready.php', 'verify_validate.php',
             'verify_agent_state.php', 'verify_requests.php', 'verify_history.php', 'arbitrations.php', 'arbitration_edit.php'],
         'individual.php' => ['cneca.php', 'claim.php'],
         'bilan.php' => ['bilan_agent.php', 'individual_publish.php', 'cneca_fix.php'],
@@ -230,7 +246,7 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
             $active = $current === $script || in_array($current, $children[$script] ?? [], true);
             $actions[] = ['label' => get_string($key, 'mod_ose'), 'class' => 'btn mr-1 mb-1 '
                 . ($active ? 'btn-primary' : 'btn-secondary'), 'current' => $active,
-                'url' => (new moodle_url('/mod/ose/' . $script, ['id' => $cm->id]))->out(false)];
+                'url' => (new moodle_url('/mod/ose/' . $script, ['id' => $cm->id] + $extra))->out(false)];
         }
     }
     if (!$actions) {
@@ -295,22 +311,46 @@ function ose_get_returnurl(moodle_url $default): moodle_url {
 
 /**
  * Boutons des transitions permises d'une machine : l'avancée en bouton principal, le retour en
- * arrière en bouton secondaire.
+ * arrière en bouton secondaire. Une transition entravée est un bouton désactivé suivi de son
+ * motif : on sait avant tout envoi pourquoi elle n'est pas possible.
  *
  * @param array $allowed État d'arrivée => vrai si c'est un retour en arrière.
  * @param string $machine « state » ou « forecast ».
  * @param string $from État en cours.
  * @param moodle_url $transitionurl Page de confirmation.
+ * @param array $blockers État d'arrivée => motifs qui l'empêchent (campaign_manager::blockers()).
  * @return string HTML
  */
-function ose_campaign_transition_buttons(array $allowed, string $machine, string $from, moodle_url $transitionurl): string {
+function ose_campaign_transition_buttons(
+    array $allowed,
+    string $machine,
+    string $from,
+    moodle_url $transitionurl,
+    array $blockers = []
+): string {
     $html = '';
     foreach ($allowed as $to => $backward) {
-        $label = $machine === 'state' ? ose_state_label($to) : ose_forecast_label($to);
+        $label = get_string(
+            $backward ? 'transitionback' : 'transitionforward',
+            'mod_ose',
+            $machine === 'state' ? ose_state_label($to) : ose_forecast_label($to)
+        );
+        $class = 'btn mr-1 mb-1 ' . ($backward ? 'btn-secondary' : 'btn-primary');
+        if (!empty($blockers[$to])) {
+            $reasons = array_map(static function (array $blocker): string {
+                return s($blocker['message']);
+            }, $blockers[$to]);
+            $html .= html_writer::span($label, $class . ' disabled', ['aria-disabled' => 'true'])
+                . html_writer::span(
+                    get_string('transitionblocked', 'mod_ose', implode(' ', $reasons)),
+                    'small text-muted mr-3'
+                );
+            continue;
+        }
         $html .= html_writer::link(
             new moodle_url($transitionurl, ['machine' => $machine, 'from' => $from, 'to' => $to]),
-            get_string($backward ? 'transitionback' : 'transitionforward', 'mod_ose', $label),
-            ['class' => 'btn mr-1 mb-1 ' . ($backward ? 'btn-secondary' : 'btn-primary')]
+            $label,
+            ['class' => $class]
         );
     }
     return $html;

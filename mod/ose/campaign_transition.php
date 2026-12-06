@@ -70,7 +70,9 @@ if ($current !== $from || !array_key_exists($to, $allowed)) {
 }
 $backward = $allowed[$to];
 
-$form = new transition_form(null, ['backward' => $backward]);
+$blockers = $isstate ? campaign_manager::blockers($campaign, $to) : [];
+$impacts = $isstate ? campaign_manager::impacts($campaign, $to) : ['notsubmitted' => 0, 'notvalidated' => 0];
+$form = new transition_form(null, ['backward' => $backward, 'acknowledge' => $impacts['notvalidated']]);
 $form->set_data([
     'id' => $cm->id,
     'campaignid' => $campaign->id,
@@ -83,7 +85,8 @@ $form->set_data([
 if ($form->is_cancelled()) {
     redirect($returnurl);
 }
-if ($data = $form->get_data()) {
+$error = '';
+if (!$blockers && ($data = $form->get_data())) {
     try {
         if ($isstate) {
             campaign_manager::transition($campaign->id, $from, $to, $data->reason);
@@ -91,8 +94,11 @@ if ($data = $form->get_data()) {
             campaign_manager::forecast_transition($campaign->id, $from, $to, $data->reason);
         }
     } catch (moodle_exception $e) {
-        redirect($returnurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+        // Le refus s'affiche sur cette page : le formulaire garde le motif saisi.
+        $error = $e->getMessage();
     }
+}
+if (!empty($data) && $error === '') {
     $label = $isstate ? ose_state_label($to) : ose_forecast_label($to);
     redirect(
         $returnurl,
@@ -111,6 +117,24 @@ $labels = [
 ];
 echo html_writer::tag('p', get_string($isstate ? 'transitionsummary' : 'forecasttransitionsummary', 'mod_ose', $labels));
 echo html_writer::tag('p', get_string(($isstate ? 'state_' : 'forecast_') . $to . '_desc', 'mod_ose'));
+if ($error !== '') {
+    echo $OUTPUT->notification($error, 'error');
+}
+if ($blockers) {
+    // Rappel des entraves : la transition ne peut pas être confirmée tant qu'elles demeurent.
+    echo $OUTPUT->notification(get_string('transitionblockedby', 'mod_ose') . html_writer::alist(array_map(
+        static function (array $blocker): string {
+            return s($blocker['message']);
+        },
+        $blockers
+    )), 'error', false);
+}
+if ($impacts['notsubmitted']) {
+    echo $OUTPUT->notification(get_string('transitionnotsubmitted', 'mod_ose', $impacts['notsubmitted']), 'warning', false);
+}
+if ($impacts['notvalidated']) {
+    echo $OUTPUT->notification(get_string('transitionnotvalidated', 'mod_ose', $impacts['notvalidated']), 'warning', false);
+}
 if ($backward) {
     echo $OUTPUT->notification(get_string('transitionbackwarning', 'mod_ose'), 'warning');
 }
@@ -118,6 +142,10 @@ if ($isstate && $to === campaign_manager::STATE_CLOTUREE) {
     echo $OUTPUT->notification(get_string('transitioncloturewarning', 'mod_ose'), 'warning');
 }
 
-$form->display();
+if (!$blockers) {
+    $form->display();
+} else {
+    echo html_writer::link($returnurl, get_string('back'), ['class' => 'btn btn-secondary']);
+}
 
 echo $OUTPUT->footer();

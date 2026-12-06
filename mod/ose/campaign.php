@@ -15,8 +15,9 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Suivi d'une campagne, page d'arrivée du gestionnaire : frise des états du réalisé, compteurs,
- * actions de transition, état du prévisionnel, puis la liste des campagnes de l'instance.
+ * Suivi d'une campagne, page d'arrivée du gestionnaire : frise des états du réalisé, actions de
+ * transition (désactivées avec leur motif si elles sont entravées), « Mes actions » par priorité,
+ * échéances, compteurs, état du prévisionnel, puis la liste des campagnes de l'instance.
  *
  * @package   mod_ose
  * @copyright 2026 Sébastien Lefebvre
@@ -79,38 +80,57 @@ echo $OUTPUT->render_from_template('mod_ose/campaign_timeline', (new campaign_ti
 if ($closed) {
     echo $OUTPUT->notification(get_string('campaignclosedinfo', 'mod_ose'), 'info');
 } else {
+    // Les transitions entravées sont désactivées, avec leur motif.
+    $allowed = campaign_manager::allowed_transitions($campaign->state);
+    $blockers = [];
+    foreach (array_keys($allowed) as $to) {
+        $blockers[$to] = campaign_manager::blockers($campaign, $to);
+    }
     echo html_writer::div(ose_campaign_transition_buttons(
-        campaign_manager::allowed_transitions($campaign->state),
+        $allowed,
         'state',
         $campaign->state,
-        $transitionurl
+        $transitionurl,
+        $blockers
     ), 'mb-3');
 }
 
-// Échéances.
+// Mes actions : ce qui attend le gestionnaire, la plus pressante d'abord ; chaque ligne mène à
+// la liste déjà filtrée.
+$myactions = campaign_counters::actions($campaign, $context);
+echo $OUTPUT->heading(get_string('myactions', 'mod_ose'), 4);
+if ($myactions) {
+    $table = new html_table();
+    $table->attributes['class'] = 'generaltable ose-myactions';
+    $table->head = [get_string('myaction', 'mod_ose'), get_string('verifcount', 'mod_ose'), get_string('actions')];
+    foreach ($myactions as $action) {
+        $table->data[] = [
+            get_string('myaction_' . $action['key'], 'mod_ose'),
+            ose_render_status_badge((string) $action['count'], 'badge-warning'),
+            ose_render_actions([get_string('myactionopen', 'mod_ose') => $action['url']], 'btn btn-sm btn-primary mr-1 mb-1'),
+        ];
+    }
+    echo html_writer::table($table);
+} else {
+    echo $OUTPUT->notification(get_string('myactionsnone', 'mod_ose'), 'success', false);
+}
+
+// Échéances : une échéance passée alors que sa phase court encore est signalée en toutes lettres.
+$overdue = campaign_counters::overdue($campaign);
 $table = new html_table();
 $table->attributes['class'] = 'generaltable ose-counters';
 $table->caption = get_string('deadlines', 'mod_ose');
 foreach (['sourcesdue', 'declarationsdue', 'verificationdue'] as $field) {
-    $table->data[] = [get_string($field, 'mod_ose'), ose_format_date($campaign->$field)];
+    $table->data[] = [get_string($field, 'mod_ose'), ose_format_date($campaign->$field)
+        . ($overdue[$field] ? ' ' . ose_render_status_badge(get_string('deadlineoverdue', 'mod_ose'), 'badge-danger') : '')];
 }
 echo html_writer::table($table);
-
-// Actions en attente du gestionnaire, la plus pressante d'abord.
-$tocheck = has_capability('mod/ose:managesources', $context) ? campaign_counters::batches_to_check((int) $campaign->id) : 0;
-if ($tocheck) {
-    echo $OUTPUT->heading(get_string('pendingactions', 'mod_ose'), 4);
-    echo html_writer::div(ose_render_actions([
-        get_string('pendingbatches', 'mod_ose', $tocheck) => new moodle_url('/mod/ose/sources.php', ['id' => $cm->id,
-            'campaignid' => $campaign->id, 'status' => 'checked']),
-    ], 'btn btn-primary mr-1 mb-1'), 'mb-3');
-}
 
 // Compteurs.
 echo $OUTPUT->heading(get_string('counters', 'mod_ose'), 4);
 $items = [];
 foreach (campaign_counters::get($campaign) as $key => $value) {
-    $items[] = ['label' => get_string($key, 'mod_ose'), 'value' => $value === null ? '–' : (string) $value];
+    $items[] = ['label' => get_string($key, 'mod_ose'), 'value' => (string) $value];
 }
 echo $OUTPUT->render_from_template('mod_ose/counters', ['caption' => get_string('counters', 'mod_ose'), 'items' => $items]);
 

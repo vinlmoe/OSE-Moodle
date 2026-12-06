@@ -51,6 +51,8 @@ Feature: Pre-filling and publication of the initial declarations
     Given I am on the "Service statements" "mod_ose > Pre-filling" page logged in as manager1
     Then I should see "The pre-filling has not been generated yet."
     When I press "Generate the pre-filling"
+    Then I should see "The generation recomputes the pre-filling of the 2 included agent(s)"
+    When I press "Generate the pre-filling"
     Then I should see "Generation started: it continues in the background."
     When I run all adhoc tasks
     And I am on the "Service statements" "mod_ose > Pre-filling" page

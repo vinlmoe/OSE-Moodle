@@ -19,7 +19,8 @@ namespace mod_ose;
 use mod_ose\local\matching\name_matcher;
 
 /**
- * Tests du rapprochement des noms écrits en texte libre.
+ * Tests du rapprochement des noms écrits en texte libre, et des décisions du gestionnaire
+ * (une à une ou en lot).
  *
  * @package   mod_ose
  * @category  test
@@ -239,6 +240,40 @@ final class name_matcher_test extends \advanced_testcase {
         $this->expectException(\moodle_exception::class);
         $this->expectExceptionMessage(get_string('error:namealreadyresolved', 'mod_ose'));
         $this->matcher()->resolve($entry->id, name_matcher::OUTCOME_IGNORE);
+    }
+
+    /**
+     * Propositions uniques acceptées en lot : seule la proposition confirmée et toujours valable
+     * est acceptée, avec journal et événement ; un nom déjà tranché est écarté.
+     */
+    public function test_accept_unique(): void {
+        global $DB;
+
+        $this->matcher()->match_line('Hebrar Elodie', 'Réunions', 'R1');
+        $entry = $DB->get_record('ose_unmatched', ['campaignid' => $this->campaign->id], '*', MUST_EXIST);
+        $unique = $this->matcher()->unique_proposals();
+        $this->assertSame((int) $this->agents['accent']->id, $unique[(int) $entry->id]);
+
+        $cm = get_coursemodule_from_instance('ose', $this->campaign->oseid, 0, false, MUST_EXIST);
+        $context = \context_module::instance($cm->id);
+        // La proposition a changé depuis la confirmation : rien n'est accepté.
+        $result = name_matcher::accept_unique($this->campaign, $context, [$entry->id => $this->agents['twin1']->id]);
+        $this->assertSame(['accepted' => 0, 'skipped' => 1], $result);
+        $this->assertSame(name_matcher::STATUS_PENDING, $DB->get_field('ose_unmatched', 'status', ['id' => $entry->id]));
+
+        $sink = $this->redirectEvents();
+        $result = name_matcher::accept_unique($this->campaign, $context, $unique);
+        $this->assertSame(['accepted' => 1, 'skipped' => 0], $result);
+        $this->assertSame(name_matcher::STATUS_RESOLVED, $DB->get_field('ose_unmatched', 'status', ['id' => $entry->id]));
+        $this->assertEquals($this->agents['accent']->id, $this->matcher()->match('Hebrar Elodie')->agentid);
+        $this->assertTrue($DB->record_exists('ose_log', ['campaignid' => $this->campaign->id, 'action' => 'name_resolved']));
+        $events = array_filter($sink->get_events(), static function ($event): bool {
+            return $event instanceof \mod_ose\event\name_resolved;
+        });
+        $this->assertCount(1, $events);
+
+        // Rejouer la même confirmation (double envoi) ne retranche rien.
+        $this->assertSame(['accepted' => 0, 'skipped' => 1], name_matcher::accept_unique($this->campaign, $context, $unique));
     }
 
     /**

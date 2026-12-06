@@ -36,6 +36,9 @@ $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
 $action = optional_param('action', '', PARAM_ALPHA);
 $page = optional_param('page', 0, PARAM_INT);
+$confirm = optional_param('confirm', 0, PARAM_BOOL);
+$sort = optional_param('tsort', 'name', PARAM_ALPHA);
+$dir = optional_param('tdir', 'ASC', PARAM_ALPHA) === 'DESC' ? 'DESC' : 'ASC';
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -45,16 +48,36 @@ require_capability('mod/ose:prefill', $context);
 
 $campaign = ose_require_campaign($ose, $cm, $campaignid);
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$pageurl = new moodle_url('/mod/ose/prefill.php', $params);
+$sort = array_key_exists($sort, controls::SUMMARY_SORTS) ? $sort : 'name';
+$baseurl = new moodle_url('/mod/ose/prefill.php', $params);
+$pageurl = new moodle_url($baseurl, ['tsort' => $sort, 'tdir' => $dir]);
 $PAGE->set_url($pageurl);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('prefill', 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
 
+// Lancer ou relancer la génération recalcule le préremplissage de tous les agents inclus :
+// une page de confirmation dit sur combien d'agents, puis la tâche est mise en file par POST.
 if ($action === 'generate') {
-    require_sesskey();
-    generator::queue($campaign, (int) $USER->id);
-    redirect($pageurl, get_string('prefillqueued', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
+    $latest = generator::latest((int) $campaign->id);
+    $resume = $latest && $latest->state === generator::STATE_FAILED;
+    if ($confirm && confirm_sesskey()) {
+        if (generator::is_active((int) $campaign->id) && !$resume) {
+            redirect($pageurl, get_string('prefillbusy', 'mod_ose'), null, \core\output\notification::NOTIFY_WARNING);
+        }
+        generator::queue($campaign, (int) $USER->id);
+        redirect($pageurl, get_string('prefillqueued', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
+    }
+    $agentcount = $DB->count_records('ose_agent', ['campaignid' => $campaign->id, 'included' => 1]);
+    $label = get_string($resume ? 'prefillresume' : 'prefillgenerate', 'mod_ose');
+    echo ose_page_header($cm, $context, $label);
+    echo $OUTPUT->confirm(
+        get_string($resume ? 'prefillresumeconfirm' : 'prefillgenerateconfirm', 'mod_ose', $agentcount),
+        new single_button(new moodle_url($pageurl, ['action' => 'generate', 'confirm' => 1]), $label, 'post'),
+        new single_button($pageurl, get_string('cancel'), 'get')
+    );
+    echo $OUTPUT->footer();
+    die();
 }
 
 echo ose_page_header($cm, $context, get_string('prefillof', 'mod_ose', format_string($campaign->label)));
@@ -89,7 +112,7 @@ if (in_array($campaign->state, generator::CAMPAIGN_STATES, true)) {
         echo $OUTPUT->single_button(
             new moodle_url($pageurl, ['action' => 'generate']),
             $label,
-            'post',
+            'get',
             ['type' => single_button::BUTTON_PRIMARY]
         );
     }
@@ -177,15 +200,16 @@ echo html_writer::div(ose_render_actions($links, 'btn btn-secondary mr-1 mb-1'),
 
 // Synthèse par agent et comparaison avec la campagne précédente.
 echo $OUTPUT->heading(get_string('prefillsummary', 'mod_ose'), 3);
-[$rows, $total] = $checks->summary($page * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE);
+[$rows, $total] = $checks->summary($page * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE, $sort, $dir);
 $rubrics = $settings->rubrics();
 $table = new html_table();
 $table->attributes['class'] = 'generaltable ose-prefill-summary';
-$table->head = [get_string('agent', 'mod_ose')];
+$table->head = [ose_sort_header($baseurl, 'name', get_string('agent', 'mod_ose'), $sort, $dir)];
 foreach ($rubrics as $rubric) {
     $table->head[] = format_string($rubric['label']);
 }
-$table->head = array_merge($table->head, [get_string('prefilltotal', 'mod_ose'), get_string('prefillprevious', 'mod_ose'),
+$table->head = array_merge($table->head, [ose_sort_header($baseurl, 'total', get_string('prefilltotal', 'mod_ose'), $sort, $dir),
+    get_string('prefillprevious', 'mod_ose'),
     get_string('prefilldiff', 'mod_ose'), '']);
 $number = static function (?float $value, string $suffix = ''): string {
     return $value === null ? '–' : format_float($value, 2, true, true) . $suffix;

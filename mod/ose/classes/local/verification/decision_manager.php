@@ -125,70 +125,89 @@ class decision_manager {
         $applied = [];
         $refused = [];
         $created = [];
-        $transaction = $DB->start_delegated_transaction();
-        foreach ($rows as $agentid => $agentrows) {
-            declaration_manager::locked($agentid, function () use (
-                $campaign,
-                $agentid,
-                $agentrows,
-                $versions,
-                $action,
-                $circuit,
-                $data,
-                $reason,
-                $userid,
-                $arbitrationid,
-                &$applied,
-                &$refused,
-                &$created,
-                $DB
-            ): void {
-                self::require_pending_agent($campaign, $agentid);
-                $now = time();
-                foreach ($agentrows as $row) {
-                    $current = $DB->get_record('ose_verif_line', ['id' => $row->id], '*', MUST_EXIST);
-                    if ((int) $current->version !== (int) $versions[$row->id]) {
-                        $refused[(int) $row->id] = self::competitor($current);
-                        continue;
+        // Tous les agents visés sont verrouillés avant la transaction et ne sont rendus qu'après
+        // sa validation : une décision concurrente lit toujours l'état validé, jamais un état en
+        // cours d'écriture (le verrou de chaque agent, repris dans la boucle, est réentrant).
+        declaration_manager::locked_many(array_keys($rows), function () use (
+            $campaign,
+            $rows,
+            $versions,
+            $action,
+            $circuit,
+            $data,
+            $reason,
+            $userid,
+            $arbitrationid,
+            &$applied,
+            &$refused,
+            &$created,
+            $DB
+        ): void {
+            $transaction = $DB->start_delegated_transaction();
+            foreach ($rows as $agentid => $agentrows) {
+                declaration_manager::locked($agentid, function () use (
+                    $campaign,
+                    $agentid,
+                    $agentrows,
+                    $versions,
+                    $action,
+                    $circuit,
+                    $data,
+                    $reason,
+                    $userid,
+                    $arbitrationid,
+                    &$applied,
+                    &$refused,
+                    &$created,
+                    $DB
+                ): void {
+                    self::require_pending_agent($campaign, $agentid);
+                    $now = time();
+                    foreach ($agentrows as $row) {
+                        $current = $DB->get_record('ose_verif_line', ['id' => $row->id], '*', MUST_EXIST);
+                        if ((int) $current->version !== (int) $versions[$row->id]) {
+                            $refused[(int) $row->id] = self::competitor($current);
+                            continue;
+                        }
+                        if ($current->replacedby) {
+                            $refused[(int) $row->id] = self::competitor($current);
+                            continue;
+                        }
+                        $decision = (object) [
+                            'campaignid' => $campaign->id,
+                            'agentid' => $agentid,
+                            'verifid' => $row->id,
+                            'rubric' => $current->rubric,
+                            'scope' => vocabulary::DECISION_LINE,
+                            'action' => $action,
+                            'circuit' => $circuit,
+                            'data' => json_encode($data),
+                            'reason' => trim($reason),
+                            'previous' => self::snapshot($current),
+                            'version' => (int) $current->version,
+                            'arbitrationid' => $arbitrationid,
+                            'userid' => $userid,
+                            'timecreated' => $now,
+                            'revoked' => 0,
+                            'revokedby' => 0,
+                            'timerevoked' => 0,
+                            'revokereason' => '',
+                        ];
+                        $decision->id = $DB->insert_record('ose_verif_decision', $decision);
+                        self::touch((int) $row->id, $userid, $now);
+                        if ($action === vocabulary::ACTION_CONFIRM) {
+                            request_manager::open($campaign, $current, $decision, $data, $userid);
+                        } else {
+                            request_manager::close_for((int) $row->id);
+                        }
+                        $applied[] = (int) $decision->id;
+                        $created[] = $decision;
                     }
-                    if ($current->replacedby) {
-                        $refused[(int) $row->id] = self::competitor($current);
-                        continue;
-                    }
-                    $decision = (object) [
-                        'campaignid' => $campaign->id,
-                        'agentid' => $agentid,
-                        'verifid' => $row->id,
-                        'rubric' => $current->rubric,
-                        'scope' => vocabulary::DECISION_LINE,
-                        'action' => $action,
-                        'circuit' => $circuit,
-                        'data' => json_encode($data),
-                        'reason' => trim($reason),
-                        'previous' => self::snapshot($current),
-                        'version' => (int) $current->version,
-                        'arbitrationid' => $arbitrationid,
-                        'userid' => $userid,
-                        'timecreated' => $now,
-                        'revoked' => 0,
-                        'revokedby' => 0,
-                        'timerevoked' => 0,
-                        'revokereason' => '',
-                    ];
-                    $decision->id = $DB->insert_record('ose_verif_decision', $decision);
-                    self::touch((int) $row->id, $userid, $now);
-                    if ($action === vocabulary::ACTION_CONFIRM) {
-                        request_manager::open($campaign, $current, $decision, $data, $userid);
-                    } else {
-                        request_manager::close_for((int) $row->id);
-                    }
-                    $applied[] = (int) $decision->id;
-                    $created[] = $decision;
-                }
-                verification_manager::apply_agent((int) $campaign->id, $agentid, null, $userid);
-            });
-        }
-        $transaction->allow_commit();
+                    verification_manager::apply_agent((int) $campaign->id, $agentid, null, $userid);
+                });
+            }
+            $transaction->allow_commit();
+        });
         foreach ($created as $decision) {
             journal::add($campaign->oseid, $campaign->id, 'verif_line_decided', 'agent', $decision->agentid, [
                 'verifid' => (int) $decision->verifid, 'action' => $action, 'circuit' => $circuit,

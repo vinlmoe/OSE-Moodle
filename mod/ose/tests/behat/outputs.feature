@@ -44,7 +44,11 @@ Feature: The agent reads their validated individual OSE and a manager exports th
     Then I should see "Your validated individual OSE has not been made available yet."
     When I am on the "Service statements" "mod_ose > Individual OSE publication" page logged in as admin
     And I press "Make the individual OSEs available"
-    Then I should see "2 individual OSE(s) made available."
+    Then I should see "The individual OSEs are being made available in the background."
+    When I run all adhoc tasks
+    And I am on the "Service statements" "mod_ose > Individual OSE publication" page
+    Then I should see "Done"
+    And I should see "2 of 2 agent(s) processed, 2 OSE(s) made available"
     When I am on the "Service statements" "mod_ose > My individual OSE" page logged in as agent1
     Then I should see "My individual OSE — 2025-2026"
     And I should see "Hours to pay"
@@ -84,6 +88,7 @@ Feature: The agent reads their validated individual OSE and a manager exports th
     Then I should see "Declared publications"
     When I am on the "Service statements" "mod_ose > Individual OSE publication" page
     And I press "Make the individual OSEs available"
+    And I run all adhoc tasks
     And I am on the "Service statements" "mod_ose > My individual OSE" page logged in as agent1
     And I press "CNECA table"
     Then I should see "CNECA table of Bernard Luc"

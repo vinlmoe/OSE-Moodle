@@ -28,7 +28,6 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\form\name_resolve_form;
 use mod_ose\local\campaign_manager;
-use mod_ose\local\journal;
 use mod_ose\local\matching\name_matcher;
 
 $id = required_param('id', PARAM_INT);
@@ -73,14 +72,11 @@ if ($form->is_cancelled()) {
     redirect($returnurl);
 }
 if ($data = $form->get_data()) {
-    $matcher->resolve($entry->id, $data->outcome, (int) $data->agentid);
-    journal::add($ose->id, $campaign->id, 'name_resolved', 'unmatched', $entry->id, ['name' => $entry->rawname,
-        'outcome' => $data->outcome, 'agentid' => (int) $data->agentid]);
-    \mod_ose\event\name_resolved::create([
-        'objectid' => $entry->id,
-        'context' => $context,
-        'other' => ['label' => $campaign->label, 'outcome' => $data->outcome],
-    ])->trigger();
+    try {
+        name_matcher::decide($campaign, $context, (int) $entry->id, $data->outcome, (int) $data->agentid);
+    } catch (moodle_exception $e) {
+        redirect($returnurl, $e->getMessage(), null, \core\output\notification::NOTIFY_WARNING);
+    }
     redirect(
         $returnurl,
         get_string('nameresolved', 'mod_ose', s($entry->rawname)),

@@ -41,6 +41,7 @@ $action = optional_param('bulkaction', vocabulary::ACTION_VALIDATE, PARAM_ALPHA)
 $circuit = optional_param('bulkcircuit', '', PARAM_ALPHANUMEXT);
 $selected = optional_param_array('sel', [], PARAM_RAW);
 $lines = optional_param('lines', '', PARAM_RAW);
+$allfilter = optional_param('allfilter', '', PARAM_RAW) !== '';
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -66,6 +67,31 @@ if ($action === vocabulary::ACTION_REFUSE || $action === vocabulary::ACTION_INIT
 
 // Lignes visées et versions affichées.
 $versions = [];
+if ($allfilter && !$group && $lines === '') {
+    // Toutes les lignes du filtre de la file, pas seulement la page affichée : leurs versions
+    // sont lues maintenant et transmises par la confirmation, qui refusera toute ligne changée
+    // entre-temps.
+    require_sesskey();
+    $filters = [
+        'search' => trim(optional_param('search', '', PARAM_TEXT)),
+        'deptid' => optional_param('deptid', 0, PARAM_INT),
+        'rubric' => optional_param('rubric', '', PARAM_ALPHANUMEXT),
+        'nature' => optional_param('nature', '', PARAM_ALPHA),
+        'status' => optional_param('status', '', PARAM_ALPHA),
+        'alert' => optional_param('alert', 0, PARAM_BOOL),
+        'pending' => optional_param('pending', 0, PARAM_BOOL),
+    ];
+    [, $all] = verification_view::queue((int) $campaign->id, $filters, 'priority', 'ASC', 0, 0);
+    $selected = [];
+    foreach ($all as $row) {
+        if (!$row->replacedby && $row->agentstate !== vocabulary::AGENT_VALIDATED) {
+            $selected[] = $row->id . ':' . $row->version;
+        }
+    }
+    if (!$selected) {
+        redirect($returnurl, get_string('verifnoselection', 'mod_ose'), null, \core\output\notification::NOTIFY_WARNING);
+    }
+}
 if ($selected) {
     require_sesskey();
     $lines = implode(',', array_map('strval', $selected));

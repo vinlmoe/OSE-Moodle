@@ -36,6 +36,7 @@ use mod_ose\local\verification\vocabulary;
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
 $agentid = required_param('agentid', PARAM_INT);
+$deptid = optional_param('deptid', 0, PARAM_INT);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -46,7 +47,9 @@ $campaign = ose_require_campaign($ose, $cm, $campaignid);
 $agent = $DB->get_record('ose_agent', ['id' => $agentid, 'campaignid' => $campaign->id], '*', MUST_EXIST);
 $tools = verification_manager::tools((int) $campaign->id);
 $base = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$pageurl = new moodle_url('/mod/ose/verify_agent.php', $base + ['agentid' => $agent->id]);
+$queueurl = ose_get_returnurl(new moodle_url('/mod/ose/verify_queue.php', $base + ['search' => $agent->lastname]));
+$pageurl = new moodle_url('/mod/ose/verify_agent.php', $base + ['agentid' => $agent->id]
+    + ($deptid ? ['deptid' => $deptid] : []) + ['returnurl' => $queueurl->out_as_local_url(false)]);
 $name = trim($agent->lastname . ' ' . $agent->firstname);
 $PAGE->set_url($pageurl);
 $PAGE->set_context($context);
@@ -60,10 +63,15 @@ $validated = $state && $state->state === vocabulary::AGENT_VALIDATED;
 $returnurl = $pageurl->out_as_local_url(false);
 
 echo ose_page_header($cm, $context, get_string('verifagentof', 'mod_ose', s($name)));
-echo html_writer::div(html_writer::link(
-    new moodle_url('/mod/ose/verify_queue.php', $base + ['search' => $agent->lastname]),
-    get_string('verifbacktoqueue', 'mod_ose')
-), 'mb-2');
+// Retour à la liste d'où l'on vient, avec ses filtres ; agents voisins dans l'ordre alphabétique.
+[$previousid, $nextid] = verification_view::neighbours((int) $campaign->id, $agent, $deptid);
+$navigation = [get_string('verifbacktoqueue', 'mod_ose') => $queueurl];
+foreach (['verifpreviousagent' => $previousid, 'verifnextagent' => $nextid] as $string => $neighbour) {
+    if ($neighbour) {
+        $navigation[get_string($string, 'mod_ose')] = new moodle_url($pageurl, ['agentid' => $neighbour]);
+    }
+}
+echo html_writer::div(ose_render_actions($navigation), 'mb-2');
 // RIPEC C2 : un dépassement de plafond est signalé au validateur, jamais corrigé.
 foreach ((new \mod_ose\local\activity\ripec_c2((int) $campaign->id))->alerts((int) $agent->id) as $alert) {
     echo $OUTPUT->notification(get_string('ripecc2alert', 'mod_ose', $alert), 'warning', false);
@@ -110,7 +118,7 @@ $actions = [];
 if ($writable && !$validated) {
     $actions[get_string('verifvalidateagent', 'mod_ose')] = new moodle_url(
         '/mod/ose/verify_agent_state.php',
-        $base + ['agentid' => $agent->id, 'action' => 'validate']
+        $base + ['agentid' => $agent->id, 'action' => 'validate', 'deptid' => $deptid, 'returnurl' => $returnurl]
     );
     $actions[get_string('arbitrationnew', 'mod_ose')] = new moodle_url(
         '/mod/ose/arbitration_edit.php',
@@ -120,7 +128,7 @@ if ($writable && !$validated) {
 if ($writable && $validated) {
     $actions[get_string('verifreopenagent', 'mod_ose')] = new moodle_url(
         '/mod/ose/verify_agent_state.php',
-        $base + ['agentid' => $agent->id, 'action' => 'reopen']
+        $base + ['agentid' => $agent->id, 'action' => 'reopen', 'deptid' => $deptid, 'returnurl' => $returnurl]
     );
 }
 $actions[get_string('verifhistory', 'mod_ose')] = new moodle_url('/mod/ose/verify_history.php', $base + ['agentid' => $agent->id]);
@@ -148,6 +156,8 @@ foreach (vocabulary::GROUP_ACTIONS as $action) {
         $groupactions[$action] = get_string('verifaction_' . $action, 'mod_ose');
     }
 }
+// Pièces jointes des lignes : lues une fois pour toute la page.
+$withfiles = \mod_ose\local\activity\proof::lines_with_files((int) $context->id);
 foreach ($byrubric as $rubric => $lines) {
     echo $OUTPUT->heading(verification_view::rubric_label($tools, (string) $rubric), 3);
     if ($writable && !$validated) {
@@ -183,7 +193,6 @@ foreach ($byrubric as $rubric => $lines) {
         get_string('verifdeclared', 'mod_ose'), get_string('verifnature', 'mod_ose'), get_string('verifeqtdinitial', 'mod_ose'),
         get_string('verifeqtddeclared', 'mod_ose'), get_string('verifeqtdvalidated', 'mod_ose'),
         get_string('verifstatus', 'mod_ose'), get_string('actions')];
-    $withfiles = \mod_ose\local\activity\proof::lines_with_files((int) $context->id);
     $cache = verification_view::prefetch($lines);
     foreach ($lines as $row) {
         [$initial, $declared] = verification_view::values($row, $cache);

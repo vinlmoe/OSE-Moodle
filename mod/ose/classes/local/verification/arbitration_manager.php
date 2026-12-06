@@ -403,21 +403,39 @@ class arbitration_manager {
         ]);
     }
 
+    /** Colonnes triables du registre. */
+    const SORTS = ['date' => 'r.timecreated, r.id', 'agent' => 'a.lastname, a.firstname, r.id', 'ref' => 'r.ref, r.id',
+        'type' => 'r.type, r.id'];
+
     /**
      * Registre des arbitrages d'une campagne, ou d'un agent.
      *
      * @param int $campaignid Campagne.
      * @param int $agentid Agent, 0 pour tous.
+     * @param array $filters search (agent ou identifiant), deptid, type, revoked (« 0 » actifs, « 1 » annulés).
+     * @param string $sort Colonne de tri (SORTS).
+     * @param string $dir Sens.
+     * @param int $page Page.
+     * @param int $perpage Lignes par page (0 : toutes).
      * @return \stdClass[] Avec agent, auteur, module et intitulé.
      */
-    public static function register(int $campaignid, int $agentid = 0): array {
+    public static function register(
+        int $campaignid,
+        int $agentid = 0,
+        array $filters = [],
+        string $sort = 'date',
+        string $dir = 'ASC',
+        int $page = 0,
+        int $perpage = 0
+    ): array {
         global $DB;
 
-        $params = ['campaignid' => $campaignid];
-        $where = 'r.campaignid = :campaignid';
-        if ($agentid) {
-            $where .= ' AND r.agentid = :agentid';
-            $params['agentid'] = $agentid;
+        [$where, $params] = self::register_where($campaignid, $agentid, $filters);
+        $order = self::SORTS[$sort] ?? self::SORTS['date'];
+        if ($dir === 'DESC') {
+            $order = implode(', ', array_map(static function (string $column): string {
+                return trim($column) . ' DESC';
+            }, explode(',', $order)));
         }
         $sql = "SELECT r.*, a.lastname AS agentlastname, a.firstname AS agentfirstname,
                        u.lastname AS userlastname, u.firstname AS userfirstname
@@ -425,19 +443,86 @@ class arbitration_manager {
                   JOIN {ose_agent} a ON a.id = r.agentid
              LEFT JOIN {user} u ON u.id = r.userid
                  WHERE $where
-              ORDER BY r.timecreated, r.id";
-        $rows = $DB->get_records_sql($sql, $params);
+              ORDER BY $order";
+        $rows = $DB->get_records_sql($sql, $params, $perpage ? $page * $perpage : 0, $perpage);
+        // Un arbitrage sur des lignes existantes tire son module et son intitulé de la première
+        // d'entre elles : toutes ces lignes sont lues en une requête.
+        $firsts = [];
         foreach ($rows as $row) {
             $values = (array) json_decode((string) $row->data, true);
             if (!$values || isset($values['type']) || isset($values['action'])) {
                 $ids = (array) json_decode((string) $row->verifids, true);
-                $first = $ids ? $DB->get_record('ose_verif_line', ['id' => reset($ids)], 'id, data') : null;
+                if ($ids) {
+                    $firsts[(int) $row->id] = (int) reset($ids);
+                }
+            }
+        }
+        $lines = $firsts ? $DB->get_records_list('ose_verif_line', 'id', array_unique(array_values($firsts)), '', 'id, data') : [];
+        foreach ($rows as $row) {
+            $values = (array) json_decode((string) $row->data, true);
+            if (!$values || isset($values['type']) || isset($values['action'])) {
+                $first = $lines[$firsts[(int) $row->id] ?? 0] ?? null;
                 $values = $first && $first->data ? (array) (json_decode((string) $first->data, true)['values'] ?? []) : [];
             }
             $row->module = (string) ($values['module'] ?? ($values['formation'] ?? ($values['instance'] ?? '')));
             $row->title = (string) ($values['intitule'] ?? ($values['titre'] ?? ($values['mission'] ?? '')));
         }
         return $rows;
+    }
+
+    /**
+     * Nombre d'arbitrages du registre filtré.
+     *
+     * @param int $campaignid Campagne.
+     * @param array $filters Filtres (voir register()).
+     * @return int
+     */
+    public static function register_count(int $campaignid, array $filters = []): int {
+        global $DB;
+
+        [$where, $params] = self::register_where($campaignid, 0, $filters);
+        return $DB->count_records_sql("SELECT COUNT(1)
+                                         FROM {ose_arbitration} r
+                                         JOIN {ose_agent} a ON a.id = r.agentid
+                                        WHERE $where", $params);
+    }
+
+    /**
+     * Conditions du registre.
+     *
+     * @param int $campaignid Campagne.
+     * @param int $agentid Agent, 0 pour tous.
+     * @param array $filters Filtres.
+     * @return array [SQL, paramètres]
+     */
+    private static function register_where(int $campaignid, int $agentid, array $filters): array {
+        global $DB;
+
+        $params = ['campaignid' => $campaignid];
+        $where = ['r.campaignid = :campaignid'];
+        if ($agentid) {
+            $where[] = 'r.agentid = :agentid';
+            $params['agentid'] = $agentid;
+        }
+        if (($filters['search'] ?? '') !== '') {
+            $like = '%' . $DB->sql_like_escape((string) $filters['search']) . '%';
+            $where[] = '(' . $DB->sql_like('a.lastname', ':s1', false, false) . ' OR '
+                . $DB->sql_like('a.firstname', ':s2', false, false) . ' OR ' . $DB->sql_like('r.ref', ':s3', false, false) . ')';
+            $params += ['s1' => $like, 's2' => $like, 's3' => $like];
+        }
+        if (!empty($filters['deptid'])) {
+            $where[] = 'a.deptid = :deptid';
+            $params['deptid'] = (int) $filters['deptid'];
+        }
+        if (($filters['type'] ?? '') !== '') {
+            $where[] = 'r.type = :type';
+            $params['type'] = (string) $filters['type'];
+        }
+        if (($filters['revoked'] ?? '') !== '') {
+            $where[] = 'r.revoked = :revoked';
+            $params['revoked'] = (int) $filters['revoked'];
+        }
+        return [implode(' AND ', $where), $params];
     }
 
     /**

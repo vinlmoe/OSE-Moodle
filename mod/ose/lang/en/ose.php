@@ -58,6 +58,7 @@ $string['navdashboard'] = 'Dashboards';
 $string['navexports'] = 'Exports';
 $string['navadministration'] = 'Administration';
 $string['resetfilters'] = 'Reset filters';
+$string['navdeclarations'] = 'Declarations';
 
 // Campaign states.
 $string['state_preparation'] = 'Preparation';
@@ -124,6 +125,25 @@ $string['nocampaign'] = 'No campaign has been opened yet.';
 $string['nocampaignmanager'] = 'This activity has no campaign yet. Create the first one to get started.';
 $string['campaignclosedinfo'] = 'This campaign is closed: it is read-only.';
 $string['campaigncreated'] = 'Campaign {$a} created, in the "Preparation" state.';
+$string['myactions'] = 'My actions';
+$string['myactionsnone'] = 'Nothing is waiting for you on this campaign.';
+$string['myaction'] = 'Action';
+$string['myactionopen'] = 'Open';
+$string['myaction_prefillblocking'] = 'Blocking pre-filling checks';
+$string['myaction_batches'] = 'Deposits to check';
+$string['myaction_names'] = 'Names to match';
+$string['myaction_linechanges'] = 'Source changes awaiting the agents';
+$string['myaction_proposals'] = 'Arbitration proposals to decide';
+$string['myaction_alert'] = 'Agents with an alert';
+$string['myaction_answers'] = 'Answered confirmation requests';
+$string['myaction_tocheck'] = 'Lines to check';
+$string['myaction_incomplete'] = 'Incomplete lines';
+$string['myaction_ready'] = 'Agents ready to validate';
+$string['myaction_appeals'] = 'Open appeals';
+$string['myaction_republish'] = 'Individual OSEs to make available again';
+$string['myaction_plans'] = 'Submitted forecasts to validate';
+$string['deadlineoverdue'] = 'Deadline passed';
+$string['declarationscount'] = '{$a} declaration(s).';
 
 // Transitions.
 $string['transitionforward'] = 'Move on to "{$a}"';
@@ -136,6 +156,11 @@ $string['transitioncloturewarning'] = 'Closing is final: the campaign will becom
 $string['transitiondone'] = 'The campaign is now at the "{$a}" stage.';
 $string['forecasttransitiondone'] = 'The forecast is now "{$a}".';
 $string['reason'] = 'Reason';
+$string['transitionblocked'] = 'Not possible yet: {$a}';
+$string['transitionblockedby'] = 'This change of state is not possible yet:';
+$string['transitionnotsubmitted'] = '{$a} declaration(s) not submitted by their agent will be closed as they stand.';
+$string['transitionnotvalidated'] = '{$a} agent(s) have not been validated.';
+$string['transitionacknowledge'] = 'I confirm the change although {$a} agent(s) have not been validated';
 
 // Campaign creation wizard.
 $string['wizardprogress'] = 'Step {$a->step} of {$a->total}';
@@ -230,6 +255,8 @@ $string['error:declarationssubmitted'] = 'Declarations have already been submitt
 $string['error:reopenwrongstate'] = 'A declaration can only be reopened individually during verification.';
 $string['error:deadlinepast'] = 'The deadline must be in the future.';
 $string['error:campaignclosed'] = 'This campaign is closed: it is read-only.';
+$string['error:transitionacknowledge'] = 'Tick the box to confirm the change despite the agents not validated.';
+$string['error:publishbusy'] = 'Another run is already making the individual OSEs available; this one will be retried.';
 
 // Site settings.
 $string['timezonewarning'] = 'Time zone';
@@ -473,6 +500,11 @@ $string['aliasoutcome'] = 'Decision';
 $string['aliasesnone'] = 'No alias is recorded for this campaign.';
 $string['aliasdeleteconfirm'] = 'Delete the alias "{$a}"? The name will have to be matched again.';
 $string['aliasdeleted'] = 'Alias "{$a}" deleted.';
+$string['nameaccept'] = 'Accept {$a}';
+$string['nameacceptunique'] = 'Accept the single proposals';
+$string['nameacceptuniqueconfirm'] = '{$a} name(s) have a single proposal. Each will be matched to the proposed agent and become an alias reused by every source. Continue?';
+$string['nameacceptuniquedone'] = '{$a->accepted} name(s) matched, {$a->skipped} skipped because they changed in the meantime.';
+$string['nameacceptuniquenone'] = 'No pending name has a single proposal.';
 
 // Calculation settings.
 $string['adminsettings'] = 'Calculation settings';
@@ -908,6 +940,7 @@ $string['sourceanomaly:nojury'] = 'No jury member is given.';
 $string['sourceanomaly:nopeople'] = 'Neither attendees, nor invitees, nor staff member: the row names nobody.';
 $string['sourcebool:yes'] = 'oui|o|yes|y|1|x|vrai|true';
 $string['sourcebool:no'] = 'non|n|no|0|faux|false';
+$string['batchnexttocheck'] = 'Next deposit to check';
 
 // Source types.
 $string['sourcetype:s1'] = 'Teaching outside the timetable';
@@ -1723,6 +1756,9 @@ $string['privacy:metadata:ose_line:agentid'] = 'Agent concerned.';
 $string['privacy:metadata:ose_line:data'] = 'Declared values.';
 $string['privacy:metadata:ose_line:eqtd'] = 'Calculated eqTD.';
 $string['privacy:metadata:ose_line:usermodified'] = 'Last person who changed the line.';
+$string['prefillgenerateconfirm'] = 'The generation recomputes the pre-filling of the {$a} included agent(s) from the accepted sources. It runs in the background. Continue?';
+$string['prefillresumeconfirm'] = 'The generation resumes where it stopped, for the {$a} included agent(s). Continue?';
+$string['prefillbusy'] = 'A generation is already in progress.';
 
 // Déclaration des agents.
 $string['declarationsummary'] = 'Summary';
@@ -2344,6 +2380,22 @@ $string['error:verifagentvalidated'] = 'The verification of this agent is valida
 $string['error:verifarbitration'] = 'Unknown arbitration type.';
 $string['error:verifnolines'] = 'The chosen lines are not lines of this agent under verification.';
 $string['error:verifconcurrent'] = 'A line has changed in the meantime: nothing was recorded.';
+$string['verifreadycount'] = '{$a} agent(s) ready to validate.';
+$string['verifselectagent'] = 'Select {$a}';
+$string['verifvalidateselection'] = 'Validate the selection';
+$string['verifvalidateallready'] = 'Validate all the ready agents of the filter ({$a})';
+$string['verifvalidatebulk'] = 'Validate the agents';
+$string['verifvalidatebulkconfirm'] = '{$a} agent(s) will be validated. An agent whose lines changed since this page was displayed will be skipped.';
+$string['verifvalidatedone'] = '{$a} agent(s) validated.';
+$string['verifvalidatepartial'] = '{$a->validated} agent(s) validated. Skipped: {$a->refused}';
+$string['verifnextready'] = 'Next agent ready to validate.';
+$string['verifpreviousagent'] = 'Previous agent';
+$string['verifnextagent'] = 'Next agent';
+$string['verifbulkallfilter'] = 'Apply to all the lines of the filter ({$a})';
+$string['verifremindall'] = 'Remind all the open requests';
+$string['verifremindallconfirm'] = '{$a} open request(s) will be reminded to their recipient. Continue?';
+$string['verifremindalldone'] = '{$a->reminded} request(s) reminded, {$a->skipped} skipped.';
+$string['arbitrationscount'] = '{$a} arbitration(s).';
 
 // Sorties : bilan de paiement, OSE individuels, tableau CNECA, tableaux de bord.
 $string['configsection_payment'] = 'Payment';
@@ -2728,6 +2780,15 @@ $string['privacy:metadata:ose_cneca_fix:colid'] = 'Table column chosen.';
 $string['privacy:metadata:ose_cneca_fix:reason'] = 'Reason for the correction.';
 $string['privacy:metadata:ose_cneca_fix:userid'] = 'Validator.';
 $string['privacy:metadata:ose_cneca_fix:revokedby'] = 'Person who revoked the correction.';
+$string['appealsituation'] = 'Situation';
+$string['individualpublishqueued'] = 'The individual OSEs are being made available in the background.';
+$string['individualpublishbusy'] = 'A release of the individual OSEs is already in progress.';
+$string['individualrun_queued'] = 'Queued';
+$string['individualrun_running'] = 'In progress';
+$string['individualrun_done'] = 'Done';
+$string['individualrun_failed'] = 'Failed';
+$string['individualrundetail'] = '{$a->done} of {$a->total} agent(s) processed, {$a->published} OSE(s) made available ({$a->scope}, {$a->date}). {$a->message}';
+$string['task:publishindividuals'] = 'Make the individual OSEs available';
 
 // Référentiels d'activités : types de formation, missions, référents de stage, thèses.
 $string['configsection_trainings'] = 'Training types';

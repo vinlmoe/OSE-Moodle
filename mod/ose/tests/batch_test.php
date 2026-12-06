@@ -285,6 +285,27 @@ final class batch_test extends \advanced_testcase {
     }
 
     /**
+     * Dépôt suivant à contrôler : celui qui suit le dépôt courant, puis le premier de la file ;
+     * aucun quand le courant est le seul.
+     */
+    public function test_next_to_check(): void {
+        $this->setUser($this->head);
+        $first = $this->generator->create_batch($this->sourcedef, $this->rows());
+        $campaignid = (int) $this->campaign->id;
+        $this->assertNull(batch_manager::next_to_check($campaignid, (int) $first->id));
+
+        $this->setAdminUser();
+        $othersource = $this->generator->create_source_def($this->campaign, ['sourcetype' => 'S8', 'title' => 'Conseils',
+            'depositorid' => get_admin()->id]);
+        $second = $this->generator->create_batch($othersource, $this->rows());
+        $this->assertSame(batch_manager::STATE_CHECKED, $second->state);
+        $this->assertSame((int) $second->id, batch_manager::next_to_check($campaignid, (int) $first->id));
+        $this->assertSame((int) $first->id, batch_manager::next_to_check($campaignid, (int) $second->id));
+        batch_manager::accept((int) $first->id);
+        $this->assertNull(batch_manager::next_to_check($campaignid, (int) $second->id));
+    }
+
+    /**
      * Un déposant ne lit ni ne télécharge le lot d'un autre ; un agent non désigné ne dépose rien.
      */
     public function test_access(): void {
