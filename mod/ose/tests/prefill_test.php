@@ -589,6 +589,24 @@ final class prefill_test extends \advanced_testcase {
     }
 
     /**
+     * Une génération demandée avant que la campagne ne change d'état (vérification, clôture)
+     * n'écrit plus rien quand la tâche la reprend : elle est notée en échec, avec la raison, et
+     * la tâche ne la relance pas.
+     */
+    public function test_generation_stops_when_campaign_moved_on(): void {
+        global $DB;
+
+        $this->deposit_sources();
+        $run = generator::queue($this->campaign, 0);
+        $DB->set_field('ose_campaign', 'state', campaign_manager::STATE_CLOTUREE, ['id' => $this->campaign->id]);
+        $this->assertTrue(generator::process((int) $run->id));
+        $state = $DB->get_record('ose_prefill_run', ['id' => $run->id]);
+        $this->assertSame(generator::STATE_FAILED, $state->state);
+        $this->assertSame(get_string('error:prefillstate', 'mod_ose'), $state->message);
+        $this->assertSame(0, $DB->count_records('ose_prefill_line', ['runid' => $run->id]));
+    }
+
+    /**
      * Les propositions acceptées créent ou modifient des lignes avec la mention d'arbitrage, et le
      * restent après une nouvelle génération ; les propositions écartées ne reviennent pas.
      */

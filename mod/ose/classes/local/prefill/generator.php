@@ -186,6 +186,12 @@ class generator {
         try {
             $run = $DB->get_record('ose_prefill_run', ['id' => $runid], '*', MUST_EXIST);
             $campaign = $DB->get_record('ose_campaign', ['id' => $run->campaignid], '*', MUST_EXIST);
+            // La campagne a pu changer d'état depuis la demande (passage à la vérification,
+            // clôture) : la génération n'écrit plus rien et le dit, sans être reprise en boucle.
+            if (!in_array($campaign->state, self::CAMPAIGN_STATES, true)) {
+                self::failed((int) $run->id, get_string('error:prefillstate', 'mod_ose'));
+                return true;
+            }
             $DB->update_record('ose_prefill_run', (object) ['id' => $run->id, 'state' => self::STATE_RUNNING,
                 'message' => '', 'timestarted' => $run->timestarted ?: time(), 'timemodified' => time()]);
             $context = new run_context($campaign, $run);

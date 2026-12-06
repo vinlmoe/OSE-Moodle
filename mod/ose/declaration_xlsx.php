@@ -91,28 +91,43 @@ if ($importid) {
         $DB->delete_records('ose_import', ['id' => $import->id]);
         redirect($declarationurl);
     }
-    $parsed = json_decode($import->content, true);
-    $editor = new line_editor($campaign, $access->rules);
-    $report = [];
-    $ok = 0;
-    foreach ($parsed['changes'] as $change) {
-        $result = $editor->save((int) $change['lineid'], (int) $change['version'], $change['values'], (int) $USER->id);
-        if ($result->saved) {
-            $ok++;
-        } else {
-            $report[] = s($change['ref']) . ' : ' . implode(' ', $result->errors);
+    // Sous verrou, l'état de l'import est relu, et tout s'écrit dans une transaction : un double
+    // envoi de la confirmation n'ajoute pas deux fois les lignes nouvelles.
+    [$ok, $report] = \mod_ose\local\atomic::locked('mod_ose_import', 'ose_import_' . $import->id, function () use (
+        $import,
+        $campaign,
+        $access,
+        $USER
+    ): array {
+        global $DB;
+
+        if ($DB->get_field('ose_import', 'status', ['id' => $import->id]) !== 'uploaded') {
+            throw new moodle_exception('error:importalreadydone', 'mod_ose');
         }
-    }
-    foreach ($parsed['added'] as $added) {
-        $result = $editor->add((int) $USER->id, $added['rubric'], $added['values'], false);
-        if ($result->saved) {
-            $ok++;
-        } else {
-            $report[] = get_string('xlsxrow', 'mod_ose', (object) $added['sheetrow']) . ' : ' . implode(' ', $result->errors);
+        $parsed = json_decode($import->content, true);
+        $editor = new line_editor($campaign, $access->rules);
+        $report = [];
+        $ok = 0;
+        foreach ($parsed['changes'] as $change) {
+            $result = $editor->save((int) $change['lineid'], (int) $change['version'], $change['values'], (int) $USER->id);
+            if ($result->saved) {
+                $ok++;
+            } else {
+                $report[] = s($change['ref']) . ' : ' . implode(' ', $result->errors);
+            }
         }
-    }
-    $DB->update_record('ose_import', (object) ['id' => $import->id, 'status' => 'applied',
-        'report' => json_encode($report, JSON_UNESCAPED_UNICODE), 'timemodified' => time()]);
+        foreach ($parsed['added'] as $added) {
+            $result = $editor->add((int) $USER->id, $added['rubric'], $added['values'], false);
+            if ($result->saved) {
+                $ok++;
+            } else {
+                $report[] = get_string('xlsxrow', 'mod_ose', (object) $added['sheetrow']) . ' : ' . implode(' ', $result->errors);
+            }
+        }
+        $DB->update_record('ose_import', (object) ['id' => $import->id, 'status' => 'applied',
+            'report' => json_encode($report, JSON_UNESCAPED_UNICODE), 'timemodified' => time()]);
+        return [$ok, $report];
+    }, 'error:importalreadydone');
     if (!$report) {
         redirect($declarationurl, get_string('xlsximported', 'mod_ose', $ok), null, \core\output\notification::NOTIFY_SUCCESS);
     }

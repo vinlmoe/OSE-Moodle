@@ -263,6 +263,9 @@ class individual {
         if (!in_array($campaign->state, self::STATES, true)) {
             throw new \moodle_exception('error:individualstate', 'mod_ose');
         }
+        // Une campagne clôturée est en lecture seule : une mise à disposition y ouvrirait un
+        // délai d'appel qu'aucune décision ne pourrait plus clore.
+        campaign_manager::require_not_closed($campaign);
         $settings = new settings((int) $campaign->id);
         $calculator = new campaign_calculator($settings);
         $count = 0;
@@ -274,22 +277,41 @@ class individual {
             $output = agent_output::compute($calculator, $agent);
             $figures = self::figures($output);
             $hash = self::hash($figures);
-            if ($DB->record_exists('ose_individual', ['campaignid' => $campaign->id, 'agentid' => $agent->id, 'hash' => $hash])) {
-                continue;
-            }
-            $now = time();
-            $record = (object) ['campaignid' => $campaign->id, 'agentid' => $agent->id, 'hash' => $hash,
-                'figures' => json_encode($figures), 'userid' => $userid, 'timepublished' => $now,
-                'claimdue' => claim_manager::due($settings, $now)];
-            $record->id = $DB->insert_record('ose_individual', $record);
-            if ($agent->userid) {
-                mailer::queue($campaign, mailer::TYPE_INDIVIDUAL, 0, (int) $agent->userid, (int) $record->id);
-            }
-            if ($agent->deptid) {
-                $heads = $DB->get_fieldset_select('ose_dept_head', 'userid', 'deptid = :deptid', ['deptid' => $agent->deptid]);
-                foreach ($heads as $headid) {
-                    mailer::queue($campaign, mailer::TYPE_INDIVIDUALCOPY, 0, (int) $headid, (int) $record->id);
+            // La mise à disposition et ses courriels s'écrivent ensemble, sous le verrou de
+            // l'agent : un double envoi ou une panne entre les deux ne laisse ni OSE sans courriel,
+            // ni deux mises à disposition des mêmes chiffres.
+            $record = \mod_ose\local\declaration\declaration_manager::locked((int) $agent->id, function () use (
+                $campaign,
+                $agent,
+                $settings,
+                $figures,
+                $hash,
+                $userid
+            ): ?\stdClass {
+                global $DB;
+
+                $key = ['campaignid' => $campaign->id, 'agentid' => $agent->id, 'hash' => $hash];
+                if ($DB->record_exists('ose_individual', $key)) {
+                    return null;
                 }
+                $now = time();
+                $record = (object) ['campaignid' => $campaign->id, 'agentid' => $agent->id, 'hash' => $hash,
+                    'figures' => json_encode($figures), 'userid' => $userid, 'timepublished' => $now,
+                    'claimdue' => claim_manager::due($settings, $now)];
+                $record->id = $DB->insert_record('ose_individual', $record);
+                if ($agent->userid) {
+                    mailer::queue($campaign, mailer::TYPE_INDIVIDUAL, 0, (int) $agent->userid, (int) $record->id);
+                }
+                if ($agent->deptid) {
+                    $heads = $DB->get_fieldset_select('ose_dept_head', 'userid', 'deptid = :deptid', ['deptid' => $agent->deptid]);
+                    foreach ($heads as $headid) {
+                        mailer::queue($campaign, mailer::TYPE_INDIVIDUALCOPY, 0, (int) $headid, (int) $record->id);
+                    }
+                }
+                return $record;
+            });
+            if (!$record) {
+                continue;
             }
             verification_manager::trigger(
                 \mod_ose\event\individual_published::class,

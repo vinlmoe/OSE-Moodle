@@ -66,8 +66,24 @@ if ($action === 'import' && $access->direction && !$access->agent && confirm_ses
     redirect($pageurl, get_string('recordimported', 'mod_ose', $created), null, \core\output\notification::NOTIFY_SUCCESS);
 }
 
-// Validation de toutes les entrées en attente d'une personne (direction).
-if ($action === 'validateall' && $access->agent && $access->direction && confirm_sesskey()) {
+// Validation de toutes les entrées en attente d'une personne (direction) : action en lot, donc
+// page de confirmation qui dit combien d'entrées sont concernées, puis envoi en POST.
+if ($action === 'validateall' && $access->agent && $access->direction) {
+    if (!optional_param('confirm', 0, PARAM_BOOL) || !data_submitted()) {
+        $pending = count(array_filter(
+            record_manager::for_person((int) $ose->id, $access->agent, true),
+            [record_manager::class, 'is_pending']
+        ));
+        echo ose_page_header($cm, $context, get_string('records', 'mod_ose'));
+        echo $OUTPUT->confirm(
+            get_string('recordvalidateallconfirm', 'mod_ose', $pending),
+            new moodle_url($pageurl, ['action' => 'validateall', 'confirm' => 1]),
+            $pageurl
+        );
+        echo $OUTPUT->footer();
+        exit;
+    }
+    require_sesskey();
     $count = record_manager::validate_all($campaign, $access->agent, (int) $USER->id);
     redirect($pageurl, get_string('recordvalidatedall', 'mod_ose', $count), null, \core\output\notification::NOTIFY_SUCCESS);
 }
@@ -78,12 +94,14 @@ if ($access->agent && $recordid && in_array($action, ['delete', 'restore', 'vali
     if (!isset(record_manager::for_person((int) $ose->id, $access->agent, true)[$record->id])) {
         throw new moodle_exception('error:recordlocked', 'mod_ose');
     }
-    if ($action === 'delete' && !optional_param('confirm', 0, PARAM_BOOL)) {
+    // Toute écriture passe par la page de confirmation, puis par un envoi en POST : un lien
+    // suivi par erreur (ou préchargé par le navigateur) ne modifie rien.
+    if (!optional_param('confirm', 0, PARAM_BOOL) || !data_submitted()) {
         echo ose_page_header($cm, $context, get_string('records', 'mod_ose'));
         $values = array_filter(array_map('strval', (array) json_decode((string) $record->data, true)), 'strlen');
         echo $OUTPUT->confirm(
-            get_string('recorddeleteconfirm', 'mod_ose', s(implode(' · ', array_slice($values, 0, 3)))),
-            new moodle_url($pageurl, ['action' => 'delete', 'recordid' => $record->id, 'confirm' => 1, 'sesskey' => sesskey()]),
+            get_string('record' . $action . 'confirm', 'mod_ose', s(implode(' · ', array_slice($values, 0, 3)))),
+            new moodle_url($pageurl, ['action' => $action, 'recordid' => $record->id, 'confirm' => 1]),
             $pageurl
         );
         echo $OUTPUT->footer();
@@ -213,7 +231,7 @@ echo html_writer::tag('p', get_string($access->own ? 'records_help' : 'records_d
 $records = record_manager::for_person((int) $ose->id, $agent, true);
 $pending = count(array_filter($records, [record_manager::class, 'is_pending']));
 if ($access->direction && $pending) {
-    $validateall = new moodle_url($pageurl, ['action' => 'validateall', 'sesskey' => sesskey()]);
+    $validateall = new moodle_url($pageurl, ['action' => 'validateall']);
     echo $OUTPUT->notification(get_string('recordpendingcount', 'mod_ose', $pending), 'warning', false);
     echo html_writer::div(html_writer::link(
         $validateall,
@@ -276,12 +294,12 @@ foreach ($rubrics as $rubricid) {
             $deleteparams = ['action' => 'delete', 'recordid' => $record->id];
             $actions[get_string('recorddelete', 'mod_ose')] = new moodle_url($pageurl, $deleteparams);
             if ($access->direction && record_manager::is_pending($record)) {
-                $validateparams = ['action' => 'validate', 'recordid' => $record->id, 'sesskey' => sesskey()];
+                $validateparams = ['action' => 'validate', 'recordid' => $record->id];
                 $actions[get_string('recordvalidate', 'mod_ose')] = new moodle_url($pageurl, $validateparams);
             }
         } else if ($record->state === record_manager::STATE_DELETED && $access->direction) {
             $actions[get_string('recordrestore', 'mod_ose')] = new moodle_url($pageurl, ['action' => 'restore',
-                'recordid' => $record->id, 'sesskey' => sesskey()]);
+                'recordid' => $record->id]);
         }
         $row[] = html_writer::span($by, 'small');
         $row[] = $actions ? ose_render_actions($actions, 'btn btn-sm btn-secondary mr-1 mb-1')

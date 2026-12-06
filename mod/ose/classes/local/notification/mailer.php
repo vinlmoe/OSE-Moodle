@@ -368,7 +368,15 @@ class mailer {
                 if (!$notification) {
                     continue;
                 }
-                $status = self::send($notification);
+                // Un envoi qui échoue par une exception (gabarit illisible, messagerie en panne)
+                // compte une tentative et n'arrête pas les suivants : sans cela, il bloquerait la
+                // file à chaque passage de la tâche, sans jamais atteindre le plafond de tentatives.
+                try {
+                    $status = self::send($notification);
+                } catch (\Throwable $e) {
+                    debugging('mod_ose : envoi ' . $notification->id . ' en échec : ' . $e->getMessage(), DEBUG_DEVELOPER);
+                    $status = $notification->attempts + 1 >= self::MAX_ATTEMPTS ? self::STATUS_SKIPPED : self::STATUS_PENDING;
+                }
                 $DB->update_record('ose_notification', (object) ['id' => $notification->id, 'status' => $status,
                     'attempts' => $notification->attempts + 1, 'timesent' => $status === self::STATUS_SENT ? time() : 0]);
                 $sent += (int) ($status === self::STATUS_SENT);

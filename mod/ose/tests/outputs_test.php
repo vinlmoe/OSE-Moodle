@@ -442,6 +442,29 @@ final class outputs_test extends \advanced_testcase {
     }
 
     /**
+     * Un export resté « en cours » au-delà du délai (processus mort sans pouvoir noter son échec)
+     * est affiché en échec ; un export récent, ou terminé, n'est pas touché.
+     */
+    public function test_stale_export_is_failed(): void {
+        global $DB;
+
+        $now = time();
+        $record = ['campaignid' => $this->campaign->id, 'kind' => export_manager::KIND_BILAN, 'deptid' => 0,
+            'state' => export_manager::STATE_RUNNING, 'filename' => '', 'filesize' => 0, 'agents' => 0, 'userid' => 2,
+            'timefinished' => 0, 'error' => null];
+        $stale = $DB->insert_record('ose_export', (object) ($record + ['timecreated' => $now - export_manager::STALE_AFTER - 60]));
+        $recent = $DB->insert_record('ose_export', (object) ($record + ['timecreated' => $now - 60]));
+        $done = $DB->insert_record('ose_export', (object) (['state' => export_manager::STATE_DONE]
+            + $record + ['timecreated' => $now - 2 * export_manager::STALE_AFTER]));
+
+        $list = export_manager::list((int) $this->campaign->id);
+        $this->assertSame(export_manager::STATE_FAILED, $list[$stale]->state);
+        $this->assertSame(get_string('exportstale', 'mod_ose'), $list[$stale]->error);
+        $this->assertSame(export_manager::STATE_RUNNING, $list[$recent]->state);
+        $this->assertSame(export_manager::STATE_DONE, $list[$done]->state);
+    }
+
+    /**
      * Le PDF de l'OSE individuel imprime les chiffres de la page : indicateurs, barre et calcul.
      */
     public function test_individual_pdf_matches_page(): void {
