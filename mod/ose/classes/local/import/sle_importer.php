@@ -102,6 +102,7 @@ class sle_importer extends importer {
 
         $agents = $DB->get_records('ose_agent', ['campaignid' => $campaign->id]);
         $index = teacher_importer::index_agents($agents);
+        $lists = self::agent_lists((int) $campaign->id);
         $lines = [];
         $seen = [];
         foreach ($rows as $row) {
@@ -121,8 +122,17 @@ class sle_importer extends importer {
             }
             $seen[$hrid] = $row['line'];
 
+            $warnings = [];
+            if (preg_match('/\R|;/u', trim($data['sickstart'])) || preg_match('/\R|;/u', trim($data['sickend']))) {
+                // Plusieurs arrêts dans la même cellule : la fiche ne peut en garder qu'un. On ne rejette pas
+                // la ligne (corps, quotité, campus restent utiles) ; les périodes sont laissées au
+                // validateur, qui fixe l'eqTD de congé (règle P1).
+                $warnings[] = get_string('import:warning:sickperiods', 'mod_ose');
+                $data['sickstart'] = '';
+                $data['sickend'] = '';
+            }
             $errors = [];
-            $values = self::values($data, $errors);
+            $values = self::canonical_values($lists, self::values($data, $errors));
             if ($errors) {
                 $line['messages'] = $errors;
                 $lines[] = $line;
@@ -146,6 +156,7 @@ class sle_importer extends importer {
             $line['targetid'] = $agentid;
             $line['data'] = $changes;
             $line['action'] = $changes ? self::ACTION_UPDATE : self::ACTION_UNCHANGED;
+            $line['messages'] = array_merge($line['messages'], $warnings);
             $lines[] = $line;
         }
         return $lines;

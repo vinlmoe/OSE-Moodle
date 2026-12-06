@@ -11,6 +11,32 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 - Audit du code par acteur (`docs/audit/audit-acteurs/`) : constats sur les parcours de l'agent,
   du gestionnaire, de la direction et de l'administrateur, fiabilité technique, feuille de route.
 
+## mod_ose 0.17.1 — 2026-12-21
+
+Version 2026122100, alpha. Schéma : le champ `corps` de `ose_agent` passe de 50 à 255 caractères.
+
+### Corrigé
+
+Défauts révélés par le rejeu du préremplissage 2025-2026 sur les fichiers réels (tests dans
+`tests/recette_regression_test.php`) :
+
+- Import SLE : un corps de plus de 50 caractères (« Professeur certifié de l'enseignement
+  agricole (PCEA) ») faisait échouer l'écriture, et tout l'import avec lui.
+- Import SLE : plusieurs arrêts maladie dans la même cellule rejetaient la ligne entière ; la
+  ligne est reprise (corps, quotité, campus) avec un avertissement, les périodes étant laissées
+  au validateur (règle P1).
+- Imports des agents : campus et statut sont ramenés à la valeur de leur liste dans le
+  paramétrage (« Véto » devient « Veto ») ; une valeur absente de la liste est gardée.
+- Lecture des classeurs : une formule que le lecteur ne sait pas recalculer (mémo Hyperplanning
+  commençant par « + ») faisait refuser tout le fichier ; la cellule garde la valeur enregistrée.
+- Hyperplanning : une plage dans un même mois (« 01 au 08 oct. 2025 ») n'était pas lue et ses
+  séances étaient écartées.
+- Tables de paramètres : les clés se comparent sans casse, accents ni espaces multiples ; une
+  réunion « AE veto » tombait sur le diviseur « sinon » (4,1) au lieu de 2,1.
+- Alias de colonnes : « Localisation » pour le lieu d'une réunion (le champ étant facultatif,
+  aucune correspondance n'était demandée et le déplacement n'était pas calculé),
+  « id_personne » pour l'identifiant RH.
+
 ## mod_ose 0.17.0 — 2026-12-20
 
 Version 2026122000, alpha. Schéma : le champ `lines` de `ose_arbitration` devient `verifids`.

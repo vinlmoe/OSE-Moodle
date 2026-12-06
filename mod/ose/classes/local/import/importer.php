@@ -114,4 +114,39 @@ abstract class importer {
         }
         return new $types[$type]();
     }
+
+    /**
+     * Listes de valeurs auxquelles une fiche d'agent est ramenée : campus et statut.
+     *
+     * @param int $campaignid Campagne.
+     * @return array Champ de ose_agent => valeurs de la liste (vide si la liste n'existe pas).
+     */
+    protected static function agent_lists(int $campaignid): array {
+        $content = \mod_ose\local\config\config_manager::content($campaignid);
+        $lists = [];
+        foreach (['campus' => 'campus', 'status' => 'statuts_agent'] as $field => $listid) {
+            $list = \mod_ose\local\config\config_manager::get_item($content, 'lists', $listid);
+            $lists[$field] = $list ? array_values($list['values']) : [];
+        }
+        return $lists;
+    }
+
+    /**
+     * Ramène le campus et le statut d'une fiche à la valeur de leur liste dans le paramétrage :
+     * le SLE écrit « Véto » quand la liste dit « Veto », et les formules, les filtres et les
+     * comparaisons de campus (déplacement d'une réunion) ne reconnaîtraient pas l'agent.
+     * Une valeur absente de la liste est gardée telle quelle.
+     *
+     * @param array $lists Listes, comme les rend agent_lists().
+     * @param array $values Champ de ose_agent => valeur.
+     * @return array Les valeurs, campus et statut ramenés à leur liste.
+     */
+    protected static function canonical_values(array $lists, array $values): array {
+        foreach ($lists as $field => $allowed) {
+            if (isset($values[$field]) && $allowed) {
+                $values[$field] = \mod_ose\local\source\analyser::find_in_list($values[$field], $allowed) ?? $values[$field];
+            }
+        }
+        return $values;
+    }
 }
