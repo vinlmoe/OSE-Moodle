@@ -39,6 +39,9 @@ $deptid = optional_param('deptid', 0, PARAM_INT);
 $status = optional_param('status', '', PARAM_TEXT);
 $flagged = optional_param('flagged', 0, PARAM_BOOL);
 $search = trim(optional_param('search', '', PARAM_TEXT));
+$sort = optional_param('tsort', 'name', PARAM_ALPHA);
+$dir = optional_param('tdir', 'ASC', PARAM_ALPHA) === 'DESC' ? 'DESC' : 'ASC';
+$page = optional_param('page', 0, PARAM_INT);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -66,7 +69,9 @@ $status = isset($statuses[$status]) ? $status : '';
 
 $base = ['id' => $cm->id, 'campaignid' => $campaign->id];
 $filters = ['search' => $search, 'deptid' => $deptid, 'status' => $status, 'flagged' => (int) $flagged];
-$pageurl = new moodle_url('/mod/ose/bilan.php', $base + array_filter($filters));
+$sort = array_key_exists($sort, bilan::SORTS) ? $sort : 'name';
+$listurl = new moodle_url('/mod/ose/bilan.php', $base + array_filter($filters));
+$pageurl = new moodle_url($listurl, ['tsort' => $sort, 'tdir' => $dir, 'page' => $page]);
 $title = get_string('bilan', 'mod_ose');
 $PAGE->set_url($pageurl);
 $PAGE->set_context($context);
@@ -100,8 +105,8 @@ if (has_capability('mod/ose:verify', $context)) {
 echo html_writer::div(implode('', $buttons), 'd-flex flex-wrap mb-3');
 
 echo $OUTPUT->render(new list_filters(
-    $pageurl,
-    ['deptid', 'status', 'flagged'],
+    $listurl,
+    ['deptid', 'status', 'flagged', 'tsort', 'tdir'],
     $search,
     get_string('bilansearch', 'mod_ose'),
     [
@@ -115,29 +120,55 @@ echo $OUTPUT->render(new list_filters(
 ));
 
 $columns = bilan::columns($settings);
-$rows = bilan::rows($campaign, $settings, $filters);
+$agents = bilan::agents((int) $campaign->id, $filters, $sort, $dir);
+if ($flagged) {
+    // Les écarts à regarder se calculent agent par agent : tout le filtre est évalué, puis paginé.
+    $all = bilan::rows($campaign, $settings, $filters, $agents);
+    $count = count($all);
+    $rows = array_slice($all, $page * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE);
+    $totals = [];
+    foreach ($all as $row) {
+        foreach ($row->values as $item => $value) {
+            $decimal = \mod_ose\local\calc\decimal::of((string) $value);
+            if ($decimal) {
+                $totals[$item] = ($totals[$item] ?? \mod_ose\local\calc\decimal::zero())->add($decimal);
+            }
+        }
+    }
+} else {
+    // Seule la page affichée est calculée ; les totaux du filtre sont lus en flux.
+    $count = count($agents);
+    $rows = bilan::rows($campaign, $settings, $filters, array_slice(
+        $agents,
+        $page * OSE_LIST_PERPAGE,
+        OSE_LIST_PERPAGE,
+        true
+    ));
+    $totals = bilan::totals((int) $campaign->id, array_keys($agents));
+}
 if (!$rows) {
     echo $OUTPUT->notification(get_string('bilanempty', 'mod_ose'), 'info');
     echo $OUTPUT->footer();
     die();
 }
 $threshold = (float) ($settings->number('seuil_ecart_bilan') ?? 0);
-echo html_writer::tag('p', get_string('bilancount', 'mod_ose', (object) ['count' => count($rows),
+echo html_writer::tag('p', get_string('bilancount', 'mod_ose', (object) ['count' => $count,
     'threshold' => format_float($threshold, 0)]), ['class' => 'text-muted']);
 
 $returnurl = $pageurl->out_as_local_url(false);
 $table = new html_table();
 $table->attributes['class'] = 'generaltable ose-bilan';
-$table->head = array_merge([get_string('verifagent', 'mod_ose'), get_string('department', 'mod_ose'),
-    get_string('agentstatus', 'mod_ose')], array_values($columns), [get_string('bilancompare', 'mod_ose'), get_string('actions')]);
-$totals = [];
+$table->head = array_merge([
+    ose_sort_header($listurl, 'name', get_string('verifagent', 'mod_ose'), $sort, $dir),
+    ose_sort_header($listurl, 'department', get_string('department', 'mod_ose'), $sort, $dir),
+    ose_sort_header($listurl, 'status', get_string('agentstatus', 'mod_ose'), $sort, $dir),
+], array_values($columns), [get_string('bilancompare', 'mod_ose'), get_string('actions')]);
 foreach ($rows as $row) {
     $agent = $row->agent;
     $cells = [s(trim($agent->lastname . ' ' . $agent->firstname)), s((string) $agent->deptname), s((string) $agent->status)];
     foreach (array_keys($columns) as $column) {
         $value = $row->values[$column] ?? null;
         $cells[] = html_writer::span(bilan::format($value), 'text-nowrap');
-        $totals[$column] = ($totals[$column] ?? 0.0) + (float) $value;
     }
     if ($row->flagged) {
         $cells[] = ose_render_status_badge(get_string('bilanflagged', 'mod_ose'), 'badge-warning');
@@ -152,11 +183,12 @@ foreach ($rows as $row) {
 }
 $footer = [html_writer::tag('strong', get_string('bilantotal', 'mod_ose')), '', ''];
 foreach (array_keys($columns) as $column) {
-    $footer[] = html_writer::tag('strong', format_float($totals[$column] ?? 0, 2, true, true));
+    $footer[] = html_writer::tag('strong', bilan::format($totals[$column] ?? \mod_ose\local\calc\decimal::zero()));
 }
 $footer[] = '';
 $footer[] = '';
 $table->data[] = $footer;
 echo html_writer::div(html_writer::table($table), 'table-responsive');
+echo $OUTPUT->paging_bar($count, $page, OSE_LIST_PERPAGE, $pageurl);
 
 echo $OUTPUT->footer();

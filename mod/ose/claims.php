@@ -28,6 +28,7 @@
 require(__DIR__ . '/../../config.php');
 require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
+use mod_ose\local\department_manager;
 use mod_ose\local\output\claim_manager;
 use mod_ose\output\list_filters;
 
@@ -35,6 +36,12 @@ $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
 $state = optional_param('state', '', PARAM_ALPHA);
 $status = optional_param('status', '', PARAM_ALPHA);
+$search = trim(optional_param('search', '', PARAM_TEXT));
+$deptid = optional_param('deptid', 0, PARAM_INT);
+$sort = optional_param('tsort', 'name', PARAM_ALPHA);
+$dir = optional_param('tdir', 'ASC', PARAM_ALPHA) === 'DESC' ? 'DESC' : 'ASC';
+$page = optional_param('page', 0, PARAM_INT);
+$cpage = optional_param('cpage', 0, PARAM_INT);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -50,8 +57,14 @@ $statuses = [claim_manager::STATUS_WINDOW, claim_manager::STATUS_APPEAL, claim_m
     claim_manager::STATUS_FINAL];
 $status = in_array($status, $statuses, true) ? $status : '';
 
+$depts = department_manager::menu((int) $campaign->id);
+$deptid = isset($depts[$deptid]) ? $deptid : 0;
+$sort = in_array($sort, ['name', 'published', 'due'], true) ? $sort : 'name';
+
 $base = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$pageurl = new moodle_url('/mod/ose/claims.php', $base + array_filter(['state' => $state, 'status' => $status]));
+$listurl = new moodle_url('/mod/ose/claims.php', $base + array_filter(['state' => $state, 'status' => $status,
+    'search' => $search, 'deptid' => $deptid]));
+$pageurl = new moodle_url($listurl, ['tsort' => $sort, 'tdir' => $dir, 'page' => $page, 'cpage' => $cpage]);
 $PAGE->set_url($pageurl);
 $PAGE->set_context($context);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('claims', 'mod_ose'));
@@ -74,8 +87,7 @@ foreach ($counts as $key => $count) {
     $tiles .= html_writer::link(
         new moodle_url('/mod/ose/claims.php', $base + ['status' => $key]),
         html_writer::div((string) $count, 'h3 mb-0') . html_writer::div(get_string('appealstatus_' . $key, 'mod_ose'), 'small'),
-        ['class' => 'card card-body text-center mr-2 mb-2 ose-appeal-tile' . ($status === $key ? ' border-primary' : ''),
-            'style' => 'min-width: 10rem']
+        ['class' => 'card card-body text-center mr-2 mb-2 ose-appeal-tile' . ($status === $key ? ' border-primary' : '')]
     );
 }
 echo html_writer::div($tiles, 'd-flex flex-wrap mb-2');
@@ -88,22 +100,65 @@ echo $OUTPUT->notification(
     false
 );
 
-// Délais d'appel, agent par agent.
-echo $OUTPUT->heading(get_string('appealdeadlines', 'mod_ose'), 3, 'mt-3');
-if ($status !== '') {
-    echo html_writer::div(html_writer::link(
-        new moodle_url('/mod/ose/claims.php', $base + array_filter(['state' => $state])),
-        get_string('appealsshowall', 'mod_ose')
-    ), 'mb-2');
+// Filtres communs aux deux tableaux : nom de l'agent, département, situation, état de l'appel.
+$statusmenu = ['' => get_string('all')];
+foreach ($statuses as $value) {
+    $statusmenu[$value] = get_string('appealstatus_' . $value, 'mod_ose');
 }
+$states = [];
+foreach (claim_manager::STATES as $value) {
+    $states[$value] = get_string('claimstate_' . $value, 'mod_ose');
+}
+echo $OUTPUT->render(new list_filters(
+    $listurl,
+    ['state', 'status', 'deptid', 'tsort', 'tdir', 'cpage'],
+    $search,
+    get_string('bilansearch', 'mod_ose'),
+    [
+        'deptid' => ['label' => get_string('department', 'mod_ose'), 'options' => [0 => get_string('all')] + $depts,
+            'selected' => $deptid],
+        'status' => ['label' => get_string('appealsituation', 'mod_ose'), 'options' => $statusmenu, 'selected' => $status],
+        'state' => ['label' => get_string('status'), 'options' => ['' => get_string('all')] + $states, 'selected' => $state],
+    ]
+));
+$matches = static function (stdClass $agent) use ($search, $deptid): bool {
+    if ($deptid && (int) $agent->deptid !== $deptid) {
+        return false;
+    }
+    return $search === '' || core_text::strpos(
+        core_text::strtolower($agent->lastname . ' ' . $agent->firstname),
+        core_text::strtolower($search)
+    ) !== false;
+};
+
+// Délais d'appel, agent par agent : filtrés, triés, paginés.
+echo $OUTPUT->heading(get_string('appealdeadlines', 'mod_ose'), 3, 'mt-3');
+$rows = array_values(array_filter($deadlines, static function (stdClass $row) use ($status, $matches): bool {
+    return ($status === '' || $row->status === $status) && $matches($row->agent);
+}));
+usort($rows, static function (stdClass $a, stdClass $b) use ($sort, $dir): int {
+    $key = static function (stdClass $row) use ($sort): array {
+        $name = [core_text::strtolower($row->agent->lastname), core_text::strtolower($row->agent->firstname),
+            (int) $row->agent->id];
+        if ($sort === 'published') {
+            return array_merge([(int) $row->published->timepublished], $name);
+        }
+        if ($sort === 'due') {
+            return array_merge([(int) $row->published->claimdue], $name);
+        }
+        return $name;
+    };
+    return $dir === 'DESC' ? $key($b) <=> $key($a) : $key($a) <=> $key($b);
+});
+$totaldeadlines = count($rows);
+$rows = array_slice($rows, $page * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE);
 $table = new html_table();
 $table->attributes['class'] = 'generaltable ose-appeal-deadlines';
-$table->head = [get_string('verifagent', 'mod_ose'), get_string('appealpublished', 'mod_ose'),
-    get_string('appealdue', 'mod_ose'), get_string('status'), get_string('claim', 'mod_ose'), get_string('actions')];
-foreach ($deadlines as $row) {
-    if ($status !== '' && $row->status !== $status) {
-        continue;
-    }
+$table->head = [ose_sort_header($listurl, 'name', get_string('verifagent', 'mod_ose'), $sort, $dir),
+    ose_sort_header($listurl, 'published', get_string('appealpublished', 'mod_ose'), $sort, $dir),
+    ose_sort_header($listurl, 'due', get_string('appealdue', 'mod_ose'), $sort, $dir),
+    get_string('status'), get_string('claim', 'mod_ose'), get_string('actions')];
+foreach ($rows as $row) {
     $agent = $row->agent;
     $due = (int) $row->published->claimdue;
     $duetext = $due ? userdate($due, $dateformat) : get_string('appealnodue', 'mod_ose');
@@ -140,18 +195,16 @@ foreach ($deadlines as $row) {
     ];
 }
 echo $table->data ? html_writer::div(html_writer::table($table), 'table-responsive')
+    . $OUTPUT->paging_bar($totaldeadlines, $page, OSE_LIST_PERPAGE, $pageurl)
     : $OUTPUT->notification(get_string('appealsnone', 'mod_ose'), 'info', false);
 
-// Appels déposés.
+// Appels déposés, avec les mêmes filtres ; pagination propre (cpage).
 echo $OUTPUT->heading(get_string('appealslist', 'mod_ose'), 3, 'mt-4');
-$states = [];
-foreach (claim_manager::STATES as $value) {
-    $states[$value] = get_string('claimstate_' . $value, 'mod_ose');
-}
-echo $OUTPUT->render(new list_filters($pageurl, ['state'], '', get_string('bilansearch', 'mod_ose'), [
-    'state' => ['label' => get_string('status'), 'options' => ['' => get_string('all')] + $states, 'selected' => $state],
-]));
-$claims = claim_manager::list((int) $campaign->id, $state);
+$claims = array_filter(claim_manager::list((int) $campaign->id, $state), static function (stdClass $claim) use ($matches): bool {
+    return $matches($claim);
+});
+$totalclaims = count($claims);
+$claims = array_slice($claims, $cpage * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE, true);
 if (!$claims) {
     echo $OUTPUT->notification(get_string('claimsempty', 'mod_ose'), 'info');
     echo $OUTPUT->footer();
@@ -189,4 +242,5 @@ foreach ($claims as $claim) {
     ];
 }
 echo html_writer::div(html_writer::table($table), 'table-responsive');
+echo $OUTPUT->paging_bar($totalclaims, $cpage, OSE_LIST_PERPAGE, $pageurl, 'cpage');
 echo $OUTPUT->footer();

@@ -118,3 +118,8 @@
         padding-right: 0;
     }
 }
+
+/* Tuiles des situations d'appel (page des appels) : largeur minimale commune, lisibles côte à côte. */
+.ose-appeal-tile {
+    min-width: 10rem;
+}
