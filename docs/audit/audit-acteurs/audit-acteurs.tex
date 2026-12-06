@@ -52,7 +52,7 @@
   \large Ce qui freine l'agent, le gestionnaire, la direction et l'administrateur,\\
   et comment le leur faciliter}
 \author{Sébastien Lefebvre}
-\date{Version 1.0 du rapport --- module en version 0.16.1 (2026121900) --- 6 décembre 2026}
+\date{Version 1.1 du rapport --- module en version 0.17.0 (2026122001) --- 6 décembre 2026}
 
 \begin{document}
 
@@ -64,6 +64,7 @@
   Version & Date & Objet \\
   \midrule
   1.0 & 6 décembre 2026 & Première édition, sur la version 0.16.1 du module \\
+  1.1 & 6 décembre 2026 & État des corrections apportées en version 0.17.0 \\
   \bottomrule
 \end{tabular}
 \end{center}
@@ -680,5 +681,70 @@ Chaque chantier relève d'une version mineure :
     avec son étape de \fic{db/upgrade.php}, nouveaux types de courriel dans
     \fic{db/messages.php} (chantier 7), capacités.
 \end{itemize}
+
+\section{État des corrections en version 0.17.0}
+
+La version 0.17.0 traite la feuille de route. Une décision la précise : la direction, qui est
+aussi le gestionnaire (rôle Enseignant), voit tout et règle tout. Les restrictions ne portent
+donc que sur le responsable de département et sur les agents entre eux ; ce qui revient à la
+direction lui reste ouvert.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.05\linewidth}>{\raggedright\arraybackslash}p{0.55\linewidth}>{\raggedright\arraybackslash}p{0.32\linewidth}@{}}
+  \toprule
+  \# & Ce qui a été fait & État \\
+  \midrule\endhead
+  1 & OSE individuel visible de l'agent après sa mise à disposition seulement ; le responsable
+  de département lit les OSE, les tableaux CNECA et les appels de son seul département, sans
+  émettre ni décider ; édition CNECA reprise quand l'empreinte des chiffres n'a pas changé. &
+  Fait. La feuille \og Arbitrages\fg{} du bilan et l'émission CNECA restent ouvertes à la
+  direction, par décision. \\
+  2 & Verrou réentrant, transaction et mise à jour conditionnelle dans \texttt{refresh\_agent},
+  la décision d'appel, la décision HAL, \texttt{result\_store}, la réponse aux demandes, la
+  résolution des noms et la suppression d'une ligne ; refus explicite quand l'état a changé. &
+  Fait ; tests de concurrence dans \fic{verification\_scale\_test.php}. \\
+  3 & \fic{record.php} en POST avec confirmation ; confirmations sur les missions, la génération
+  du préremplissage et le préremplissage du prévisionnel amont ; plus aucun \texttt{sesskey}
+  dans une adresse. &
+  Fait ; \fic{sesskey\_test.php} l'interdit désormais. \\
+  4 & \og Mes actions\fg{} du gestionnaire par priorité, menant aux listes filtrées ; page
+  d'arrivée de l'agent avec l'état de sa déclaration, l'échéance et le reste à faire en tête. &
+  Fait. \\
+  5 & Agents prêts validés en lot sur tout le filtre, après confirmation ; enchaînement d'un
+  agent au suivant ; mise à disposition des OSE en tâche ad hoc reprenable. &
+  Fait ; nouvelle table \texttt{ose\_publish\_run}. \\
+  6 & Simulation à blanc par le moteur du recalcul, y compris pour les agents sans ligne ;
+  restauration et comparaison des versions ; avertissement d'emploi et \og Renommer partout\fg{} ;
+  statut et campus en listes. &
+  Fait. \\
+  7 & Courriels de réouverture, d'appel et de prévisionnel rendu ou refusé, avec leur motif et
+  un aperçu ; historique avec avant, après et auteur ; prévisionnel confirmé et rappelé. &
+  Fait. \\
+  8 & Filtres, tri et pagination sur les déclarations, le bilan, les arbitrages et les appels ;
+  liste des déclarations ouverte en lecture à \texttt{viewall}. &
+  Fait. \\
+  9 & Transitions entravées affichées désactivées avec leur motif ; effets annoncés avant
+  confirmation. &
+  Fait. \\
+  10 & Fiches des fonctions à l'écran ; banc d'essai sur une ligne réelle. &
+  Fait. Les guides par public de \fic{docs/guides} restent à écrire (prompt 12). \\
+  \bottomrule
+\end{longtable}
+
+Corrections techniques de la même version :
+\begin{itemize}
+  \item MariaDB : le champ \texttt{lines}, mot réservé, devient \texttt{verifids} ; une
+    sauvegarde antérieure se restaure toujours ;
+  \item exports : un export bloqué est déclaré échoué au-delà d'un délai réglable, se relance,
+    et les exports anciens sont purgés par une tâche planifiée ;
+  \item contrôle continu : étape \texttt{grunt} sur la copie installée, feuille de style sans
+    \texttt{!important} ;
+  \item cinq chaînes de langue inutilisées retirées ;
+  \item dates : le journal des modifications date la version 0.17.0 du jour. Le numéro technique
+    (2026122001) reste supérieur à celui de la 0.16.1, car Moodle exige un numéro croissant.
+\end{itemize}
+
+Restent à faire : des tests PHPUnit propres aux pages \fic{record.php}, \fic{line\_changes.php}
+et à la page d'arrivée, aujourd'hui couvertes par les seuls scénarios Behat ; la conversion de
+\fic{plan\_admin.php} en \texttt{moodleform}.
 
 \end{document}
