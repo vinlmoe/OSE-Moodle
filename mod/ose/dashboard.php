@@ -364,6 +364,13 @@ foreach ($tabs as $name) {
     $tabrow[] = new tabobject($name, new moodle_url($pageurl, ['tab' => $name]), get_string('dashboardtab_' . $name, 'mod_ose'));
 }
 echo $OUTPUT->tabtree($tabrow, $tab);
+if ($all && has_capability('mod/ose:viewall', $context)) {
+    // Les arbitrages manuels et leurs dossiers de preuve se lisent depuis le pilotage.
+    echo html_writer::div(ose_render_actions([get_string('arbitrations', 'mod_ose') => new moodle_url(
+        '/mod/ose/arbitrations.php',
+        $base
+    )], 'btn btn-secondary mr-1 mb-1'), 'mb-3');
+}
 $controls = [];
 if ($tab === 'department' || $tab === 'research') {
     $select = $all ? [0 => get_string('exportwhole', 'mod_ose')] + $depts : $depts;

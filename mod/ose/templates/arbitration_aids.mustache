@@ -1,0 +1,142 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_ose/arbitration_aids
+
+    Aides à l'arbitrage : situation de l'agent, repères P1 à P5 du préremplissage, repères du
+    paramétrage, arbitrages précédents de la campagne. Rien n'y est appliqué : le validateur décide.
+
+    Context variables required for this template:
+    * frozen - Vrai pour les aides figées avec un arbitrage (dossier).
+    * situation - Liste de {label, value}.
+    * hasproposals, proposals - Repères P1 à P5 : {rule, summary, state, value, reason, hasaction, actionurl, actionlabel}.
+    * hashints, hints - Repères du paramétrage : {label, value}.
+    * hasprecedents, precedents - Arbitrages précédents : {agent, status, type, ref, eqtd, reason, date}.
+    * configversion - Version du paramétrage en vigueur.
+
+    Example context (json):
+    {
+        "frozen": false,
+        "situation": [{"label": "Staff member", "value": "Hébrard Claire"}, {"label": "On leave", "value": "Yes"}],
+        "hasproposals": true,
+        "proposals": [{"rule": "P1 · Leave", "summary": "Leave from 2025-11-03 to 2025-11-30 (28 days)", "state": "Pending",
+            "value": "", "reason": "", "hasaction": true, "actionurl": "#", "actionlabel": "Arbitrate: leave"}],
+        "hashints": true,
+        "hints": [{"label": "Teaching planned during the leave", "value": "12.5"}],
+        "hasprecedents": true,
+        "precedents": [{"agent": "Vasseur Marc", "status": "EC", "type": "Leave", "ref": "", "eqtd": "24",
+            "reason": "Sick leave, medical certificate", "date": "12/01/26"}],
+        "configversion": "3"
+    }
+}}
+<div class="ose-arbitration-aids mb-3">
+    {{#frozen}}
+    <p>{{#str}} aidfrozen, mod_ose, {{configversion}} {{/str}}</p>
+    {{/frozen}}
+    {{^frozen}}
+    <p>{{#str}} aidintro, mod_ose {{/str}}</p>
+    {{/frozen}}
+    <table class="generaltable ose-aid-situation">
+        <caption>{{#str}} aidsituation, mod_ose {{/str}}</caption>
+        <tbody>
+            {{#situation}}
+            <tr>
+                <th scope="row">{{label}}</th>
+                <td>{{value}}</td>
+            </tr>
+            {{/situation}}
+        </tbody>
+    </table>
+    {{#hasproposals}}
+    <table class="generaltable ose-aid-proposals">
+        <caption>{{#str}} aidproposals, mod_ose {{/str}}</caption>
+        <thead>
+            <tr>
+                <th scope="col">{{#str}} prefillkind, mod_ose {{/str}}</th>
+                <th scope="col">{{#str}} aidbenchmark, mod_ose {{/str}}</th>
+                <th scope="col">{{#str}} aidproposalstate, mod_ose {{/str}}</th>
+                <th scope="col">{{#str}} aidproposalvalue, mod_ose {{/str}}</th>
+                {{^frozen}}<th scope="col">{{#str}} actions {{/str}}</th>{{/frozen}}
+            </tr>
+        </thead>
+        <tbody>
+            {{#proposals}}
+            <tr>
+                <td>{{rule}}</td>
+                <td>{{summary}}</td>
+                <td>{{state}}</td>
+                <td>{{value}}{{#reason}} — {{reason}}{{/reason}}</td>
+                {{^frozen}}
+                <td>{{#hasaction}}<a class="btn btn-sm btn-secondary mr-1 mb-1" href="{{actionurl}}">{{actionlabel}}</a>{{/hasaction}}{{^hasaction}}-{{/hasaction}}</td>
+                {{/frozen}}
+            </tr>
+            {{/proposals}}
+        </tbody>
+    </table>
+    {{/hasproposals}}
+    {{^hasproposals}}
+    <p>{{#str}} aidnoproposal, mod_ose {{/str}}</p>
+    {{/hasproposals}}
+    {{#hashints}}
+    <table class="generaltable ose-hints">
+        <caption>{{#str}} arbitrationhints, mod_ose {{/str}}</caption>
+        <thead>
+            <tr>
+                <th scope="col">{{#str}} arbitrationhint, mod_ose {{/str}}</th>
+                <th scope="col">{{#str}} verifvalue, mod_ose {{/str}}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{#hints}}
+            <tr>
+                <td>{{label}}</td>
+                <td>{{value}}</td>
+            </tr>
+            {{/hints}}
+        </tbody>
+    </table>
+    {{/hashints}}
+    {{#hasprecedents}}
+    <table class="generaltable ose-aid-precedents">
+        <caption>{{#str}} aidprecedents, mod_ose {{/str}}</caption>
+        <thead>
+            <tr>
+                <th scope="col">{{#str}} verifagent, mod_ose {{/str}}</th>
+                <th scope="col">{{#str}} agentstatus, mod_ose {{/str}}</th>
+                <th scope="col">{{#str}} arbitrationtype, mod_ose {{/str}}</th>
+                <th scope="col">{{#str}} verifref, mod_ose {{/str}}</th>
+                <th scope="col">{{#str}} verifeqtd, mod_ose {{/str}}</th>
+                <th scope="col">{{#str}} verifreason, mod_ose {{/str}}</th>
+                <th scope="col">{{#str}} date {{/str}}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{#precedents}}
+            <tr>
+                <td>{{agent}}</td>
+                <td>{{status}}</td>
+                <td>{{type}}</td>
+                <td>{{ref}}</td>
+                <td>{{eqtd}}</td>
+                <td>{{reason}}</td>
+                <td>{{date}}</td>
+            </tr>
+            {{/precedents}}
+        </tbody>
+    </table>
+    {{/hasprecedents}}
+</div>

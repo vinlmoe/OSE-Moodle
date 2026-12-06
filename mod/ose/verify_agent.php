@@ -133,6 +133,23 @@ if ($writable && $validated) {
 }
 $actions[get_string('verifhistory', 'mod_ose')] = new moodle_url('/mod/ose/verify_history.php', $base + ['agentid' => $agent->id]);
 echo html_writer::div(ose_render_actions($actions, 'btn btn-secondary mr-1 mb-1'), 'mb-3');
+
+// Repères P1 à P5 relevés au préremplissage : signalés ici, détaillés et arbitrés sur la page
+// d'arbitrage. Rien n'est appliqué sans le validateur.
+$benchmarks = \mod_ose\local\verification\arbitration_aid::proposals((int) $campaign->id, (int) $agent->id);
+if ($benchmarks) {
+    $kinds = array_unique(array_map(static function ($proposal): string {
+        return get_string('prefillkind_' . $proposal->kind, 'mod_ose');
+    }, $benchmarks));
+    $message = get_string('aidbenchmarksfound', 'mod_ose', implode(', ', $kinds));
+    if ($writable && !$validated) {
+        $message .= ' ' . html_writer::link(
+            new moodle_url('/mod/ose/arbitration_edit.php', $base + ['agentid' => $agent->id]),
+            get_string('aidopen', 'mod_ose')
+        );
+    }
+    echo $OUTPUT->notification($message, 'info', false);
+}
 if ($validated) {
     echo $OUTPUT->notification(get_string('verifagentvalidatedon', 'mod_ose', userdate($state->timevalidated)), 'success', false);
     $excluded = array_filter($rows, static function ($row) {
@@ -241,8 +258,10 @@ if ($register) {
     $table->attributes['class'] = 'generaltable ose-arbitrations';
     $table->head = [get_string('arbitrationtype', 'mod_ose'), get_string('verifref', 'mod_ose'),
         get_string('verifeqtd', 'mod_ose'), get_string('verifcircuit', 'mod_ose'), get_string('verifreason', 'mod_ose'),
-        get_string('date')];
+        get_string('date'), get_string('evidenceintegrity', 'mod_ose'), get_string('actions')];
+    $integrity = \mod_ose\local\verification\arbitration_evidence::check_campaign((int) $campaign->id);
     foreach ($register as $arbitration) {
+        $integritystate = $integrity[(int) $arbitration->id] ?? \mod_ose\local\verification\arbitration_evidence::UNSEALED;
         $table->data[] = [
             get_string('arbitrationtype_' . $arbitration->type, 'mod_ose') . ($arbitration->revoked ? ' '
                 . verification_view::badge(get_string('verifrevoked', 'mod_ose'), 'badge-secondary') : ''),
@@ -251,6 +270,14 @@ if ($register) {
             verification_view::circuit_label($tools, (string) $arbitration->circuit),
             s($arbitration->reason),
             userdate($arbitration->timecreated),
+            ose_render_status_badge(
+                get_string('evidencestate_' . $integritystate, 'mod_ose'),
+                \mod_ose\output\arbitration_dossier::BADGES[$integritystate]
+            ),
+            ose_render_actions([get_string('evidencedossier', 'mod_ose') => new moodle_url(
+                '/mod/ose/arbitration.php',
+                $base + ['arbitrationid' => $arbitration->id]
+            )]),
         ];
     }
     echo html_writer::table($table);

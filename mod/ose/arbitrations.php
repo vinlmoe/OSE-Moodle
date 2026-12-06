@@ -29,10 +29,12 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\form\verif_reason_form;
 use mod_ose\local\department_manager;
+use mod_ose\local\verification\arbitration_evidence;
 use mod_ose\local\verification\arbitration_manager;
 use mod_ose\local\verification\verification_manager;
 use mod_ose\local\verification\verification_view;
 use mod_ose\local\verification\vocabulary;
+use mod_ose\output\arbitration_dossier;
 use mod_ose\output\list_filters;
 
 $id = required_param('id', PARAM_INT);
@@ -51,7 +53,11 @@ $page = optional_param('page', 0, PARAM_INT);
 require_login($course, true, $cm);
 $context = context_module::instance($cm->id);
 require_capability('mod/ose:view', $context);
-require_capability('mod/ose:verify', $context);
+// La direction lit le registre et les dossiers ; seul le validateur révoque.
+$canverify = has_capability('mod/ose:verify', $context);
+if (!$canverify) {
+    require_capability('mod/ose:viewall', $context);
+}
 $campaign = ose_require_campaign($ose, $cm, $campaignid);
 $tools = verification_manager::tools((int) $campaign->id);
 $base = ['id' => $cm->id, 'campaignid' => $campaign->id];
@@ -75,6 +81,7 @@ $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('arbitrations', 
 $PAGE->set_heading(format_string($course->fullname));
 
 if ($revoke) {
+    require_capability('mod/ose:verify', $context);
     verification_manager::require_writable($campaign);
     $arbitration = $DB->get_record(
         'ose_arbitration',
@@ -143,10 +150,12 @@ if ($download !== '') {
 }
 
 echo ose_page_header($cm, $context, get_string('arbitrations', 'mod_ose'));
-echo html_writer::div(html_writer::link(
-    new moodle_url('/mod/ose/verification.php', $base),
-    get_string('verifbacktohome', 'mod_ose')
-), 'mb-2');
+if ($canverify) {
+    echo html_writer::div(html_writer::link(
+        new moodle_url('/mod/ose/verification.php', $base),
+        get_string('verifbacktohome', 'mod_ose')
+    ), 'mb-2');
+}
 echo $OUTPUT->render(new list_filters(
     $listurl,
     ['deptid', 'type', 'revoked', 'tsort', 'tdir'],
@@ -172,7 +181,7 @@ if (!$register) {
 echo $OUTPUT->download_dataformat_selector(get_string('arbitrationsexport', 'mod_ose'), new moodle_url(
     '/mod/ose/arbitrations.php'
 ), 'download', $base + $filters + ['tsort' => $sort, 'tdir' => $dir]);
-$writable = verification_manager::writable($campaign);
+$writable = $canverify && verification_manager::writable($campaign);
 $returnurl = $pageurl->out_as_local_url(false);
 $sortable = ['agent' => 'agent', 'ref' => 'ref', 'type' => 'type', 'date' => 'date'];
 $head = [];
@@ -181,18 +190,27 @@ foreach ($columns as $key => $label) {
 }
 $table = new html_table();
 $table->attributes['class'] = 'generaltable ose-arbitrations';
-$table->head = array_merge($head, [get_string('actions')]);
+$table->head = array_merge($head, [get_string('evidenceintegrity', 'mod_ose'), get_string('actions')]);
+// Intégrité : toute la chaîne des sceaux de la campagne est relue, un arbitrage réécrit se voit au suivant.
+$integrity = arbitration_evidence::check_campaign((int) $campaign->id);
 foreach ($register as $row) {
     $values = array_map('s', $export($row));
-    $values['agent'] = html_writer::link(
-        new moodle_url('/mod/ose/verify_agent.php', $base + ['agentid' => $row->agentid, 'returnurl' => $returnurl]),
-        $values['agent']
-    );
-    $actions = $writable && !$row->revoked ? [get_string('arbitrationrevoke', 'mod_ose') => new moodle_url(
-        $pageurl,
-        ['revoke' => $row->id]
-    )] : [];
-    $table->data[] = array_merge(array_values($values), [ose_render_actions($actions)]);
+    if ($canverify) {
+        $values['agent'] = html_writer::link(
+            new moodle_url('/mod/ose/verify_agent.php', $base + ['agentid' => $row->agentid, 'returnurl' => $returnurl]),
+            $values['agent']
+        );
+    }
+    $actions = [get_string('evidencedossier', 'mod_ose') => new moodle_url(
+        '/mod/ose/arbitration.php',
+        $base + ['arbitrationid' => $row->id]
+    )];
+    if ($writable && !$row->revoked) {
+        $actions[get_string('arbitrationrevoke', 'mod_ose')] = new moodle_url($pageurl, ['revoke' => $row->id]);
+    }
+    $state = $integrity[(int) $row->id] ?? arbitration_evidence::UNSEALED;
+    $badge = ose_render_status_badge(get_string('evidencestate_' . $state, 'mod_ose'), arbitration_dossier::BADGES[$state]);
+    $table->data[] = array_merge(array_values($values), [$badge, ose_render_actions($actions)]);
 }
 echo html_writer::tag('p', get_string('arbitrationscount', 'mod_ose', $total));
 echo html_writer::table($table);

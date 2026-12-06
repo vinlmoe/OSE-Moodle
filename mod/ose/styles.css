@@ -133,3 +133,8 @@
 .ose-appeal-tile {
     min-width: 10rem;
 }
+
+/* Empreinte SHA-256 d'un arbitrage ou d'une pièce : coupée où il faut, sans élargir le tableau. */
+.path-mod-ose #region-main .ose-hash {
+    word-break: break-all;
+}

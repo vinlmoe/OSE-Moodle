@@ -136,7 +136,10 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $arbitrations = new backup_nested_element('arbitrations');
         $arbitration = new backup_nested_element('arbitration', ['id'], ['agentid', 'type', 'ref', 'verifids', 'rubric', 'data',
             'eqtd', 'circuit', 'reason', 'model', 'previous', 'userid', 'timecreated', 'revoked', 'revokedby', 'timerevoked',
-            'revokereason']);
+            'revokereason', 'aids', 'seal']);
+        $arbitrationpieces = new backup_nested_element('arbitrationpieces');
+        $arbitrationpiece = new backup_nested_element('arbitrationpiece', ['id'], ['agentid', 'filename', 'filesize', 'mimetype',
+            'description', 'sha256', 'chain', 'userid', 'timecreated']);
         $veriflines = new backup_nested_element('veriflines');
         $verifline = new backup_nested_element('verifline', ['id'], ['agentid', 'lineid', 'initialid', 'arbitrationid', 'ref',
             'rubric', 'nature', 'category', 'uncertain', 'declaredeqtd', 'initialeqtd', 'autostatus', 'autocircuit', 'autorule',
@@ -265,6 +268,8 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         }
         $claim->add_child($claimmessages);
         $claimmessages->add_child($claimmessage);
+        $arbitration->add_child($arbitrationpieces);
+        $arbitrationpieces->add_child($arbitrationpiece);
         $campaign->add_child($notifications);
         $notifications->add_child($notification);
         $ose->add_child($mailtemplates);
@@ -318,6 +323,7 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
             $declaration->set_source_table('ose_declaration', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $verifagent->set_source_table('ose_verif_agent', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $arbitration->set_source_table('ose_arbitration', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $arbitrationpiece->set_source_table('ose_arbitration_piece', ['arbitrationid' => backup::VAR_PARENTID], 'id ASC');
             $verifline->set_source_table('ose_verif_line', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $verifdecision->set_source_table('ose_verif_decision', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $confirmrequest->set_source_table('ose_confirm_request', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
@@ -380,6 +386,7 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $verifagent->annotate_ids('user', 'userid');
         $verifagent->annotate_ids('user', 'reopenedby');
         $arbitration->annotate_ids('user', 'userid');
+        $arbitrationpiece->annotate_ids('user', 'userid');
         $arbitration->annotate_ids('user', 'revokedby');
         $verifline->annotate_ids('user', 'usermodified');
         $verifdecision->annotate_ids('user', 'userid');
@@ -406,6 +413,7 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $batch->annotate_files('mod_ose', 'attachment', 'id');
         $cnecaedition->annotate_files('mod_ose', 'cneca', 'id');
         $workline->annotate_files('mod_ose', \mod_ose\local\activity\proof::AREA, 'id');
+        $arbitration->annotate_files('mod_ose', \mod_ose\local\verification\arbitration_evidence::AREA, 'id');
 
         return $this->prepare_activity_structure($ose);
     }

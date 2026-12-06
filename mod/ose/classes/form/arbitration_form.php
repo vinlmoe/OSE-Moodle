@@ -86,6 +86,11 @@ class arbitration_form extends \moodleform {
         $mform->addElement('advcheckbox', 'model', get_string('arbitrationmodel', 'mod_ose'));
         $mform->addHelpButton('model', 'arbitrationmodel', 'mod_ose');
 
+        // Pièces justificatives : versées avec l'arbitrage, elles ne pourront plus être retirées.
+        $mform->addElement('header', 'evidencehdr', get_string('arbitrationevidence', 'mod_ose'));
+        $mform->setExpanded('evidencehdr');
+        arbitration_evidence_form::add_fields($mform);
+
         $this->add_action_buttons(true, get_string('arbitrationrecord', 'mod_ose'));
     }
 

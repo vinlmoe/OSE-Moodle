@@ -411,5 +411,42 @@ function xmldb_ose_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026122001, 'ose');
     }
 
+    if ($oldversion < 2026122002) {
+        // Conservation des preuves d'arbitrage : aides figées et sceau de chaque arbitrage, pièces
+        // justificatives ajoutées sans jamais être retirées. Les arbitrages antérieurs restent sans
+        // sceau : ils sont affichés comme tels, rien n'est scellé après coup.
+        $table = new xmldb_table('ose_arbitration');
+        $field = new xmldb_field('aids', XMLDB_TYPE_TEXT, null, null, null, null, null, 'revokereason');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $field = new xmldb_field('seal', XMLDB_TYPE_CHAR, '64', null, XMLDB_NOTNULL, null, '', 'aids');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        $table = new xmldb_table('ose_arbitration_piece');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('campaignid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('arbitrationid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('agentid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('filename', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('filesize', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('mimetype', XMLDB_TYPE_CHAR, '100', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('description', XMLDB_TYPE_TEXT, null, null, null, null, null);
+        $table->add_field('sha256', XMLDB_TYPE_CHAR, '64', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('chain', XMLDB_TYPE_CHAR, '64', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('campaignid', XMLDB_KEY_FOREIGN, ['campaignid'], 'ose_campaign', ['id']);
+        $table->add_key('arbitrationid', XMLDB_KEY_FOREIGN, ['arbitrationid'], 'ose_arbitration', ['id']);
+        $table->add_key('agentid', XMLDB_KEY_FOREIGN, ['agentid'], 'ose_agent', ['id']);
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+        upgrade_mod_savepoint(true, 2026122002, 'ose');
+    }
+
     return true;
 }

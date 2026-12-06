@@ -1352,8 +1352,8 @@ déclaration : les autres sont remplacés à la collecte.
 
 ### Événements
 
-`verif_line_decided`, `verif_decision_revoked`, `arbitration_recorded`, `confirm_requested`,
-`confirm_answered`, `verif_agent_validated`, `verif_agent_reopened`.
+`verif_line_decided`, `verif_decision_revoked`, `arbitration_recorded`,
+`arbitration_evidence_added`, `confirm_requested`, `confirm_answered`, `verif_agent_validated`, `verif_agent_reopened`.
 
 ## 12. Arbitrages manuels
 
@@ -1379,13 +1379,60 @@ campagne n'est pas clôturée. Coché « Proposer comme modèle l'année suivant
 pour le même agent (retrouvé par son compte ou son identifiant RH) dans la campagne suivante,
 où il préremplit le formulaire ; il n'est jamais rejoué automatiquement.
 
+### Aides à la décision
+
+La page de l'agent signale les repères P1 à P5 relevés au préremplissage et mène à la page
+d'arbitrage. Celle-ci présente, sans rien appliquer ni préremplir en valeur :
+
+- la situation de l'agent : statut, département, quotité, temps partiel, entrée au 1er janvier,
+  absence (début, fin, nombre de jours) et eqTD de congé déjà fixé ;
+- les repères P1 à P5 du préremplissage avec leur décision éventuelle ; « Arbitrer » à partir
+  d'un repère choisit le type d'arbitrage qui y répond (et, pour P3, coche les lignes
+  concernées) ; une exclusion (P5) se décide sur la page de l'agent ;
+- les repères du paramétrage (section `hints`), calculés sur la déclaration de l'agent ;
+- les dix derniers arbitrages de la campagne pour d'autres agents, pour traiter de même les cas
+  semblables.
+
+Ces aides sont figées avec l'arbitrage au moment où il est enregistré, avec le numéro de version
+du paramétrage : le dossier montre ce que le validateur avait sous les yeux quand il a décidé.
+
+### Conservation des preuves
+
+Chaque arbitrage a un dossier (`arbitration.php`, bouton « Dossier » du registre et de la page de
+l'agent), lu par le validateur et par la direction (`mod/ose:verify` ou `mod/ose:viewall`). La
+direction lit le registre, sans pouvoir annuler, depuis le bouton « Arbitrages manuels » des
+tableaux de bord.
+
+- **Sceau.** À l'enregistrement, le contenu de l'arbitrage (type, identifiant, rubrique, données,
+  eqTD, circuit, motif, modèle, date, aides figées) est scellé par une empreinte SHA-256 chaînée
+  à celle de l'arbitrage précédent de la campagne. Le registre, la page de l'agent et le dossier
+  affichent l'intégrité : « Intact », « Altéré » (le contenu ou la chaîne a été modifié hors du
+  module) ou « Non scellé » (arbitrage antérieur à la version 0.18.0). Le sceau ne contient ni
+  identifiant de base ni auteur : il reste valide après une restauration ou l'effacement des
+  données personnelles du validateur. Une annulation ne touche pas au contenu scellé.
+- **Pièces justificatives.** Jusqu'à dix fichiers (PDF, images, bureautique, courriels) se
+  joignent à l'arbitrage, puis s'ajoutent depuis le dossier tant que la campagne n'est pas
+  clôturée. Une pièce ne se retire ni ne se remplace : un fichier de même nom est renommé. Chaque
+  pièce garde son empreinte SHA-256, son auteur, sa date et ce qu'elle prouve ; les pièces d'un
+  arbitrage sont chaînées entre elles et à son sceau. Une pièce dont le fichier a changé ou
+  disparu est signalée « Altéré » ou « Fichier introuvable ».
+- **Dossier de preuve.** « Télécharger le dossier de preuve » produit une archive zip :
+  `recapitulatif.html` (lisible sans Moodle), `manifeste.json` (contenu scellé, sceau, sceau
+  précédent, empreintes des pièces, pour une vérification indépendante) et `pieces/`. Le
+  téléchargement est inscrit au journal de la campagne.
+
+Les fichiers sont servis par Moodle (zone `arbitration` du module, contrôle de capacité à chaque
+lecture). L'ajout de pièces déclenche l'événement `arbitration_evidence_added`.
+
 ### Sauvegarde et confidentialité de la vérification
 
 Avec les données utilisateur, la sauvegarde emporte les lignes en vérification, les décisions,
-les demandes de confirmation, les arbitrages et l'état de vérification des agents, reliés entre
-eux dans la copie. L'export des données personnelles d'un agent comprend ses lignes en
-vérification, les décisions et arbitrages qui le concernent et les demandes qu'il a reçues ;
-leur effacement les supprime. Le validateur est dissocié de ce qu'il a décidé chez un autre.
+les demandes de confirmation, les arbitrages (avec leurs aides figées, leur sceau et leurs
+pièces justificatives) et l'état de vérification des agents, reliés entre eux dans la copie.
+L'export des données personnelles d'un agent comprend ses lignes en vérification, les décisions
+et arbitrages qui le concernent, leurs pièces justificatives et les demandes qu'il a reçues ;
+leur effacement les supprime, pièces comprises. Le validateur est dissocié de ce qu'il a décidé
+ou joint chez un autre.
 
 ## 13. Bilan de paiement
 
@@ -1818,7 +1865,9 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/declaration_test.php` | Service web `save_line` : commentaire exigé, ligne d'un autre agent, champ verrouillé, rubrique fermée, version périmée refusés ; mode prévisionnel ; ajout et suppression ; soumission bloquée puis faite, accusé unique, rappel ; non déposée, traitement sur l'initiale ; accès de l'agent, du responsable et rubriques confidentielles ; synthèse ; export puis import xlsx sans différence ; 800 lignes dans les limites par défaut de PHP ; rappels J-14, J-7, J-1 et copie aux responsables |
 | `tests/behat/declaration.feature` | Un agent corrige une ligne préremplie (commentaire exigé), ajoute une ligne, voit sa soumission bloquée par une ligne incomplète, la complète, soumet avec l'attestation puis rappelle sa déclaration ; un responsable lit les déclarations de son département sans les rubriques confidentielles ; un agent ne voit que ses lignes ; avec JavaScript, une cellule s'enregistre sur place et l'eqTD et les compteurs suivent |
 | `tests/verification_test.php` | Chaque nature d'écart, clé de secours et appariement incertain ; classement des cours ; chaque règle de validation d'office (enseignement dans et au-delà du total initial, hors établissement, FC / CHELS et circuit inconnu, réunions, encadrement, coordination, visites, missions, innovation et son plafond) ; TC été, surcharge RH et congé jamais validés sans le validateur ; ligne incomplète jamais validée puis corrigée ; ligne non réalisée jamais comptée dans chaque rubrique, même validée ou par un groupe ; priorité ligne > groupe > office et annulation ; « Initiale » sur une ligne modifiée et sur une ligne ajoutée ; « Déplacée » vers chaque rubrique et vers un circuit ; deux décisions concurrentes ; validation d'office rejouée par la tâche ; demande de confirmation, réponse et relance ; arbitrages (ligne manuelle, plafonnement, reclassement, forçage, ajustement, registre, annulation, modèle) ; validation forcée et réouverture d'un agent ; campagne close |
+| `tests/arbitration_evidence_test.php` | Aides figées avec l'arbitrage (situation, repères P1 à P5, précédents) ; sceau chaîné qui détecte la réécriture d'un arbitrage et de son successeur ; pièces conservées, renommées, empreintes vérifiées, fichier modifié ou disparu signalé ; aucune pièce après clôture ; archive du dossier (récapitulatif, manifeste, pièces) ; sauvegarde et restauration qui gardent le sceau intact et les pièces |
 | `tests/behat/verification.feature` | Un validateur part de sa page d'arrivée, ouvre l'agent depuis la file, ramène une ligne à l'initiale (motif exigé), envoie une demande de confirmation à l'agent qui répond, valide la ligne, enregistre une ligne manuelle et valide l'agent ; registre et historique consultables ; l'agent voit l'arbitrage dans sa déclaration |
+| `tests/behat/arbitration_evidence.feature` | Le validateur ouvre l'arbitrage d'un agent en congé, voit sa situation, enregistre un eqTD de congé motivé, revient sur la page de l'agent où l'arbitrage est « Intact » et ouvre son dossier ; le registre affiche l'intégrité ; la direction y accède depuis les tableaux de bord, lit le dossier sans pouvoir révoquer ni joindre de pièce |
 | `tests/behat/calc.feature` | Un gestionnaire lance un recalcul complet en déclaration, lit le rapport qui attend sa confirmation, confirme, et le recalcul s'applique ; un autre rapport est écarté ; un agent n'atteint pas la page ; un agent ouvre le détail du calcul d'un indicateur de sa synthèse |
 | `tests/payment_test.php` | Paramétrage de paiement 2025-2026 sur fixtures : agent sous son service, au-delà du plafond HC, dérogatoires imputées sur un solde négatif et au-delà, TC été au-delà de 20, circuits pour information hors montant, congés, refus hors bilan ; cohérence lignes retenues = sous_plafond + CongSpe + TC été + dérogatoires + nonverif à 0,01 près ; colonnes déduites du paramétrage ; rôles contrôlés ; comparatif avec la campagne précédente |
 | `tests/annual_extract_test.php` | Extrait annuel HTML autonome (aucune ressource extérieure, contenu déclaré échappé), chiffres identiques à ceux de l'OSE individuel ; logo de l'extrait puis des PDF, SVG admis, fichier non image ignoré ; tableau CNECA en image conforme filigranée au logo, aperçu sans édition avant la mise à disposition, une seule édition par version des chiffres ; archive des enseignants-chercheurs et export « extraits » ; graphiques SVG |

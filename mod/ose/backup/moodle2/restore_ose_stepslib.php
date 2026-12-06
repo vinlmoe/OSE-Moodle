@@ -72,6 +72,7 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
                 'ose_declaration' => 'declarations/declaration',
                 'ose_verif_agent' => 'verifagents/verifagent',
                 'ose_arbitration' => 'arbitrations/arbitration',
+                'ose_arbitration_piece' => 'arbitrations/arbitration/arbitrationpieces/arbitrationpiece',
                 'ose_verif_line' => 'veriflines/verifline',
                 'ose_verif_decision' => 'verifdecisions/verifdecision',
                 'ose_confirm_request' => 'confirmrequests/confirmrequest',
@@ -750,8 +751,29 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
             $data->verifids = $data->lines;
         }
         unset($data->lines);
+        // Sauvegarde antérieure à la 0.18.0 : ni aides figées, ni sceau ; l'arbitrage reste non scellé.
+        $data->seal = (string) ($data->seal ?? '');
         if ($data->agentid) {
-            $this->set_mapping('ose_arbitration', $oldid, $DB->insert_record('ose_arbitration', $data));
+            $this->set_mapping('ose_arbitration', $oldid, $DB->insert_record('ose_arbitration', $data), true);
+        }
+    }
+
+    /**
+     * Pièce justificative d'un arbitrage, avec son empreinte et sa place dans la chaîne : rien n'est
+     * recalculé, la restauration se vérifie comme l'original.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_arbitration_piece($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->arbitrationid = (int) $this->get_new_parentid('ose_arbitration');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->userid = $this->mapped_user($data->userid);
+        if ($data->arbitrationid) {
+            $DB->insert_record('ose_arbitration_piece', $data);
         }
     }
 
@@ -1081,6 +1103,7 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $this->add_related_files('mod_ose', 'attachment', 'ose_source_batch');
         $this->add_related_files('mod_ose', 'cneca', 'ose_cneca_edition');
         $this->add_related_files('mod_ose', \mod_ose\local\activity\proof::AREA, 'ose_line');
+        $this->add_related_files('mod_ose', \mod_ose\local\verification\arbitration_evidence::AREA, 'ose_arbitration');
 
         $sql = "SELECT b.id, b.replacedby
                   FROM {ose_source_batch} b

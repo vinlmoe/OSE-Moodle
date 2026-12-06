@@ -51,6 +51,8 @@ class arbitration_manager {
      * @param string $reason Motif.
      * @param int $userid Validateur.
      * @param bool $model Proposer comme modèle l'année suivante.
+     * @param array $aids Aides que le validateur avait sous les yeux (arbitration_aid::snapshot), figées
+     *      et scellées avec l'arbitrage.
      * @return \stdClass L'arbitrage.
      */
     public static function record(
@@ -60,7 +62,8 @@ class arbitration_manager {
         array $params,
         string $reason,
         int $userid,
-        bool $model = false
+        bool $model = false,
+        array $aids = []
     ): \stdClass {
         global $DB;
 
@@ -95,6 +98,8 @@ class arbitration_manager {
             'revokedby' => 0,
             'timerevoked' => 0,
             'revokereason' => '',
+            'aids' => json_encode($aids, JSON_UNESCAPED_UNICODE),
+            'seal' => '',
         ];
         $first = $lines ? reset($lines) : null;
         $firstdata = $first && $first->data ? (array) (json_decode((string) $first->data, true)['values'] ?? []) : [];
@@ -185,6 +190,47 @@ class arbitration_manager {
             $arbitration->data = json_encode($prepared['data']);
             $arbitration->eqtd = $prepared['eqtd'] instanceof decimal ? $prepared['eqtd']->stored() : null;
         }
+
+        // La chaîne des sceaux de la campagne est tenue sous verrou jusqu'à la validation de la
+        // transaction : deux arbitrages simultanés ne se chaînent pas au même prédécesseur.
+        $seallock = arbitration_evidence::lock((int) $campaign->id);
+        try {
+            self::write($campaign, $agentid, $type, $arbitration, $lines, $userid, $tools);
+        } finally {
+            $seallock->release();
+        }
+
+        journal::add($campaign->oseid, $campaign->id, 'verif_arbitration', 'agent', $agentid, [
+            'arbitrationid' => (int) $arbitration->id, 'type' => $type,
+        ]);
+        verification_manager::trigger('\mod_ose\event\arbitration_recorded', $campaign, $agentid, (int) $arbitration->id, [
+            'type' => $type,
+        ]);
+        return $DB->get_record('ose_arbitration', ['id' => $arbitration->id]);
+    }
+
+    /**
+     * Écritures d'un arbitrage, dans une transaction : l'arbitrage et son sceau, sa ligne manuelle ou
+     * les décisions sur les lignes qu'il désigne, l'état de l'agent.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param int $agentid Agent.
+     * @param string $type Type d'arbitrage.
+     * @param \stdClass $arbitration Arbitrage à enregistrer ; reçoit son identifiant.
+     * @param \stdClass[] $lines Lignes en vérification désignées.
+     * @param int $userid Validateur.
+     * @param \stdClass $tools Outils de la vérification.
+     */
+    private static function write(
+        \stdClass $campaign,
+        int $agentid,
+        string $type,
+        \stdClass $arbitration,
+        array $lines,
+        int $userid,
+        \stdClass $tools
+    ): void {
+        global $DB;
 
         $transaction = $DB->start_delegated_transaction();
         $arbitration->id = $DB->insert_record('ose_arbitration', $arbitration);
@@ -284,15 +330,8 @@ class arbitration_manager {
             }
         }
         verification_manager::apply_agent((int) $campaign->id, $agentid, $tools, $userid);
+        arbitration_evidence::seal((int) $arbitration->id);
         $transaction->allow_commit();
-
-        journal::add($campaign->oseid, $campaign->id, 'verif_arbitration', 'agent', $agentid, [
-            'arbitrationid' => (int) $arbitration->id, 'type' => $type,
-        ]);
-        verification_manager::trigger('\mod_ose\event\arbitration_recorded', $campaign, $agentid, (int) $arbitration->id, [
-            'type' => $type,
-        ]);
-        return $DB->get_record('ose_arbitration', ['id' => $arbitration->id]);
     }
 
     /**

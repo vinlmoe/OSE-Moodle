@@ -11,6 +11,44 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 - Audit du code par acteur (`docs/audit/audit-acteurs/`) : constats sur les parcours de l'agent,
   du gestionnaire, de la direction et de l'administrateur, fiabilité technique, feuille de route.
 
+## mod_ose 0.18.0 — 2026-12-06
+
+Version 2026122002, alpha. Aides à l'arbitrage et conservation des preuves. Schéma (étape
+2026122002) : champs `aids` et `seal` de `ose_arbitration` ; nouvelle table
+`ose_arbitration_piece`. Nouvelle zone de fichiers `arbitration` ; nouvel événement
+`arbitration_evidence_added`. Les arbitrages existants restent non scellés.
+
+### Ajouté
+
+- Arbitrage : aides à la décision, jamais appliquées : situation de l'agent (statut, quotité,
+  temps partiel, entrée au 1er janvier, absence et sa durée, eqTD de congé déjà fixé), repères
+  P1 à P5 du préremplissage avec leur décision, repères du paramétrage, derniers arbitrages de
+  la campagne pour d'autres agents. Un repère mène à l'arbitrage du type qui y répond (lignes
+  P3 cochées), sans valeur préremplie.
+- Page de l'agent en vérification : rappel des repères P1 à P5 relevés pour lui.
+- Arbitrage : les aides sont figées avec la décision, avec la version du paramétrage.
+- Sceau : empreinte SHA-256 du contenu de chaque arbitrage, chaînée par campagne ; intégrité
+  affichée dans le registre, la page de l'agent et le dossier (« Intact », « Altéré »,
+  « Non scellé »). Le sceau survit à la restauration et à l'effacement des données
+  personnelles.
+- Pièces justificatives : jusqu'à dix fichiers par arbitrage, à l'enregistrement puis depuis le
+  dossier tant que la campagne n'est pas clôturée ; jamais retirées ni remplacées ; empreinte,
+  auteur, date et objet de chaque pièce, chaînés au sceau ; fichier modifié ou disparu signalé.
+- Dossier d'un arbitrage (`arbitration.php`) et dossier de preuve téléchargeable (zip :
+  récapitulatif HTML autonome, manifeste JSON, pièces), téléchargement journalisé.
+- Sauvegarde et restauration des aides, du sceau et des pièces ; export et effacement des
+  pièces dans l'API Privacy.
+
+### Modifié
+
+- Direction : lecture du registre des arbitrages et des dossiers (`mod/ose:viewall`), depuis
+  les tableaux de bord ; l'annulation reste au validateur.
+- Page d'arbitrage : le tableau des repères du paramétrage est remplacé par le bloc des aides.
+
+### Tests
+
+- `tests/arbitration_evidence_test.php` et `tests/behat/arbitration_evidence.feature`.
+
 ## mod_ose 0.17.0 — 2026-12-06
 
 Version 2026122001, alpha. Corrections issues de l'audit par acteur. Schéma : le champ `lines` de
