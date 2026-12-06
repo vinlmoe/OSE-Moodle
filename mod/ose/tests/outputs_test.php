@@ -568,7 +568,7 @@ final class outputs_test extends \advanced_testcase {
      * cellule non nulle ; l'archive réunit leurs tableaux édités.
      */
     public function test_cneca_exports(): void {
-        global $CFG;
+        global $CFG, $DB;
 
         $this->cneca_agent();
         $this->cneca_agent();
@@ -589,6 +589,15 @@ final class outputs_test extends \advanced_testcase {
         $this->assertSame(2, cneca_export::archive($this->campaign, 0, $dir . '/tableaux.zip', 2));
         $zip = new \ZipArchive();
         $this->assertTrue($zip->open($dir . '/tableaux.zip'));
+        $this->assertSame(2, $zip->numFiles);
+        $zip->close();
+
+        // Relancer l'archive sans que les chiffres aient changé reprend les éditions existantes.
+        $editions = $DB->count_records('ose_cneca_edition', ['campaignid' => $this->campaign->id]);
+        $this->assertSame(2, $editions);
+        $this->assertSame(2, cneca_export::archive($this->campaign, 0, $dir . '/tableaux2.zip', 2));
+        $this->assertSame($editions, $DB->count_records('ose_cneca_edition', ['campaignid' => $this->campaign->id]));
+        $this->assertTrue($zip->open($dir . '/tableaux2.zip'));
         $this->assertSame(2, $zip->numFiles);
         $zip->close();
     }
