@@ -77,10 +77,10 @@ Feature: The validator settles a particular rule for every staff member concerne
     When I follow "Import from Excel"
     And I set the field "Or content pasted from the spreadsheet" to multiline:
       """
-      Staff member;Arbitrate (yes / no);Value;Reason
-      Hebrard Claire;yes;12;Certificate of November
-      Martin Paul;no;;
-      Nobody Known;yes;3;Unknown
+      Staff member;Arbitrate (yes / no);Value;Reason;Last arbitration known
+      Hebrard Claire;yes;12;Certificate of November;0
+      Martin Paul;no;;;0
+      Nobody Known;yes;3;Unknown;0
       """
     And I press "Read the workbook"
     # Le classeur ne fait que remplir la grille.
