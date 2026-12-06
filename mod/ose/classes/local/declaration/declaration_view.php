@@ -149,6 +149,11 @@ class declaration_view {
         if ($due && $declaration) {
             $html .= \html_writer::tag('p', get_string('declarationdueon', 'mod_ose', ose_format_date($due)));
         }
+        $reason = self::reopen_reason($campaign, $access->agent, $declaration);
+        if ($reason !== '') {
+            // L'agent sait pourquoi sa déclaration lui est rendue, sans avoir à le demander.
+            $html .= $OUTPUT->notification(get_string('declarationreopenedreason', 'mod_ose', s($reason)), 'warning', false);
+        }
         if ($declaration && !empty($declaration->timesubmitted)) {
             $html .= \html_writer::tag('p', get_string(
                 'declarationsubmittedon',
@@ -192,6 +197,23 @@ class declaration_view {
             $html .= \html_writer::div(ose_render_actions($buttons, 'btn btn-secondary mr-1 mb-1', ''), 'mb-2');
         }
         return $OUTPUT->box($html, 'generalbox ose-declaration-header');
+    }
+
+    /**
+     * Motif de la réouverture individuelle d'une déclaration rouverte, vide sinon.
+     *
+     * @param \stdClass $campaign Campagne.
+     * @param \stdClass|null $agent Agent.
+     * @param \stdClass|null $declaration Déclaration.
+     * @return string
+     */
+    public static function reopen_reason(\stdClass $campaign, ?\stdClass $agent, ?\stdClass $declaration): string {
+        global $DB;
+
+        if (!$agent || !$agent->userid || declaration_manager::state($declaration) !== declaration_manager::STATE_REOPENED) {
+            return '';
+        }
+        return (string) $DB->get_field('ose_reopening', 'reason', ['campaignid' => $campaign->id, 'userid' => $agent->userid]);
     }
 
     /**
@@ -334,7 +356,8 @@ class declaration_view {
     public static function filters(): array {
         return ['' => 'gridfilter_all', line_rules::STATUS_TOCONFIRM => 'gridfilter_toconfirm',
             line_rules::STATUS_INCOMPLETE => 'gridfilter_incomplete', 'changed' => 'gridfilter_changed',
-            line_rules::ORIGIN_AGENT => 'gridfilter_added'];
+            line_rules::ORIGIN_AGENT => 'gridfilter_added',
+            \mod_ose\local\prefill\publisher::ORIGIN_ESTABLISHMENT => 'gridfilter_establishment'];
     }
 
     /**
@@ -354,6 +377,11 @@ class declaration_view {
                 return false;
             }
             if ($filter === line_rules::ORIGIN_AGENT && line_rules::is_prefilled($line)) {
+                return false;
+            }
+            // Lignes ajoutées par l'établissement après la publication, annoncées sur la page d'arrivée.
+            $establishment = \mod_ose\local\prefill\publisher::ORIGIN_ESTABLISHMENT;
+            if ($filter === $establishment && $line->origin !== $establishment) {
                 return false;
             }
             $bystatus = in_array($filter, [line_rules::STATUS_TOCONFIRM, line_rules::STATUS_INCOMPLETE], true);

@@ -29,6 +29,10 @@ require(__DIR__ . '/../../config.php');
 require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\local\campaign_manager;
+use mod_ose\local\declaration\declaration_manager;
+use mod_ose\local\declaration\declaration_view;
+use mod_ose\local\declaration\line_rules;
+use mod_ose\local\declaration\line_store;
 use mod_ose\local\responsibility;
 
 $id = required_param('id', PARAM_INT);
@@ -106,17 +110,37 @@ if ($sources || $departments) {
 if (has_capability('mod/ose:declare', $context)) {
     echo $OUTPUT->heading(get_string('mydeclarationfor', 'mod_ose', format_string($campaign->label)), 3);
 
-    // La page dit toujours à l'agent où en est la campagne et ce qu'on attend de lui.
-    $reopened = campaign_manager::is_reopened($campaign, $USER->id);
-    $key = $reopened ? 'agentstate_reopened' : 'agentstate_' . $campaign->state;
-    echo html_writer::tag('p', ose_render_status_badge(ose_state_label($campaign->state), 'badge-info') . ' '
-        . get_string($key, 'mod_ose'));
-    if ($campaign->declarationsdue) {
-        echo html_writer::tag('p', get_string('declarationsdueon', 'mod_ose', ose_format_date($campaign->declarationsdue)));
+    // La page dit à l'agent où en est SA déclaration (et non la seule campagne) et ce qu'on attend
+    // de lui, avec son échéance réelle : celle d'une réouverture individuelle l'emporte.
+    $sheet = \mod_ose\local\agent_manager::get_for_user($campaign->id, $USER->id);
+    $declaration = $sheet ? declaration_manager::get((int) $campaign->id, (int) $sheet->id) : null;
+    $declmode = declaration_manager::mode($campaign, $declaration);
+    if ($declaration) {
+        $state = declaration_manager::state($declaration);
+        if ($state === declaration_manager::STATE_TOCOMPLETE && $declmode === declaration_manager::MODE_FORECAST) {
+            $key = 'declstatehelp_forecast';
+        } else if ($state === declaration_manager::STATE_TOCOMPLETE && $declmode === declaration_manager::MODE_READONLY) {
+            $key = 'declstatehelp_closed';
+        } else {
+            $key = 'declstatehelp_' . $state;
+        }
+        echo html_writer::tag('p', declaration_view::state_badge($state) . ' ' . get_string($key, 'mod_ose'));
+        $reason = declaration_view::reopen_reason($campaign, $sheet, $declaration);
+        if ($reason !== '') {
+            echo $OUTPUT->notification(get_string('declarationreopenedreason', 'mod_ose', s($reason)), 'warning', false);
+        }
+    } else {
+        $reopened = campaign_manager::is_reopened($campaign, $USER->id);
+        $key = $reopened ? 'agentstate_reopened' : 'agentstate_' . $campaign->state;
+        echo html_writer::tag('p', ose_render_status_badge(ose_state_label($campaign->state), 'badge-info') . ' '
+            . get_string($key, 'mod_ose'));
+    }
+    $due = declaration_manager::due($campaign, $declaration);
+    if ($due) {
+        echo html_writer::tag('p', get_string('declarationsdueon', 'mod_ose', ose_format_date($due)));
     }
 
     // Sa situation telle que l'établissement la connaît, absences comprises : ce sont ses données.
-    $sheet = \mod_ose\local\agent_manager::get_for_user($campaign->id, $USER->id);
     if ($sheet) {
         $depts = \mod_ose\local\department_manager::menu($campaign->id);
         $lines = [
@@ -162,8 +186,36 @@ if (has_capability('mod/ose:declare', $context)) {
         ), 'mb-3');
     }
 
-    // À faire : le prévisionnel de l'année et les enseignements que l'enseignant saisit lui-même.
+    // À faire : d'abord sa déclaration (lignes à traiter, soumission, demandes de confirmation,
+    // appel), puis le prévisionnel de l'année et les enseignements qu'il saisit lui-même.
     $todo = [];
+    $base = ['id' => $cm->id, 'campaignid' => $campaign->id];
+    if ($declaration && $declmode === declaration_manager::MODE_FULL) {
+        $counts = line_store::counts((int) $campaign->id, (int) $sheet->id);
+        $toconfirm = (int) $counts[line_rules::STATUS_TOCONFIRM];
+        $incomplete = (int) $counts[line_rules::STATUS_INCOMPLETE];
+        if ($toconfirm || $incomplete) {
+            $todo[] = [get_string('todolines', 'mod_ose', (object) ['toconfirm' => $toconfirm, 'incomplete' => $incomplete]),
+                new moodle_url('/mod/ose/declaration.php', $base + ['tab' => declaration_view::TAB_TODO]),
+                get_string('todolinesbutton', 'mod_ose'), true];
+        }
+        $text = $due ? get_string('todosubmitbefore', 'mod_ose', ose_format_date($due)) : get_string('todosubmit', 'mod_ose');
+        $todo[] = [$text, new moodle_url('/mod/ose/declaration_submit.php', $base), get_string('submitdeclaration', 'mod_ose'),
+            !$toconfirm && !$incomplete];
+    }
+    $requests = \mod_ose\local\verification\request_manager::for_user((int) $campaign->id, (int) $USER->id);
+    if ($requests) {
+        $todo[] = [get_string('todorequests', 'mod_ose', count($requests)), new moodle_url('/mod/ose/confirm_answer.php', $base),
+            get_string('todorequestsbutton', 'mod_ose'), true];
+    }
+    if ($sheet) {
+        $claimmanager = \mod_ose\local\output\claim_manager::class;
+        foreach ($claimmanager::list((int) $campaign->id, $claimmanager::STATE_OPEN, (int) $sheet->id) as $claim) {
+            $todo[] = [get_string('todoclaim', 'mod_ose', ose_format_date((int) $claim->timecreated)),
+                new moodle_url('/mod/ose/claim.php', $base + ['claimid' => $claim->id]), get_string('claimthread', 'mod_ose'),
+                false];
+        }
+    }
     if ($sheet && $campaign->planstate !== campaign_manager::PLAN_FERME) {
         $plan = \mod_ose\local\plan\plan_manager::plan((int) $campaign->id, (int) $sheet->id, false);
         $planoptions = \mod_ose\local\plan\plan_options::get($campaign);
@@ -186,6 +238,10 @@ if (has_capability('mod/ose:declare', $context)) {
         }
     }
     foreach ($selfsources as $selfsource) {
+        // Hors collecte, la grille refuserait la saisie : l'entrée n'apparaît que lorsqu'elle mène quelque part.
+        if (!\mod_ose\local\source\batch_manager::can_deposit($context, $campaign, $selfsource, (int) $USER->id)) {
+            continue;
+        }
         $own = \mod_ose\local\source\batch_manager::current_own((int) $selfsource->id, (int) $USER->id);
         $text = get_string($own ? 'todoselfdone' : 'todoself', 'mod_ose', format_string($selfsource->title));
         if (!$own && $selfsource->duedate) {
