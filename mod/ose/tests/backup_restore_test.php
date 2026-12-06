@@ -543,9 +543,13 @@ final class backup_restore_test extends \advanced_testcase {
         $this->assertEquals([$sheet->id, 'submitted', 1, $agent->id], [$declaration->agentid, $declaration->state,
             $declaration->submitcount, $declaration->submittedby]);
 
-        // Les résultats ne sont pas sauvegardés : un recalcul, lancé par la restauration, les reconstitue.
+        // Les résultats suivent la sauvegarde ; dans une campagne ouverte, un recalcul lancé par la
+        // restauration les remet à jour.
         $this->assertGreaterThan(0, $DB->count_records('ose_result', ['campaignid' => $original->id]));
-        $this->assertSame(0, $DB->count_records('ose_result', ['campaignid' => $campaign->id]));
+        $this->assertSame(
+            $DB->count_records('ose_result', ['campaignid' => $original->id]),
+            $DB->count_records('ose_result', ['campaignid' => $campaign->id])
+        );
         $recalc = \mod_ose\local\calc\recalc_manager::latest((int) $campaign->id);
         $this->assertNotNull($recalc);
         $this->runAdhocTasks(\mod_ose\task\recalculate::class);
@@ -761,6 +765,41 @@ final class backup_restore_test extends \advanced_testcase {
         $this->assertEquals($sheet->id, $DB->get_field('ose_verif_line', 'agentid', ['id' => $fix->verifid]));
         $this->assertSame(0, $DB->count_records('ose_cneca_edition', ['campaignid' => $campaign->id]));
         $this->assertSame(1, $DB->count_records('ose_cneca_edition', ['campaignid' => $original->id]));
+    }
+
+    /**
+     * Campagne clôturée : elle ne se recalcule ni ne se synchronise plus, donc ses résultats et
+     * les réglages de ses connecteurs (décisions HAL comprises) suivent la sauvegarde ; le cache
+     * des connecteurs, non. Sans données utilisateur, rien de cela ne suit.
+     */
+    public function test_closed_campaign_keeps_results(): void {
+        global $DB;
+
+        [$course, $ose, $agent] = $this->prepare();
+        $original = $this->add_outputs($ose, $agent);
+        $DB->set_field('ose_campaign', 'state', 'cloturee', ['id' => $original->id]);
+        $options = json_encode(['decisions' => ['hal-123' => 'rejected']]);
+        $DB->insert_record('ose_connector_state', (object) ['campaignid' => $original->id, 'connector' => 'hal',
+            'cache' => '{"brut":1}', 'timecached' => 100, 'timesuccess' => 100, 'timefailure' => 0, 'failuremessage' => '',
+            'usedcache' => 0, 'batchid' => null, 'batchhash' => '', 'options' => $options, 'timemodified' => 100]);
+        $results = $DB->count_records('ose_result', ['campaignid' => $original->id]);
+        $this->assertGreaterThan(0, $results);
+
+        $copy = $DB->get_record('ose', ['course' => $this->backup_and_restore($course, true)], '*', MUST_EXIST);
+        $campaign = $DB->get_record('ose_campaign', ['oseid' => $copy->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        $this->assertSame('cloturee', $campaign->state);
+        $this->assertSame($results, $DB->count_records('ose_result', ['campaignid' => $campaign->id]));
+        $sheet = $DB->get_record('ose_agent', ['campaignid' => $campaign->id, 'lastname' => 'Sorties'], '*', MUST_EXIST);
+        $this->assertTrue($DB->record_exists('ose_result', ['campaignid' => $campaign->id, 'agentid' => $sheet->id]));
+        $this->assertSame(0, $DB->count_records('ose_recalc_run', ['campaignid' => $campaign->id]));
+        $state = $DB->get_record('ose_connector_state', ['campaignid' => $campaign->id, 'connector' => 'hal'], '*', MUST_EXIST);
+        $this->assertSame($options, $state->options);
+        $this->assertNull($state->cache);
+
+        $copy = $DB->get_record('ose', ['course' => $this->backup_and_restore($course, false)], '*', MUST_EXIST);
+        $campaign = $DB->get_record('ose_campaign', ['oseid' => $copy->id, 'label' => '2025-2026'], '*', MUST_EXIST);
+        $this->assertSame(0, $DB->count_records('ose_result', ['campaignid' => $campaign->id]));
+        $this->assertSame(0, $DB->count_records('ose_connector_state', ['campaignid' => $campaign->id]));
     }
 
     /**

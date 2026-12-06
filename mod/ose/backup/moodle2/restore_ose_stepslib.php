@@ -87,6 +87,8 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
                 'ose_plan' => 'plans/plan',
                 'ose_plan_line' => 'planlines/planline',
                 'ose_line_change' => 'linechanges/linechange',
+                'ose_result' => 'results/result',
+                'ose_connector_state' => 'connectorstates/connectorstate',
             ];
             foreach ($prefill as $name => $path) {
                 $paths[] = new restore_path_element($name, '/activity/ose/campaigns/campaign/' . $path);
@@ -1042,6 +1044,41 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
     }
 
     /**
+     * Résultat enregistré : celui d'une campagne clôturée ne se recalcule plus.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_result($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        if ($data->agentid) {
+            $DB->insert_record('ose_result', $data);
+        }
+    }
+
+    /**
+     * État d'un connecteur : ses réglages et les décisions qui y sont rangées. Le cache est
+     * refait par la prochaine synchronisation.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_connector_state($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->batchid = $data->batchid ? ($this->get_mappingid('ose_source_batch', $data->batchid, null) ?: null) : null;
+        $data->cache = null;
+        $data->timecached = 0;
+        if (!$DB->record_exists('ose_connector_state', ['campaignid' => $data->campaignid, 'connector' => $data->connector])) {
+            $DB->insert_record('ose_connector_state', $data);
+        }
+    }
+
+    /**
      * Envoi déjà inscrit : restauré, il n'est pas refait.
      *
      * @param array $data Données sauvegardées.
@@ -1112,7 +1149,8 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
             $DB->set_field('ose_arbitration', 'verifids', json_encode($lines), ['id' => $row->id]);
         }
 
-        // Les résultats calculés ne sont pas sauvegardés : un recalcul les reconstitue.
+        // Les résultats suivent la sauvegarde ; un recalcul les remet à jour dans les campagnes
+        // ouvertes (une campagne clôturée garde ceux de sa clôture).
         $sql = "SELECT DISTINCT c.id
                   FROM {ose_campaign} c
                   JOIN {ose_agent} a ON a.campaignid = c.id

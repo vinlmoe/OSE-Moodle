@@ -415,6 +415,7 @@ class cneca {
     ): \stdClass {
         global $DB;
 
+        campaign_manager::require_not_closed($campaign);
         if (trim($reason) === '') {
             throw new \moodle_exception('error:reasonrequired', 'mod_ose');
         }

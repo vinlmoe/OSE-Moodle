@@ -16,6 +16,7 @@
 
 namespace mod_ose\local\output;
 
+use mod_ose\local\campaign_manager;
 use mod_ose\local\journal;
 use mod_ose\local\prefill\settings;
 use mod_ose\local\verification\verification_manager;
@@ -277,6 +278,7 @@ class claim_manager {
     ): \stdClass {
         global $DB;
 
+        campaign_manager::require_not_closed($campaign);
         if (trim($message) === '') {
             throw new \moodle_exception('error:claimempty', 'mod_ose');
         }
@@ -327,6 +329,7 @@ class claim_manager {
         if ($claim->state !== self::STATE_OPEN) {
             throw new \moodle_exception('error:claimclosed', 'mod_ose');
         }
+        campaign_manager::require_not_closed($DB->get_record('ose_campaign', ['id' => $claim->campaignid], '*', MUST_EXIST));
         self::add_message($claim, $userid, $message);
         $DB->set_field('ose_claim', 'timemodified', time(), ['id' => $claim->id]);
     }
@@ -357,6 +360,7 @@ class claim_manager {
     public static function decide(\stdClass $campaign, \stdClass $claim, bool $accept, string $reason, int $userid): void {
         global $DB;
 
+        campaign_manager::require_not_closed($campaign);
         $reason = trim($reason);
         if ($reason === '') {
             throw new \moodle_exception('error:reasonrequired', 'mod_ose');

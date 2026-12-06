@@ -193,6 +193,16 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
             'userid', 'type', 'sourcedefid', 'refkey', 'status', 'attempts', 'timecreated', 'timesent',
         ]);
 
+        // Résultats enregistrés et état des connecteurs : une campagne clôturée ne se recalcule ni
+        // ne se synchronise plus, et les décisions prises sur les publications HAL sont dans les
+        // réglages du connecteur. La réponse brute mise en cache, elle, ne suit pas.
+        $results = new backup_nested_element('results');
+        $result = new backup_nested_element('result', ['id'], ['agentid', 'kind', 'mode', 'item', 'value', 'error',
+            'configversion', 'timemodified']);
+        $connectorstates = new backup_nested_element('connectorstates');
+        $connectorstate = new backup_nested_element('connectorstate', ['id'], ['connector', 'timesuccess', 'timefailure',
+            'failuremessage', 'usedcache', 'batchid', 'batchhash', 'options', 'timemodified']);
+
         $hprules = new backup_nested_element('hprules');
         $hprule = new backup_nested_element('hprule', ['id'], ['sortorder', 'name', 'fields', 'pattern', 'effect', 'value',
             'altvalue', 'scopetypes', 'scopecursus', 'enabled', 'usermodified', 'timemodified']);
@@ -258,7 +268,8 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
                 [$verifdecisions, $verifdecision], [$confirmrequests, $confirmrequest], [$individuals, $individual],
                 [$claims, $claim], [$cnecaeditions, $cnecaedition], [$cnecafixes, $cnecafix], [$missions, $mission],
                 [$missionagents, $missionagent], [$referents, $referent], [$thesisroles, $thesisrole], [$plans, $plan],
-                [$planlines, $planline], [$linechanges, $linechange]] as [$wrapper, $element]
+                [$planlines, $planline], [$linechanges, $linechange], [$results, $result],
+                [$connectorstates, $connectorstate]] as [$wrapper, $element]
         ) {
             $campaign->add_child($wrapper);
             $wrapper->add_child($element);
@@ -285,7 +296,7 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $sourcedef->set_source_table('ose_source_def', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
         // Le paramétrage et la correspondance des colonnes sont de la structure : ils suivent toujours.
         $config->set_source_table('ose_config', ['campaignid' => backup::VAR_PARENTID], 'version ASC');
-        // Les règles de classement aussi. L'état des connecteurs, lui, ne suit pas : une synchronisation le refait.
+        // Les règles de classement aussi. L'état des connecteurs suit avec les données utilisateur.
         $hprule->set_source_table('ose_hp_rule', ['campaignid' => backup::VAR_PARENTID], 'sortorder ASC, id ASC');
         $importmap->set_source_table('ose_import_map', ['oseid' => backup::VAR_PARENTID], 'id ASC');
         $mailtemplate->set_source_table('ose_mail_template', ['oseid' => backup::VAR_PARENTID], 'id ASC');
@@ -333,6 +344,8 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
             $plan->set_source_table('ose_plan', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $planline->set_source_table('ose_plan_line', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $linechange->set_source_table('ose_line_change', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $result->set_source_table('ose_result', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $connectorstate->set_source_table('ose_connector_state', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $record->set_source_table('ose_record', ['oseid' => backup::VAR_PARENTID], 'id ASC');
             $recordhistory->set_source_table('ose_record_history', ['recordid' => backup::VAR_PARENTID], 'id ASC');
         }
