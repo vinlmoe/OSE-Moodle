@@ -146,7 +146,7 @@ $string['wizardstep2_desc'] = 'Choose the campaign to carry over. Its scales and
 $string['wizardstep3'] = 'Reference data';
 $string['wizardstep3_desc'] = 'Tick the reference data to carry over from the previous campaign.';
 $string['wizardstep4'] = 'Seed data';
-$string['wizardstep4_desc'] = 'Tick the data from the previous year to carry over. All of it will be marked "To be confirmed". Nothing is created until you press "Create the campaign".';
+$string['wizardstep4_desc'] = 'Tick the data from the previous year to carry over. Nothing is created before the summary on the next page is confirmed.';
 $string['wizardprevious'] = 'Previous step';
 $string['wizardnext'] = 'Next step';
 $string['wizardcreate'] = 'Create the campaign';
@@ -165,7 +165,16 @@ $string['seed_coordinations'] = 'Module coordinations';
 $string['seed_visits'] = 'Visit organisations';
 $string['seed_missions'] = 'Missions';
 $string['seed_forecast'] = 'Forecast lines';
-$string['seednotavailable'] = '(not available in this version yet)';
+$string['wizardstep5'] = 'Summary';
+$string['wizardstep5_desc'] = 'Check what is going to be created and carried over. Nothing is written before you press "Create the campaign".';
+$string['wizardnooption'] = 'Nothing can be carried over at this step in this version.';
+$string['wizardrecapdates'] = 'Period';
+$string['wizardrecapperiod'] = '{$a->start} to {$a->end}';
+$string['wizardrecapcopies'] = 'Data carried over from the previous campaign';
+$string['wizardrecapitem'] = 'Carried over';
+$string['wizardrecapcount'] = 'Items in the previous campaign';
+$string['wizardrecapnothing'] = 'Nothing is carried over: the campaign starts empty.';
+$string['seed_connectors'] = 'Connector settings (HAL options and decisions…)';
 
 // Individual reopening.
 $string['reopendeclaration'] = 'Reopen a staff member\'s declaration';

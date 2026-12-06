@@ -28,7 +28,7 @@ if ($ADMIN->fulltree) {
     // Les dates d'une campagne et ses échéances sont des jours, enregistrés à minuit du fuseau
     // de la personne qui les saisit : tant que chacun choisit son fuseau, une échéance ne tombe
     // pas au même instant pour tous.
-    if (empty($CFG->forcetimezone) || $CFG->forcetimezone == 99) {
+    if (!\mod_ose\local\timezone_check::forced()) {
         $settings->add(new admin_setting_heading(
             'mod_ose/timezonewarning',
             get_string('timezonewarning', 'mod_ose'),

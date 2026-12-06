@@ -28,16 +28,19 @@ Feature: Campaign life cycle
     Given I am on the "Service statements" "mod_ose > Activity" page logged in as manager1
     Then I should see "This activity has no campaign yet"
     When I follow "New campaign"
-    Then I should see "Step 1 of 4"
+    Then I should see "Step 1 of 5"
     When I set the field "Label" to "2025-2026"
     And I press "Next step"
-    Then I should see "Step 2 of 4"
+    Then I should see "Step 2 of 5"
     When I press "Previous step"
     Then the field "Label" matches value "2025-2026"
     When I press "Next step"
     And I press "Next step"
     And I press "Next step"
-    Then I should see "Step 4 of 4"
+    Then I should see "Step 4 of 5"
+    When I press "Next step"
+    Then I should see "Step 5 of 5"
+    And I should see "Nothing is carried over: the campaign starts empty."
     When I press "Create the campaign"
     Then I should see "Campaign 2025-2026 created"
     And I should see "Current stage: Preparation."
@@ -56,6 +59,33 @@ Feature: Campaign life cycle
     When I am on the "Service statements" "mod_ose > Log" page
     Then I should see "Reference data still incomplete"
     And I should see "Campaign created"
+
+  Scenario: The new year wizard shows a summary of what will be carried over before creating anything
+    Given the following "mod_ose > campaigns" exist:
+      | ose                | label     |
+      | Service statements | 2025-2026 |
+    And the following "mod_ose > departments" exist:
+      | ose                | campaign  | name     |
+      | Service statements | 2025-2026 | Clinique |
+    And the following "mod_ose > agents" exist:
+      | ose                | campaign  | lastname | firstname |
+      | Service statements | 2025-2026 | Bernard  | Luc       |
+      | Service statements | 2025-2026 | Martin   | Zoé       |
+    And I am on the "Service statements" "mod_ose > New campaign" page logged in as manager1
+    When I set the field "Label" to "Next year"
+    And I press "Next step"
+    Then the field "Campaign carried over" matches value "2025-2026"
+    When I press "Next step"
+    Then I should see "Active staff members"
+    And I should not see "Import templates"
+    When I press "Next step"
+    And I press "Next step"
+    Then I should see "Step 5 of 5"
+    And I should see "Next year"
+    And I should see "2" in the "Active staff members" "table_row"
+    And I should see "1" in the "Departments and their heads" "table_row"
+    When I press "Create the campaign"
+    Then I should see "Campaign Next year created"
 
   Scenario: Each role lands on its own page and only sees what it may use
     Given the following "mod_ose > campaigns" exist:

@@ -27,6 +27,8 @@ use mod_ose\local\campaign_seeder;
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers    \mod_ose\local\campaign_seeder
  * @covers    \mod_ose\local\campaign_manager::create
+ * @covers    \mod_ose\local\timezone_check
+ * @covers    \mod_ose\form\campaign_wizard_form
  */
 final class campaign_seeder_test extends \advanced_testcase {
     /** @var \stdClass Cours. */
@@ -118,6 +120,60 @@ final class campaign_seeder_test extends \advanced_testcase {
         $second = $this->generator->create_campaign($this->ose, ['previousid' => $first->id], ['importtemplates']);
         $this->assertSame(0, $DB->count_records('ose_dept', ['campaignid' => $second->id]));
         $this->assertSame(['importtemplates'], json_decode($second->seedoptions));
+    }
+
+    /**
+     * Les missions et les réglages des connecteurs passent à la nouvelle année avec les agents
+     * repris ; le récapitulatif annonce ce qui sera copié ; l'assistant ne propose pas une reprise
+     * indisponible.
+     */
+    public function test_missions_and_connectors_are_carried_over(): void {
+        global $DB, $USER;
+
+        $first = $this->generator->create_campaign($this->ose);
+        $agent = $this->generator->create_agent($first, ['lastname' => 'Hébrard']);
+        $missionid = \mod_ose\local\activity\mission_manager::save_mission(
+            $first,
+            ['label' => 'Référent', 'eqtd' => '12.5'],
+            $USER->id
+        );
+        \mod_ose\local\activity\mission_manager::assign($first, $missionid, $agent->id, '', 'Note', $USER->id);
+        \mod_ose\local\connector\sync_manager::set_options($first->id, 'hal', ['alwaysagents' => [(int) $agent->id]]);
+
+        $selected = ['agents', 'missions', 'connectors', 'importtemplates'];
+        $this->assertSame(['agents' => 1, 'missions' => 1, 'connectors' => 1], campaign_seeder::preview($first, $selected));
+
+        $second = $this->generator->create_campaign($this->ose, ['previousid' => $first->id], $selected);
+        $newagent = $DB->get_record('ose_agent', ['campaignid' => $second->id], '*', MUST_EXIST);
+        $mission = $DB->get_record('ose_mission', ['campaignid' => $second->id], '*', MUST_EXIST);
+        $this->assertSame('Référent', $mission->label);
+        $this->assertEquals(12.5, $mission->eqtd);
+        $this->assertTrue($DB->record_exists('ose_mission_agent', ['missionid' => $mission->id, 'agentid' => $newagent->id]));
+        // Les options désignent l'agent de la nouvelle campagne, jamais celui de l'an passé.
+        $options = \mod_ose\local\connector\sync_manager::options($second->id, 'hal');
+        $this->assertSame([(int) $newagent->id], $options['alwaysagents']);
+
+        // L'assistant ne montre que les reprises disponibles.
+        $form = new \mod_ose\form\campaign_wizard_form(null, ['step' => campaign_seeder::STEP_REFERENTIALS,
+            'oseid' => $this->ose->id, 'previous' => [0 => '-']]);
+        $html = $form->render();
+        $this->assertStringContainsString('seed_connectors', $html);
+        $this->assertStringNotContainsString('seed_importtemplates', $html);
+    }
+
+    /**
+     * Les pages où l'on saisit les dates d'une campagne avertissent tant que le fuseau du site
+     * n'est pas imposé.
+     */
+    public function test_timezone_warning(): void {
+        global $CFG;
+
+        $CFG->forcetimezone = '99';
+        $this->assertFalse(\mod_ose\local\timezone_check::forced());
+        $this->assertNotSame('', \mod_ose\local\timezone_check::warning());
+        $CFG->forcetimezone = 'Europe/Paris';
+        $this->assertTrue(\mod_ose\local\timezone_check::forced());
+        $this->assertSame('', \mod_ose\local\timezone_check::warning());
     }
 
     /**

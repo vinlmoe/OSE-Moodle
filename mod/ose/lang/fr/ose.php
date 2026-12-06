@@ -146,7 +146,7 @@ $string['wizardstep2_desc'] = 'Choisissez la campagne à reprendre. Ses barèmes
 $string['wizardstep3'] = 'Référentiels';
 $string['wizardstep3_desc'] = 'Cochez les référentiels à reprendre de la campagne précédente.';
 $string['wizardstep4'] = 'Données d\'amorçage';
-$string['wizardstep4_desc'] = 'Cochez les données de l\'année précédente à reprendre. Elles seront toutes marquées « A confirmer ». Rien n\'est créé avant le bouton « Créer la campagne ».';
+$string['wizardstep4_desc'] = 'Cochez les données de l\'année précédente à reprendre. Rien n\'est créé avant la confirmation du récapitulatif de la page suivante.';
 $string['wizardprevious'] = 'Étape précédente';
 $string['wizardnext'] = 'Étape suivante';
 $string['wizardcreate'] = 'Créer la campagne';
@@ -165,7 +165,16 @@ $string['seed_coordinations'] = 'Coordinations de module';
 $string['seed_visits'] = 'Organisations de visite';
 $string['seed_missions'] = 'Missions';
 $string['seed_forecast'] = 'Lignes du prévisionnel';
-$string['seednotavailable'] = '(pas encore disponible dans cette version)';
+$string['wizardstep5'] = 'Récapitulatif';
+$string['wizardstep5_desc'] = 'Vérifiez ce qui va être créé et repris. Rien n\'est écrit avant le bouton « Créer la campagne ».';
+$string['wizardnooption'] = 'Rien ne peut être repris à cette étape dans cette version.';
+$string['wizardrecapdates'] = 'Période';
+$string['wizardrecapperiod'] = 'du {$a->start} au {$a->end}';
+$string['wizardrecapcopies'] = 'Données reprises de la campagne précédente';
+$string['wizardrecapitem'] = 'Reprise';
+$string['wizardrecapcount'] = 'Éléments dans la campagne reprise';
+$string['wizardrecapnothing'] = 'Rien n\'est repris : la campagne part de zéro.';
+$string['seed_connectors'] = 'Réglages des connecteurs (options et décisions HAL…)';
 
 // Individual reopening.
 $string['reopendeclaration'] = 'Rouvrir la déclaration d\'un agent';
