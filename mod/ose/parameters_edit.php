@@ -29,6 +29,7 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 use mod_ose\form\parameter_item_form;
 use mod_ose\local\campaign_manager;
 use mod_ose\local\config\config_manager;
+use mod_ose\local\config\config_usage;
 use mod_ose\local\config\item_codec;
 
 $id = required_param('id', PARAM_INT);
@@ -62,7 +63,8 @@ if ($itemid !== '' && !$item) {
     redirect($returnurl, get_string('error:configitemgone', 'mod_ose'), null, \core\output\notification::NOTIFY_ERROR);
 }
 
-$form = new parameter_item_form(null, ['section' => $section, 'content' => $content]);
+$form = new parameter_item_form(null, ['section' => $section, 'content' => $content, 'item' => $itemid,
+    'campaignid' => $campaign->id]);
 $defaults = $item ? item_codec::to_form($section, $item) : [];
 if ($item && (in_array($section, config_manager::FORMULA_SECTIONS, true) || $section === 'rules')) {
     $defaults['position'] = array_search($itemid, array_column($content[$section], 'id'), true) + 1;
@@ -84,6 +86,27 @@ if ($data = $form->get_data()) {
 
 echo ose_page_header($cm, $context, $title);
 echo html_writer::tag('p', get_string('configsection_' . $section . '_desc', 'mod_ose'));
+if ($item) {
+    // Ce qui emploie l'élément, avant de le modifier ou de le renommer.
+    $usage = config_usage::count_references($content, $itemid, $section);
+    $usage['lines'] = config_usage::count_lines($campaign->id, $content, $section, $itemid);
+    $usage['id'] = $itemid;
+    echo $OUTPUT->notification(get_string('configusage', 'mod_ose', (object) $usage), 'info');
+    if ($section === 'lists') {
+        $values = config_usage::list_value_lines($campaign->id, $content, $itemid);
+        if ($values) {
+            $parts = [];
+            foreach ($values as $value => $count) {
+                $parts[] = get_string('configusagevalue', 'mod_ose', (object) ['value' => s($value), 'lines' => $count]);
+            }
+            echo html_writer::tag(
+                'p',
+                get_string('configusagevalues', 'mod_ose') . ' ' . implode(' ; ', $parts),
+                ['class' => 'text-muted']
+            );
+        }
+    }
+}
 if ($section === 'rubrics' || in_array($section, config_manager::FORMULA_SECTIONS, true)) {
     echo ose_render_formula_help(item_codec::available($content, $section, $item));
 }

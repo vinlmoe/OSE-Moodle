@@ -22,6 +22,7 @@ require_once($CFG->libdir . '/formslib.php');
 
 use mod_ose\local\calc\formula_evaluator;
 use mod_ose\local\config\config_manager;
+use mod_ose\local\config\config_usage;
 use mod_ose\local\config\config_validator;
 use mod_ose\local\config\item_codec;
 use mod_ose\local\verification\vocabulary;
@@ -55,6 +56,13 @@ class parameter_item_form extends \moodleform {
         $mform->setType('itemid', PARAM_RAW_TRIMMED);
         $mform->addRule('itemid', null, 'required', null, 'client');
         $mform->addHelpButton('itemid', 'configid', 'mod_ose');
+        if (($this->_customdata['item'] ?? '') !== '') {
+            // Renommer un élément sans reporter le nouveau nom laisserait des formules et des
+            // réglages nommer un élément disparu : la case reporte le nom dans tout le brouillon.
+            $mform->addElement('advcheckbox', 'renameeverywhere', get_string('configrenameeverywhere', 'mod_ose'));
+            $mform->addHelpButton('renameeverywhere', 'configrenameeverywhere', 'mod_ose');
+            $mform->setDefault('renameeverywhere', 1);
+        }
         $mform->addElement('text', 'label', get_string('configlabel', 'mod_ose'), ['size' => 60]);
         $mform->setType('label', PARAM_TEXT);
 
@@ -209,12 +217,13 @@ class parameter_item_form extends \moodleform {
      */
     public function content_with(array $data): array {
         $section = $this->_customdata['section'];
-        $content = config_manager::set_item(
-            $this->_customdata['content'],
-            $section,
-            item_codec::from_form($section, $data),
-            (string) ($data['item'] ?? '')
-        );
+        $content = $this->_customdata['content'];
+        $original = (string) ($data['item'] ?? '');
+        $id = trim((string) ($data['itemid'] ?? ''));
+        if ($original !== '' && $id !== '' && $id !== $original && !empty($data['renameeverywhere'])) {
+            $content = config_usage::rename($content, $original, $id, $section);
+        }
+        $content = config_manager::set_item($content, $section, item_codec::from_form($section, $data), $original);
         $position = (int) ($data['position'] ?? 0);
         if ($position > 0 && (in_array($section, config_manager::FORMULA_SECTIONS, true) || $section === 'rules')) {
             // L'ordre des indicateurs est celui du calcul, celui des règles celui de leur essai :
@@ -242,6 +251,21 @@ class parameter_item_form extends \moodleform {
         if ($id !== ($data['item'] ?? '') && config_manager::get_item($this->_customdata['content'], $section, $id)) {
             $errors['itemid'] = get_string('config:duplicateid', 'mod_ose', $id);
             return $errors;
+        }
+        // Les lignes de déclaration portent l'identifiant de leur rubrique : renommer une rubrique
+        // qui a des lignes les détacherait de leur barème.
+        $original = (string) ($data['item'] ?? '');
+        if ($section === 'rubrics' && $original !== '' && $id !== $original) {
+            $lines = config_usage::count_lines(
+                (int) $this->_customdata['campaignid'],
+                $this->_customdata['content'],
+                $section,
+                $original
+            );
+            if ($lines) {
+                $errors['itemid'] = get_string('error:configrubricrename', 'mod_ose', $lines);
+                return $errors;
+            }
         }
         $messages = (new config_validator(new formula_evaluator()))->validate($this->content_with($data));
         if ($messages) {

@@ -83,7 +83,8 @@ class simulation_report implements renderable, templatable {
         global $DB;
 
         $report = $this->report;
-        $ids = array_unique(array_merge(array_column($report['top'], 'agentid'), array_column($report['indicators'], 'maxagentid')));
+        $ids = array_column($report['top'], 'agentid');
+        $ids = array_unique(array_merge($ids, array_column($report['indicators'], 'maxagentid')));
         $agents = $ids ? $DB->get_records_list('ose_agent', 'id', $ids, '', 'id, lastname, firstname') : [];
         $name = static function (int $agentid) use ($agents): string {
             return isset($agents[$agentid]) ? trim($agents[$agentid]->lastname . ' ' . $agents[$agentid]->firstname) : '–';

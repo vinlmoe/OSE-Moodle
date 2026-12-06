@@ -673,6 +673,11 @@ $string['configcomparefrom'] = 'De la version';
 $string['configcompareto'] = 'À la version';
 $string['configcompareresult'] = 'De la version {$a->from} à la version {$a->to} : {$a->changes} changement(s).';
 $string['configcompareprevious'] = 'Changements';
+$string['configusage'] = '« {$a->id} » est nommé dans {$a->formulas} formule(s) et {$a->settings} autre(s) réglage(s) ; {$a->lines} ligne(s) de déclaration en dépendent.';
+$string['configusagevalues'] = 'Lignes de déclaration par valeur :';
+$string['configusagevalue'] = '{$a->value} : {$a->lines}';
+$string['configrenameeverywhere'] = 'Renommer partout';
+$string['configrenameeverywhere_help'] = 'Si l\'identifiant change, le nouvel identifiant remplace l\'ancien dans toutes les formules et tous les réglages du brouillon qui le nomment. Les libellés et descriptions restent tels quels.';
 
 // Settings and formula errors.
 $string['config:badid'] = 'Identifiant « {$a} » invalide : minuscules, chiffres et tiret bas, en commençant par une lettre.';
@@ -721,6 +726,7 @@ $string['formula:listnotallowed'] = 'Une liste ({$a}) ne sert qu\'à DANS et aux
 $string['formula:unknownlist'] = 'Liste inconnue « {$a} » : écrire LISTE("identifiant").';
 $string['formula:unknownlineattribute'] = 'Attribut de ligne inconnu « {$a} » : écrire son nom entre guillemets.';
 $string['formula:aggregatenotallowed'] = 'L\'agrégat {$a} ne se calcule que pour un agent (indicateurs de synthèse), pas pour une ligne.';
+$string['error:configrubricrename'] = 'Cette rubrique a déjà {$a} ligne(s) de déclaration : son identifiant ne peut pas changer, les lignes perdraient leur barème.';
 
 // Referential errors.
 $string['error:nocampaign'] = 'Aucune campagne n\'existe encore pour cette activité.';

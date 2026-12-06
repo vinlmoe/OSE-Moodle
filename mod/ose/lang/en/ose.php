@@ -673,6 +673,11 @@ $string['configcomparefrom'] = 'From version';
 $string['configcompareto'] = 'To version';
 $string['configcompareresult'] = 'From version {$a->from} to version {$a->to}: {$a->changes} change(s).';
 $string['configcompareprevious'] = 'Changes';
+$string['configusage'] = '"{$a->id}" is named in {$a->formulas} formula(s) and {$a->settings} other setting(s); {$a->lines} declaration line(s) depend on it.';
+$string['configusagevalues'] = 'Declaration lines per value:';
+$string['configusagevalue'] = '{$a->value}: {$a->lines}';
+$string['configrenameeverywhere'] = 'Rename everywhere';
+$string['configrenameeverywhere_help'] = 'If the identifier changes, the new identifier replaces the old one in every formula and setting of the draft that names it. Labels and descriptions are left as they are.';
 
 // Settings and formula errors.
 $string['config:badid'] = 'Invalid identifier "{$a}": lower-case letters, digits and underscore, starting with a letter.';
@@ -721,6 +726,7 @@ $string['formula:listnotallowed'] = 'A list ({$a}) can only be used in DANS and 
 $string['formula:unknownlist'] = 'Unknown list "{$a}": write LISTE("identifier").';
 $string['formula:unknownlineattribute'] = 'Unknown line attribute "{$a}": write its name between quotes.';
 $string['formula:aggregatenotallowed'] = 'The aggregate {$a} is only calculated for an agent (summary indicators), not for a line.';
+$string['error:configrubricrename'] = 'This heading already has {$a} declaration line(s): its identifier cannot change, the lines would lose their scale.';
 
 // Referential errors.
 $string['error:nocampaign'] = 'No campaign exists yet for this activity.';

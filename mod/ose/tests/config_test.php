@@ -22,6 +22,7 @@ use mod_ose\local\calc\formula_evaluator;
 use mod_ose\local\calc\simulator;
 use mod_ose\local\campaign_manager;
 use mod_ose\local\config\config_manager;
+use mod_ose\local\config\config_usage;
 use mod_ose\local\config\config_validator;
 use mod_ose\local\config\item_codec;
 
@@ -37,6 +38,8 @@ use mod_ose\local\config\item_codec;
  * @covers    \mod_ose\local\config\item_codec
  * @covers    \mod_ose\local\calc\agent_calculator
  * @covers    \mod_ose\local\calc\simulator
+ * @covers    \mod_ose\local\config\config_usage
+ * @covers    \mod_ose\form\parameter_item_form
  */
 final class config_test extends \advanced_testcase {
     /** @var \stdClass Instance du module. */
@@ -485,5 +488,78 @@ final class config_test extends \advanced_testcase {
         $this->assertEquals(3, $version->version);
         $this->assertSame(config_manager::content($this->campaign->id, 1), config_manager::content($this->campaign->id));
         $this->assertFalse(config_manager::working($this->campaign->id, $USER->id)[2]);
+    }
+
+    /**
+     * Avant de supprimer ou de renommer un élément, on sait ce qui l'emploie ; « Renommer
+     * partout » reporte le nouvel identifiant dans les formules et réglages, sans toucher un nom
+     * nu du même texte quand l'élément ne se nomme qu'entre guillemets. Une rubrique qui a des
+     * lignes ne se renomme pas.
+     */
+    public function test_usage_and_rename_everywhere(): void {
+        $content = $this->generator->config_fixture();
+        $this->generator->create_config($this->campaign, $content);
+        $agent = $this->generator->create_agent($this->campaign, ['status' => 'EC']);
+        foreach (['Magistral', 'Magistral', 'Dirigé'] as $type) {
+            $this->generator->create_declaration_line(
+                $this->campaign,
+                $agent,
+                ['type_seance' => $type, 'heures' => 1],
+                'seances_demo'
+            );
+        }
+
+        // La variable est nommée par la formule de la rubrique et par un indicateur.
+        $this->assertSame(['formulas' => 2, 'settings' => 0], config_usage::count_references(
+            $content,
+            'coef_demo',
+            'variables'
+        ));
+        // La liste est nommée par un champ de la rubrique, et trois lignes en emploient les valeurs.
+        $this->assertSame(['formulas' => 0, 'settings' => 1], config_usage::count_references(
+            $content,
+            'types_demo',
+            'lists'
+        ));
+        $this->assertSame(['Magistral' => 2, 'Dirigé' => 1], config_usage::list_value_lines(
+            $this->campaign->id,
+            $content,
+            'types_demo'
+        ));
+        $this->assertSame(3, config_usage::count_lines($this->campaign->id, $content, 'lists', 'types_demo'));
+        $this->assertSame(3, config_usage::count_lines($this->campaign->id, $content, 'rubrics', 'seances_demo'));
+
+        // Renommer partout : les deux formules suivent, le reste est intact.
+        $renamed = config_usage::rename($content, 'coef_demo', 'coefficient', 'variables');
+        $this->assertSame('heures * coefficient', $renamed['rubrics'][0]['formula']);
+        $this->assertSame('obligation_demo * coefficient', config_manager::get_item(
+            $renamed,
+            'synthesis',
+            'double_demo'
+        )['formula']);
+        $this->assertSame('coef_demo', $renamed['variables'][0]['id']);
+
+        // Une liste se nomme entre guillemets : le nom nu « statut » d'une formule n'est pas elle.
+        $this->assertSame([], config_usage::references($content, 'statut', 'lists'));
+        $this->assertCount(2, config_usage::references($content, 'statut', 'variables'));
+
+        // Par le formulaire : l'élément et ce qui le nomme changent ensemble, et le tout reste valide.
+        $form = new \mod_ose\form\parameter_item_form(null, ['section' => 'variables', 'content' => $content,
+            'item' => 'coef_demo', 'campaignid' => $this->campaign->id]);
+        $data = item_codec::to_form('variables', $content['variables'][0]);
+        $data = ['itemid' => 'coefficient', 'item' => 'coef_demo', 'renameeverywhere' => 1] + $data;
+        $new = $form->content_with($data);
+        $this->assertNotNull(config_manager::get_item($new, 'variables', 'coefficient'));
+        $this->assertSame('heures * coefficient', $new['rubrics'][0]['formula']);
+        $this->assertSame('', $this->errors($new));
+        // Sans la case, la formule nomme encore l'ancien identifiant : le contrôle le refuse.
+        $this->assertNotSame('', $this->errors($form->content_with(['renameeverywhere' => 0] + $data)));
+
+        // Une rubrique qui a des lignes garde son identifiant.
+        $form = new \mod_ose\form\parameter_item_form(null, ['section' => 'rubrics', 'content' => $content,
+            'item' => 'seances_demo', 'campaignid' => $this->campaign->id]);
+        $data = ['itemid' => 'seances', 'item' => 'seances_demo', 'renameeverywhere' => 1]
+            + item_codec::to_form('rubrics', $content['rubrics'][0]);
+        $this->assertArrayHasKey('itemid', $form->validation($data, []));
     }
 }
