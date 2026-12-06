@@ -1011,7 +1011,7 @@
         <FIELD NAME="aids" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Aides affichees au validateur au moment de la decision, figees (JSON)."/>
         <FIELD NAME="seal" TYPE="char" LENGTH="64" NOTNULL="true" SEQUENCE="false" COMMENT="Empreinte SHA-256 chainee a l arbitrage precedent de la campagne ; vide avant 0.18.0."/>
         <FIELD NAME="sealversion" TYPE="int" LENGTH="2" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="Contenu scelle : 1 avant 0.22.0, 2 avec agent, auteur et lignes visees."/>
-        <FIELD NAME="revokeseal" TYPE="char" LENGTH="64" NOTNULL="true" DEFAULT="" SEQUENCE="false" COMMENT="Empreinte SHA-256 de l annulation, chainee au sceau de l arbitrage ; vide tant qu il est en vigueur."/>
+        <FIELD NAME="revokeseal" TYPE="char" LENGTH="64" NOTNULL="true" SEQUENCE="false" COMMENT="Empreinte SHA-256 de l annulation, chainee au sceau de l arbitrage ; vide tant qu il est en vigueur."/>
       </FIELDS>
       <KEYS>
         <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
@@ -1176,7 +1176,7 @@
         <FIELD NAME="description" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
         <FIELD NAME="c2points" TYPE="number" LENGTH="12" NOTNULL="false" SEQUENCE="false" DECIMALS="4" COMMENT="Points RIPEC C2 de la mission entiere."/>
         <FIELD NAME="c2group" TYPE="char" LENGTH="30" NOTNULL="false" SEQUENCE="false" COMMENT="Groupe RIPEC C2 (cle de la table ripec_c2_groupes)."/>
-        <FIELD NAME="proofmode" TYPE="char" LENGTH="20" NOTNULL="true" DEFAULT="" SEQUENCE="false" COMMENT="Justificatif attendu : vide, letter, activity ou either."/>
+        <FIELD NAME="proofmode" TYPE="char" LENGTH="20" NOTNULL="true" SEQUENCE="false" COMMENT="Justificatif attendu : vide, letter, activity ou either."/>
         <FIELD NAME="sortorder" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="usermodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>

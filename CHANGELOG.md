@@ -27,7 +27,8 @@ Version 2026122006, alpha. Correction de tous les constats de l'audit par acteur
 - `ose_arbitration.sealversion` : version du contenu scellé (1 = format antérieur, 2 = auteur,
   agent, lignes visées et état d'annulation compris).
 - `ose_arbitration.revokeseal` : sceau propre à l'annulation d'un arbitrage.
-- `ose_mission.proofmode` : valeur par défaut explicite (vide).
+- `ose_mission.proofmode` reste sans valeur par défaut : XMLDB refuse une chaîne vide comme défaut
+  d'un champ texte obligatoire ; chaque écriture fournit la valeur.
 - Mise à niveau : les pièces versées sur des lignes de déclaration déjà supprimées sont retirées.
 - Jeu livré « 2025-2026 » : nouvelle variable `indicateur_total_realise`.
 

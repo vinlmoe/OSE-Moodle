@@ -1050,8 +1050,17 @@ final class prefill_test extends \advanced_testcase {
         $agent = $DB->get_record('ose_agent', ['campaignid' => $this->campaign->id], '*', IGNORE_MULTIPLE);
         $before = $DB->count_records('ose_line');
         foreach ([1, 2] as $position) {
-            $this->assertNull($context->store($agent, 'rubrique_absente', 'test:' . $position, 'S1', null, 'source',
-                ['intitule' => 'Ligne ' . $position], [], []));
+            $this->assertNull($context->store(
+                $agent,
+                'rubrique_absente',
+                'test:' . $position,
+                'S1',
+                null,
+                'source',
+                ['intitule' => 'Ligne ' . $position],
+                [],
+                []
+            ));
         }
         $this->assertSame($before, $DB->count_records('ose_line'));
         $this->assertSame(['rubrique_absente' => 2], $context->skipped);

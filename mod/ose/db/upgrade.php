@@ -470,15 +470,9 @@ function xmldb_ose_upgrade($oldversion) {
         if (!$dbman->field_exists($table, $field)) {
             $dbman->add_field($table, $field);
         }
-        $field = new xmldb_field('revokeseal', XMLDB_TYPE_CHAR, '64', null, XMLDB_NOTNULL, null, '', 'sealversion');
+        $field = new xmldb_field('revokeseal', XMLDB_TYPE_CHAR, '64', null, XMLDB_NOTNULL, null, null, 'sealversion');
         if (!$dbman->field_exists($table, $field)) {
             $dbman->add_field($table, $field);
-        }
-        // Justificatif de mission : défaut explicite (aucun).
-        $table = new xmldb_table('ose_mission');
-        $field = new xmldb_field('proofmode', XMLDB_TYPE_CHAR, '20', null, XMLDB_NOTNULL, null, '', 'c2group');
-        if ($dbman->field_exists($table, $field)) {
-            $dbman->change_field_default($table, $field);
         }
         // Pièces versées sur des lignes de déclaration supprimées avant la 0.22.0 : plus rien ne les
         // rattache, elles sont retirées.

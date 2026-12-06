@@ -451,8 +451,7 @@ PHPUnit et Behat joués sur un Moodle réel.
 Tous les constats de la version 2.0 sont corrigés dans la version 0.22.0 du module (2026122006),
 chacun avec son test de régression. La colonne « Tests » donne le fichier PHPUnit
 (\fic{mod/ose/tests/<nom>\_test.php}). Changements de schéma : \texttt{sealversion} et
-\texttt{revokeseal} sur \texttt{ose\_arbitration}, défaut explicite de
-\texttt{ose\_mission.proofmode}, pièces orphelines retirées à la mise à niveau.
+\texttt{revokeseal} sur \texttt{ose\_arbitration}, pièces orphelines retirées à la mise à niveau.
 
 \begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.06\linewidth}>{\raggedright\arraybackslash}p{0.62\linewidth}>{\raggedright\arraybackslash}p{0.26\linewidth}@{}}
   \toprule
@@ -530,7 +529,7 @@ chacun avec son test de régression. La colonne « Tests » donne le fichier PHP
   \midrule
   T5 & Caches de requête MUC au lieu de caches statiques. & verification, record \\
   \midrule
-  T6 & Défaut explicite de \texttt{proofmode} ; \texttt{data\_submitted()} ; fournisseur complété ; classe \texttt{ose-page} ; \fic{locallib.php} ramené de 678 à 450 lignes ; \fic{tasks\_test.php} et \texttt{@covers} complétés. & privacy\_provider, tasks \\
+  T6 & \texttt{proofmode} laissé sans défaut, XMLDB refusant une chaîne vide (chaque écriture fournit la valeur) ; \texttt{data\_submitted()} ; fournisseur complété ; classe \texttt{ose-page} ; \fic{locallib.php} ramené de 678 à 450 lignes ; \fic{tasks\_test.php} et \texttt{@covers} complétés. & privacy\_provider, tasks \\
   \bottomrule
 \end{longtable}
 
