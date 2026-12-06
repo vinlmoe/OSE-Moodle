@@ -135,7 +135,8 @@ $table->head = [
 ];
 foreach ($rows as $row) {
     $name = trim($row->lastname . ' ' . $row->firstname);
-    $agenturl = new moodle_url('/mod/ose/verify_agent.php', $base + ['agentid' => $row->agentid]);
+    $agenturl = new moodle_url('/mod/ose/verify_agent.php', $base + ['agentid' => $row->agentid, 'returnurl' => $returnurl]
+        + ($deptid ? ['deptid' => $deptid] : []));
     $checkbox = $writable && !$row->replacedby && $row->agentstate !== vocabulary::AGENT_VALIDATED
         ? html_writer::checkbox('sel[]', $row->id . ':' . $row->version, false, html_writer::span(
             get_string('verifselectline', 'mod_ose', s($row->ref)),
@@ -167,7 +168,9 @@ foreach ($rows as $row) {
 echo html_writer::tag('p', get_string('verifqueuecount', 'mod_ose', $total));
 if ($writable) {
     echo html_writer::start_tag('form', ['method' => 'post', 'action' => (new moodle_url('/mod/ose/verify_bulk.php'))->out(false)]);
-    echo html_writer::input_hidden_params(new moodle_url('', $base + ['sesskey' => sesskey(), 'returnurl' => $returnurl]));
+    // Les filtres accompagnent le formulaire : « toutes les lignes du filtre » les relit.
+    echo html_writer::input_hidden_params(new moodle_url('', $base + ['sesskey' => sesskey(), 'returnurl' => $returnurl]
+        + array_filter($filters)));
 }
 echo html_writer::table($table);
 echo $OUTPUT->paging_bar($total, $page, OSE_LIST_PERPAGE, $pageurl);
@@ -190,8 +193,10 @@ if ($writable) {
         false,
         ['id' => 'id_bulkcircuit', 'class' => 'custom-select mr-2']
     );
-    echo html_writer::empty_tag('input', ['type' => 'submit', 'class' => 'btn btn-primary',
+    echo html_writer::empty_tag('input', ['type' => 'submit', 'name' => 'selection', 'class' => 'btn btn-primary mr-1',
         'value' => get_string('verifbulkdecide', 'mod_ose')]);
+    echo html_writer::empty_tag('input', ['type' => 'submit', 'name' => 'allfilter', 'class' => 'btn btn-secondary',
+        'value' => get_string('verifbulkallfilter', 'mod_ose', $total)]);
     echo html_writer::end_div();
     echo html_writer::end_tag('form');
 }

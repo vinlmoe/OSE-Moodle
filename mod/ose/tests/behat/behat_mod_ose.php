@@ -74,6 +74,7 @@ class behat_mod_ose extends behat_base {
             'full recalculation' => 'recalc.php',
             'verification' => 'verification.php',
             'verification queue' => 'verify_queue.php',
+            'ready agents' => 'verify_ready.php',
             'confirmation requests' => 'verify_requests.php',
             'my confirmation requests' => 'confirm_answer.php',
             'manual arbitrations' => 'arbitrations.php',

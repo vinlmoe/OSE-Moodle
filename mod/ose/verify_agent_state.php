@@ -34,6 +34,7 @@ $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
 $agentid = required_param('agentid', PARAM_INT);
 $action = required_param('action', PARAM_ALPHA);
+$deptid = optional_param('deptid', 0, PARAM_INT);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -47,8 +48,9 @@ if (!in_array($action, ['validate', 'reopen'], true)) {
 }
 $agent = $DB->get_record('ose_agent', ['id' => $agentid, 'campaignid' => $campaign->id], '*', MUST_EXIST);
 $base = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$agenturl = new moodle_url('/mod/ose/verify_agent.php', $base + ['agentid' => $agent->id]);
-$pageurl = new moodle_url('/mod/ose/verify_agent_state.php', $base + ['agentid' => $agent->id, 'action' => $action]);
+$agenturl = ose_get_returnurl(new moodle_url('/mod/ose/verify_agent.php', $base + ['agentid' => $agent->id]));
+$pageurl = new moodle_url('/mod/ose/verify_agent_state.php', $base + ['agentid' => $agent->id, 'action' => $action,
+    'deptid' => $deptid, 'returnurl' => $agenturl->out_as_local_url(false)]);
 $name = s(trim($agent->lastname . ' ' . $agent->firstname));
 $PAGE->set_url($pageurl);
 $PAGE->set_context($context);
@@ -57,10 +59,19 @@ $PAGE->set_heading(format_string($course->fullname));
 
 $pending = verification_manager::pending((int) $campaign->id, (int) $agent->id);
 $form = new verif_reason_form($pageurl, [
+    'hidden' => ['lines' => PARAM_RAW, 'token' => PARAM_RAW],
     'required' => $action === 'reopen',
     'force' => $action === 'validate' && $pending,
     'submit' => get_string($action === 'validate' ? 'verifvalidateagent' : 'verifreopenagent', 'mod_ose'),
 ]);
+// Ce que le validateur voit au moment de valider : les lignes en attente et leur version, et
+// l'empreinte de toutes les lignes de l'agent. La validation est refusée si l'un a changé.
+$shown = [];
+foreach (verification_manager::versions($pending) as $verifid => $version) {
+    $shown[] = $verifid . ':' . $version;
+}
+$form->set_data(['lines' => implode(',', $shown),
+    'token' => verification_manager::agent_token((int) $campaign->id, (int) $agent->id)]);
 if ($form->is_cancelled()) {
     redirect($agenturl);
 }
@@ -69,14 +80,36 @@ if ($data = $form->get_data()) {
         if ($pending && empty($data->force)) {
             redirect($pageurl, get_string('verifforceneeded', 'mod_ose'), null, \core\output\notification::NOTIFY_ERROR);
         }
-        $excluded = verification_manager::validate_agent(
-            $campaign,
-            (int) $agent->id,
-            (bool) ($data->force ?? false),
-            (int) $USER->id
-        );
+        $expected = [];
+        foreach (array_filter(explode(',', (string) $data->lines)) as $pair) {
+            [$verifid, $version] = array_pad(array_map('intval', explode(':', $pair, 2)), 2, 0);
+            $expected[$verifid] = $version;
+        }
+        try {
+            $excluded = verification_manager::validate_agent(
+                $campaign,
+                (int) $agent->id,
+                (bool) ($data->force ?? false),
+                (int) $USER->id,
+                $expected,
+                (string) $data->token
+            );
+        } catch (moodle_exception $e) {
+            redirect($agenturl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+        }
         $message = $excluded ? get_string('verifagentvalidatedexcluded', 'mod_ose', count($excluded))
             : get_string('verifagentvalidated', 'mod_ose', $name);
+        // Enchaînement : l'agent prêt suivant, avec le même retour vers la file.
+        $nextid = verification_view::next_ready((int) $campaign->id, $agent, $deptid);
+        if ($nextid) {
+            $next = new moodle_url($agenturl, ['agentid' => $nextid]);
+            redirect(
+                $next,
+                $message . ' ' . get_string('verifnextready', 'mod_ose'),
+                null,
+                \core\output\notification::NOTIFY_SUCCESS
+            );
+        }
     } else {
         verification_manager::reopen_agent($campaign, (int) $agent->id, (string) $data->reason, (int) $USER->id);
         $message = get_string('verifagentreopened', 'mod_ose', $name);
