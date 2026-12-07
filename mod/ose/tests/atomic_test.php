@@ -27,6 +27,11 @@ use mod_ose\local\declaration\declaration_manager;
  * Ces tests désactivent la transaction propre à chaque test PHPUnit : avec elle, aucune
  * transaction du module ne serait réellement ouverte ni validée.
  *
+ * Deux requêtes simultanées sont simulées par une seconde connexion à la base : les verrous de
+ * PostgreSQL et de MariaDB appartiennent à la connexion, et une écriture non validée n'est vue
+ * que de la sienne. PHP n'exécutant qu'un fil, la seconde « requête » agit entre deux étapes de
+ * la première, pas en même temps qu'elle.
+ *
  * @package   mod_ose
  * @copyright 2026 Sébastien Lefebvre
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -134,5 +139,102 @@ final class atomic_test extends \advanced_testcase {
         $this->assertTrue($DB->is_transaction_started());
         $transaction->allow_commit();
         $this->assertTrue($DB->record_exists('ose_log', ['action' => 'joined']));
+    }
+
+    /**
+     * Seconde connexion à la base, comme celle d'une autre requête.
+     *
+     * @return \moodle_database
+     */
+    private function other_connection(): \moodle_database {
+        global $CFG;
+
+        $db = \moodle_database::get_driver_instance($CFG->dbtype, $CFG->dblibrary);
+        $db->connect($CFG->dbhost, $CFG->dbuser, $CFG->dbpass, $CFG->dbname, $CFG->prefix, $CFG->dboptions ?? []);
+        return $db;
+    }
+
+    /**
+     * Verrou d'un agent pris par une autre requête : la fabrique de verrous est créée sur la
+     * seconde connexion, à qui le verrou appartient donc.
+     *
+     * @param \moodle_database $other Seconde connexion.
+     * @param int $agentid Agent.
+     * @return \core\lock\lock
+     */
+    private function lock_elsewhere(\moodle_database $other, int $agentid): \core\lock\lock {
+        global $DB;
+
+        $mine = $DB;
+        $DB = $other;
+        try {
+            $class = \core\lock\lock_config::get_lock_factory_class();
+            $lock = (new $class('mod_ose_declaration'))->get_lock('ose_declaration_' . $agentid, 0);
+        } finally {
+            $DB = $mine;
+        }
+        $this->assertNotFalse($lock, 'L\'autre requête prend le verrou.');
+        return $lock;
+    }
+
+    /**
+     * Ce qu'écrit l'action n'est visible d'une autre requête qu'une fois l'action finie, et
+     * alors entièrement : l'autre requête ne lit jamais un état à moitié écrit, et le trouve
+     * écrit dès que le verrou est rendu.
+     */
+    public function test_other_request_sees_all_or_nothing(): void {
+        $other = $this->other_connection();
+        try {
+            $seen = declaration_manager::locked(51, function () use ($other): array {
+                global $DB;
+
+                foreach (['first', 'second'] as $action) {
+                    $DB->insert_record('ose_log', (object) ['oseid' => 0, 'campaignid' => 0, 'action' => $action,
+                        'objecttype' => 'agent', 'objectid' => 51, 'detail' => '', 'userid' => 0, 'timecreated' => time()]);
+                }
+                return [$DB->count_records('ose_log', ['objectid' => 51]), $other->count_records('ose_log', ['objectid' => 51])];
+            });
+            $this->assertSame([2, 0], $seen, 'Pendant l\'action, l\'autre requête ne voit rien.');
+            $this->assertSame(2, $other->count_records('ose_log', ['objectid' => 51]), 'Après, elle voit tout.');
+        } finally {
+            $other->dispose();
+        }
+    }
+
+    /**
+     * Agent verrouillé par une autre requête : l'action attend, puis renonce sans rien écrire,
+     * avec un message qui invite à réessayer ; une fois le verrou rendu, elle passe.
+     */
+    public function test_waits_for_other_request(): void {
+        global $DB;
+
+        $other = $this->other_connection();
+        $lock = null;
+        try {
+            $lock = $this->lock_elsewhere($other, 52);
+            $start = time();
+            try {
+                declaration_manager::locked(52, function () use ($DB): void {
+                    $DB->insert_record('ose_log', (object) ['oseid' => 0, 'campaignid' => 0, 'action' => 'blocked',
+                        'objecttype' => 'agent', 'objectid' => 52, 'detail' => '', 'userid' => 0, 'timecreated' => time()]);
+                });
+                $this->fail('L\'action ne passe pas tant que l\'autre requête tient le verrou.');
+            } catch (\moodle_exception $e) {
+                $this->assertSame('error:declarationlocked', $e->errorcode);
+            }
+            $this->assertGreaterThanOrEqual(5, time() - $start, 'L\'action a attendu avant de renoncer.');
+            $this->assertFalse($DB->record_exists('ose_log', ['action' => 'blocked']));
+
+            $lock->release();
+            $lock = null;
+            $this->assertTrue(declaration_manager::locked(52, static function (): bool {
+                return true;
+            }));
+        } finally {
+            if ($lock) {
+                $lock->release();
+            }
+            $other->dispose();
+        }
     }
 }
