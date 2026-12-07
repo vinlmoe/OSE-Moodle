@@ -10,6 +10,49 @@ sans bloquer la mise à jour des sites installés. Il ne date donc pas la versio
 
 ## Non publié
 
+## mod_ose 0.18.0 — 2026-12-07
+
+Version 2026122102, alpha. Schéma inchangé. Nouvelle tâche ad hoc
+`mod_ose\task\publish_individuals`.
+
+### Ajouté
+
+- Exports : l'eqTD des lignes du classeur de la déclaration et des feuilles de détail du
+  bilan est une formule de tableur, traduite de la formule de la rubrique dans le paramétrage
+  de la campagne. Changer les heures, le type d'heure ou un coefficient recalcule l'eqTD comme
+  le module, arrondi au dix-millième. Variables et tables sont recopiées dans une feuille
+  « Paramètres ». La valeur est gardée quand la formule ne la redonnerait pas : ligne arbitrée
+  ou plafonnée, saisie directe, fonction sans équivalent (`LISTE`, `DANS`, agrégats), clé de
+  table que le tableur ne trouverait qu'en ignorant les accents. Le bilan, écrit en flux,
+  demande le calcul des formules à l'ouverture.
+- Mise à disposition des OSE individuels en tâche de fond au-delà du seuil des traitements
+  différés (`seuil_export_differe`) ; une demande identique en attente n'est pas dupliquée, la
+  tâche reprise après une panne ne republie rien.
+- Page de suivi de la campagne : actions en attente du gestionnaire, la plus pressante d'abord
+  (appels, arbitrages de réattribution, dépôts à contrôler, noms à rapprocher, recalcul à
+  confirmer), selon ses droits.
+- Paramétrage : une variable qui désigne un circuit (`circuit_conge`, `circuit_tc_ete`,
+  `circuit_refus`…) doit nommer un circuit existant, sans quoi les lignes de ce circuit
+  sortaient du bilan de paiement sans prévenir.
+
+### Corrigé
+
+- Classeur de la déclaration : un nombre enregistré avec une virgule était exporté en texte, et
+  le réimport du classeur inchangé le signalait comme un écart.
+
+### Interne
+
+- `locallib.php` allégé : l'assistant de campagne (`mod_ose\local\campaign_wizard`), la liste
+  des personnes inscrites (`responsibility::user_menu()`) et l'encadré du dossier permanent
+  (`mod_ose\output\record_summary`) sont des classes. Badges des preuves et des
+  réattributions par le gabarit `status_badge`.
+- Tests : aucune clé de session dans un lien (`sesskey_links_test.php`) ; parcours Behat du
+  dossier permanent (`record.feature`) ; faux `mod_stage` et `mod_these`
+  (`tests/fixtures/fakeplugins`) : les tests des connecteurs d'activités ne sont plus ignorés ;
+  deux requêtes simulées par deux connexions à la base (`atomic_test.php`) ; formules des
+  exports recalculées par PhpSpreadsheet (`excel_formula_test.php`) ; actions en attente
+  (`pending_actions_test.php`).
+
 ## mod_ose 0.17.2 — 2026-12-06
 
 Version 2026122101, alpha. Schéma inchangé. La capacité `mod/ose:viewdashboard` porte le

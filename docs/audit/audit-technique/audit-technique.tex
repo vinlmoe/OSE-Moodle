@@ -56,7 +56,7 @@
   \large Sécurité, intégrité des données, conformité, tests,\\
   et plan d'amélioration}
 \author{Sébastien Lefebvre}
-\date{Version 1.1 du rapport --- module en version 0.17.2 (2026122101) --- 6 décembre 2026}
+\date{Version 1.2 du rapport --- module en version 0.18.0 (2026122102) --- 7 décembre 2026}
 
 \begin{document}
 
@@ -69,6 +69,7 @@
   \midrule
   1.0 & 6 décembre 2026 & Première édition, sur la version 0.17.1 du module \\
   1.1 & 6 décembre 2026 & Suivi des corrections des lots 1 à 7 (version 0.17.2) \\
+  1.2 & 7 décembre 2026 & Lots 1, 5, 6 et 7 terminés, lots 8 et 9 entamés (version 0.18.0) \\
   \bottomrule
 \end{tabular}
 \end{center}
@@ -561,10 +562,11 @@ la feuille de route de l'audit précédent.
 \end{attention}
 
 %======================================================================
-\section{Suivi des corrections (version 0.17.2)}
+\section{Suivi des corrections (versions 0.17.2 et 0.18.0)}
 
-Les lots 1 à 7 ont été appliqués dans la version 0.17.2 (2026122101). Chaque correction a son
-test de régression ; le détail est dans \fic{CHANGELOG.md}.
+Les lots 1 à 7 ont été appliqués dans la version 0.17.2 (2026122101) et terminés dans la
+version 0.18.0 (2026122102), qui entame aussi les lots 8 et 9. Chaque correction a son test de
+régression ; le détail est dans \fic{CHANGELOG.md}.
 
 \begin{longtable}{>{\raggedright\arraybackslash}p{0.6cm} >{\raggedright\arraybackslash}p{6.4cm}
   >{\raggedright\arraybackslash}p{4.6cm} >{\raggedright\arraybackslash}p{3.2cm}}
@@ -576,8 +578,9 @@ test de régression ; le détail est dans \fic{CHANGELOG.md}.
   ouverte, validée, puis verrou rendu ; verrous d'agent réentrants et pris dans l'ordre ; état
   relu sous le verrou dans la décision, l'arbitrage, la validation d'office, l'appel, la
   réattribution, la résolution d'un nom, HAL et les connecteurs ; décisions d'une ligne disparue
-  révoquées. \traite{} &
-  Le test à deux connexions simultanées n'est pas écrit : PHPUnit ne tient qu'une connexion. &
+  révoquées. Deux requêtes simulées par deux connexions à la base : l'autre requête voit tout
+  ou rien, et un verrou tenu ailleurs donne un refus explicite après l'attente. \traite{} &
+  --- &
   \fic{atomic_test.php}, \fic{verification_test.php}, \fic{outputs_test.php},
   \fic{hal_connector_test.php} \\
   2 & OSE lu par le responsable après sa mise à disposition, sans congés ni motifs ; rubriques
@@ -594,21 +597,39 @@ test de régression ; le détail est dans \fic{CHANGELOG.md}.
   --- & \fic{calc_runtime_test.php}, \fic{backup_restore_test.php} \\
   5 & File des courriels qui compte la tentative sur exception ; exports « en cours » depuis six
   heures passés en échec ; mise à disposition et courriels sous le verrou de l'agent, en
-  transaction ; préremplissage qui relit l'état de la campagne. \partiel{} &
-  La mise à disposition reste synchrone, sans tâche ad hoc. &
+  transaction ; préremplissage qui relit l'état de la campagne ; au-delà de
+  \texttt{seuil\_export\_differe} agents, mise à disposition par la tâche ad hoc
+  \texttt{publish\_individuals}. \traite{} &
+  --- &
   \fic{notification_test.php}, \fic{outputs_test.php}, \fic{prefill_test.php} \\
   6 & \fic{record.php} : confirmation puis POST pour chaque écriture ; import xlsx de la
   déclaration appliqué sous verrou après relecture de son état ; plus de clé de session dans les
-  redirections des propositions. \partiel{} &
-  Pas de test automatique qui interdise une clé de session dans un lien ; scénario Behat du
-  dossier permanent à écrire. & --- \\
+  redirections des propositions ; test qui interdit une clé de session dans un lien, une
+  redirection ou un bouton en GET ; scénario Behat du dossier permanent. \traite{} &
+  --- & \fic{sesskey_links_test.php}, \fic{record.feature} \\
   7 & Dates du CHANGELOG ramenées aux publications ; moodle-cs fixé à 3.9 ; BCMath en
   intégration continue ; chaînes inutilisées retirées ; script en ligne remplacé par
-  \texttt{core/checkbox-toggleall} ; README et INSTALL complétés. \partiel{} &
-  Faux modules \texttt{mod\_stage} et \texttt{mod\_these} pour \fic{activity_test.php}. & --- \\
-  8, 9 & Non commencés. & Rendu, parcours, guides. & --- \\
+  \texttt{core/checkbox-toggleall} ; README et INSTALL complétés ; faux modules
+  \texttt{mod\_stage} et \texttt{mod\_these} (tables temporaires) : les tests des connecteurs
+  tournent au lieu d'être sautés. \traite{} &
+  --- & \fic{activity_test.php} \\
+  8 & \fic{locallib.php} ramené de 609 à 526 lignes (assistant, menu des personnes et résumé
+  d'une entrée du dossier déplacés dans des classes) ; badges des pages par le gabarit
+  \texttt{status\_badge} ; variables de circuit contrôlées à l'enregistrement du paramétrage,
+  comme l'étaient déjà les rôles du bilan. \partiel{} &
+  Classes de rendu pour les gabarits qui n'en ont pas ; badges écrits dans les gabarits. &
+  \fic{config_test.php} \\
+  9 & Page d'arrivée du gestionnaire : ses actions en attente, la plus pressante d'abord
+  (C2). \partiel{} &
+  Listes (C7) : filtres, tri, pagination et \texttt{returnurl} ; guides LaTeX. &
+  \fic{pending_actions_test.php} \\
   \bottomrule
 \end{longtable}
+
+\paragraph{Formules des exports.} La version 0.18.0 écrit aussi l'eqTD des classeurs
+exportés en formules Excel vivantes, traduites du paramétrage, avec une feuille
+\og Paramètres\fg{}. Une ligne dont la formule traduite ne donnerait pas exactement la valeur du
+module garde sa valeur (\fic{excel_formula_test.php}).
 
 \paragraph{Pourquoi BCMath en intégration continue.} Le module n'exige pas l'extension BCMath.
 La classe \texttt{mod\_ose\textbackslash local\textbackslash calc\textbackslash decimal} s'en
