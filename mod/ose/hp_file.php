@@ -46,5 +46,7 @@ $PAGE->set_context($context);
 campaign_manager::require_not_closed($campaign);
 
 $sourcedef = sync_manager::sourcedef($campaign, sync_manager::get('hyperplanning'));
+// Le dépôt reviendra, s'il est abandonné, à la page d'où le fichier a été demandé.
+$returnurl = ose_get_returnurl(new moodle_url('/mod/ose/connectors.php', ['id' => $cm->id, 'campaignid' => $campaign->id]));
 redirect(new moodle_url('/mod/ose/deposit.php', ['id' => $cm->id, 'campaignid' => $campaign->id,
-    'sourcedefid' => $sourcedef->id]));
+    'sourcedefid' => $sourcedef->id, 'returnurl' => $returnurl->out_as_local_url(false)]));

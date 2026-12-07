@@ -31,6 +31,7 @@ use core\output\notification;
 use mod_ose\local\campaign_manager;
 use mod_ose\local\connector\hp_classifier;
 use mod_ose\local\connector\hp_rules;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -49,7 +50,32 @@ $campaign = ose_require_campaign($ose, $cm, $campaignid);
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
 $pageurl = new moodle_url('/mod/ose/hp_rules.php', $params);
 $title = get_string('hprulesof', 'mod_ose', format_string($campaign->label));
-$PAGE->set_url($pageurl);
+$effects = ['' => get_string('all')];
+foreach (hp_classifier::EFFECTS as $effect) {
+    $effects[$effect] = get_string('hpruleeffect_' . $effect, 'mod_ose');
+}
+// Pas de tri par défaut : l'ordre de la liste est l'ordre d'application des règles.
+$list = new data_list($pageurl, [
+    'order' => get_string('hpruleorder', 'mod_ose'),
+    'name' => get_string('hprulename', 'mod_ose'),
+    'fields' => get_string('hprulefields', 'mod_ose'),
+    'pattern' => get_string('hprulepattern', 'mod_ose'),
+    'effect' => get_string('hpruleeffect', 'mod_ose'),
+    'status' => get_string('status'),
+    'hits' => get_string('hprulehits', 'mod_ose'),
+    'actions' => ['label' => get_string('actions'), 'sortable' => false],
+], [
+    'empty' => get_string('hprulesnone', 'mod_ose'),
+    'selects' => [
+        'effect' => ['label' => get_string('hpruleeffect', 'mod_ose'), 'options' => $effects],
+        'status' => ['label' => get_string('status'), 'options' => ['' => get_string('all'),
+            'enabled' => get_string('hprulestatus_enabled', 'mod_ose'),
+            'disabled' => get_string('hprulestatus_disabled', 'mod_ose')]],
+    ],
+]);
+$returnurl = ose_get_returnurl($list->url());
+$back = ['returnurl' => $returnurl->out_as_local_url(false)];
+$PAGE->set_url($list->url());
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('hprules', 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
@@ -67,8 +93,8 @@ if (isset($confirmations[$action]) && !$confirm) {
     echo ose_page_header($cm, $context, $title);
     echo $OUTPUT->confirm(
         $confirmations[$action],
-        new moodle_url($pageurl, ['action' => $action, 'ruleid' => $ruleid, 'preset' => $preset, 'confirm' => 1]),
-        $pageurl
+        new moodle_url($pageurl, ['action' => $action, 'ruleid' => $ruleid, 'preset' => $preset, 'confirm' => 1] + $back),
+        $returnurl
     );
     echo $OUTPUT->footer();
     die();
@@ -89,17 +115,19 @@ if ($action !== '' && confirm_sesskey()) {
         }
         $applied = hp_rules::reclassify($campaign);
     } catch (moodle_exception $error) {
-        redirect($pageurl, $error->getMessage(), null, notification::NOTIFY_ERROR);
+        redirect($returnurl, $error->getMessage(), null, notification::NOTIFY_ERROR);
     }
-    redirect($pageurl, get_string($applied ? 'hprulesapplied' : 'hprulesupdated', 'mod_ose'), null, notification::NOTIFY_SUCCESS);
+    redirect($returnurl, get_string($applied ? 'hprulesapplied' : 'hprulesupdated', 'mod_ose'), null, notification::NOTIFY_SUCCESS);
 }
 
 echo ose_page_header($cm, $context, $title);
 echo html_writer::tag('p', get_string('hprules_help', 'mod_ose'));
 
+$listreturn = $list->returnurl();
 $buttons = [];
 if (!$closed) {
-    $buttons[get_string('hpruleadd', 'mod_ose')] = new moodle_url('/mod/ose/hp_rule_edit.php', $params);
+    $buttons[get_string('hpruleadd', 'mod_ose')] = new moodle_url('/mod/ose/hp_rule_edit.php', $params + [
+        'returnurl' => $listreturn]);
 }
 $buttons[get_string('connectorlink:hpcontrols', 'mod_ose')] = new moodle_url('/mod/ose/hp_controls.php', $params);
 $buttons[get_string('adminconnectors', 'mod_ose')] = new moodle_url('/mod/ose/connectors.php', $params);
@@ -108,26 +136,14 @@ echo html_writer::div(ose_render_actions($buttons, 'btn btn-secondary mr-1 mb-1'
 if (!$closed) {
     foreach (array_keys(hp_rules::presets()) as $name) {
         echo $OUTPUT->single_button(
-            new moodle_url($pageurl, ['action' => 'preset', 'preset' => $name, 'sesskey' => sesskey()]),
+            new moodle_url($pageurl, ['action' => 'preset', 'preset' => $name, 'sesskey' => sesskey(), 'returnurl' => $listreturn]),
             get_string('hprulepreset', 'mod_ose', $name),
             'post'
         );
     }
 }
 
-if (!$rules) {
-    echo $OUTPUT->notification(get_string('hprulesnone', 'mod_ose'), 'info');
-    echo $OUTPUT->footer();
-    die();
-}
-
 $hits = hp_rules::hits((int) $campaign->id);
-$table = new html_table();
-$table->attributes['class'] = 'generaltable';
-$table->head = [get_string('hpruleorder', 'mod_ose'), get_string('hprulename', 'mod_ose'), get_string('hprulefields', 'mod_ose'),
-    get_string('hprulepattern', 'mod_ose'), get_string('hpruleeffect', 'mod_ose'), get_string('status'),
-    get_string('hprulehits', 'mod_ose'), get_string('actions')];
-$ids = array_keys($rules);
 $position = 0;
 foreach ($rules as $rule) {
     $position++;
@@ -139,40 +155,67 @@ foreach ($rules as $rule) {
     if ($rule->effect === hp_classifier::EFFECT_PROMOTION) {
         $effect .= ' / ' . $rule->altvalue;
     }
+    $status = $rule->enabled ? 'enabled' : 'disabled';
+    $list->add((object) ['rule' => $rule, 'position' => $position, 'fields' => $fields, 'effect' => $effect], [
+        'order' => $position,
+        'name' => format_string($rule->name),
+        'fields' => implode(', ', $fields),
+        'pattern' => (string) $rule->pattern,
+        'effect' => $effect,
+        'status' => get_string('hprulestatus_' . $status, 'mod_ose'),
+        'hits' => (int) ($hits[$rule->id] ?? 0),
+    ], implode(' ', [$rule->name, $rule->pattern, $effect, implode(' ', $fields)]), [
+        'effect' => $rule->effect,
+        'status' => $status,
+    ]);
+}
+// Monter et descendre n'ont de sens que sur la liste entière dans l'ordre d'application : sur une
+// liste filtrée ou triée autrement, la règle voisine à l'écran n'est pas celle qu'on échangerait.
+$sort = $list->url()->get_param('tsort');
+$ordered = ($sort === null || ($sort === 'order' && $list->url()->get_param('tdir') === 'ASC'))
+    && count($list->matching()) === count($rules);
+$count = count($rules);
+$list->cells(static function (stdClass $row) use ($closed, $ordered, $count, $pageurl, $params, $hits, $listreturn): array {
+    global $OUTPUT;
+    $rule = $row->rule;
     // Les écritures sont des boutons envoyés en POST ; modifier et supprimer mènent à une autre page.
     $actions = '';
     if (!$closed) {
-        $post = static function (string $name, string $label) use ($pageurl, $rule, $OUTPUT): string {
-            $url = new moodle_url($pageurl, ['action' => $name, 'ruleid' => $rule->id, 'sesskey' => sesskey()]);
+        $post = static function (string $name, string $label) use ($pageurl, $rule, $listreturn, $OUTPUT): string {
+            $url = new moodle_url($pageurl, ['action' => $name, 'ruleid' => $rule->id, 'sesskey' => sesskey(),
+                'returnurl' => $listreturn]);
             $button = new single_button($url, $label, 'post');
             $button->class = 'd-inline-block mr-1 mb-1';
             $button->set_attribute('aria-label', $label . ' : ' . format_string($rule->name));
             return $OUTPUT->render($button);
         };
-        if ($position > 1) {
+        if ($ordered && $row->position > 1) {
             $actions .= $post('up', get_string('moveup'));
         }
-        if ($position < count($ids)) {
+        if ($ordered && $row->position < $count) {
             $actions .= $post('down', get_string('movedown'));
         }
         $actions .= $post($rule->enabled ? 'disable' : 'enable', get_string($rule->enabled ? 'disable' : 'enable'));
         $actions .= ose_render_actions([
-            get_string('edit') => new moodle_url('/mod/ose/hp_rule_edit.php', $params + ['ruleid' => $rule->id]),
-            get_string('delete') => new moodle_url($pageurl, ['action' => 'delete', 'ruleid' => $rule->id]),
+            get_string('edit') => new moodle_url('/mod/ose/hp_rule_edit.php', $params + ['ruleid' => $rule->id,
+                'returnurl' => $listreturn]),
+            get_string('delete') => new moodle_url($pageurl, ['action' => 'delete', 'ruleid' => $rule->id,
+                'returnurl' => $listreturn]),
         ]);
     }
-    $table->data[] = [
-        $position,
-        format_string($rule->name),
-        $fields ? s(implode(', ', $fields)) : '–',
-        trim((string) $rule->pattern) !== '' ? html_writer::tag('code', s($rule->pattern)) : get_string('hprulealways', 'mod_ose'),
-        s($effect),
-        $rule->enabled ? ose_render_status_badge(get_string('hprulestatus_enabled', 'mod_ose'), 'badge-success')
+    return [
+        'order' => $row->position,
+        'name' => format_string($rule->name),
+        'fields' => $row->fields ? s(implode(', ', $row->fields)) : '–',
+        'pattern' => trim((string) $rule->pattern) !== '' ? html_writer::tag('code', s($rule->pattern))
+            : get_string('hprulealways', 'mod_ose'),
+        'effect' => s($row->effect),
+        'status' => $rule->enabled ? ose_render_status_badge(get_string('hprulestatus_enabled', 'mod_ose'), 'badge-success')
             : ose_render_status_badge(get_string('hprulestatus_disabled', 'mod_ose'), 'badge-secondary'),
-        $hits[$rule->id] ?? 0,
-        $actions !== '' ? $actions : '–',
+        'hits' => $hits[$rule->id] ?? 0,
+        'actions' => $actions !== '' ? $actions : '–',
     ];
-}
-echo html_writer::table($table);
+});
+echo $list->out($OUTPUT);
 
 echo $OUTPUT->footer();

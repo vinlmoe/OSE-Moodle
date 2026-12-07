@@ -117,6 +117,22 @@ bord, l'agent sur sa déclaration. Pendant la
 vérification et jusqu'à la clôture, le validateur (`mod/ose:verify`) qui n'a pas de
 déclaration arrive sur la page de la vérification.
 
+### Listes et retours
+
+Toute liste d'enregistrements (campagnes, départements, sources, dépôts, lignes d'un lot,
+règles, appels, éditions, versions du paramétrage, arbitrages, demandes, missions…) a la même
+forme : un formulaire de filtres en GET (recherche sans casse ni accents, listes déroulantes),
+un tableau dont chaque colonne de données se trie (`tsort`, `tdir`), le nombre d'éléments
+retenus et une pagination de 40 éléments. Les listes d'un écran sont filtrées en mémoire
+(`mod_ose\output\data_list`) ; celles qui peuvent compter des dizaines de milliers d'éléments
+(agents, journal, lignes d'un lot, file de vérification, historique, propositions du
+préremplissage) filtrent, trient et paginent en SQL. Deux listes d'une même page ont des
+paramètres préfixés et chacune garde la recherche, le tri et la page de l'autre.
+
+Chaque bouton d'action d'une liste transmet la page appelante en `returnurl` : après
+l'enregistrement, l'annulation ou la confirmation, on revient à la même page de la liste, avec
+les mêmes filtres. Une page d'action ouverte sans `returnurl` revient à sa page habituelle.
+
 ## 3. Mise en place
 
 1. **Cours.** Créer un cours réservé aux OSE, non visible des étudiants de l'établissement.
@@ -1780,6 +1796,8 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/campaign_seeder_test.php` | Options de reprise par étape de l'assistant ; reprise des départements et des sources attendues ; option annoncée mais pas encore disponible |
 | `tests/responsibility_test.php` | Un agent sans responsabilité ne dépose ni ne lit ; désigné, il le peut dans son seul périmètre ; la responsabilité retirée, il ne le peut plus |
 | `tests/navigation_test.php` | Barre de navigation par rôle et par responsabilité, page courante mise en évidence ; frise des états ; filtres de liste ; boutons d'action et badges |
+| `tests/data_list_test.php` | Listes : tri par défaut, inversé, numérique et ordre naturel des textes, colonne inconnue ou non triable ignorée ; recherche sans casse ni accents, listes déroulantes, valeur inconnue ignorée ; pagination et page au-delà de la dernière ; URL de retour avec filtres, tri et page ; préfixe de deux listes et paramètres de l'autre liste conservés ; rendu des en-têtes triables, messages vide et sans résultat |
+| `tests/output_test.php` | Une classe de rendu par gabarit ; badge et boutons échappés, tiret sans action ; compteurs, aide aux formules, tableau libre de l'extrait ; détail d'un calcul ; carte d'un connecteur et badges de la recherche de réattribution |
 | `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions, règles de classement, préremplissage, publications, instantanés, historique des lignes, états des déclarations et vérification (lignes, décisions, demandes, arbitrages), sorties (OSE mis à disposition, réclamations, tableaux CNECA édités) et référentiels d'activités (missions, affectations, instantanés des référents et des thèses, preuves) compris ; campagne clôturée restaurée avec ses résultats et l'état de ses connecteurs, sans cache ; suppression de l'instance |
 | `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant ; auteur d'une règle de classement ; réattributions d'un agent et de leur auteur ; propositions et réponses d'un agent exportées puis dissociées ; déclaration, historique des lignes et résultats d'un agent exportés puis effacés ; vérification d'un agent exportée puis effacée, validateur dissocié ; sorties d'un agent exportées puis effacées avec les PDF édités, auteur d'un export dissocié |
 | `tests/name_matcher_test.php` | Normalisation ; accents, noms composés, particules, ordre inversé, civilités ; nom d'usage court ; nom de famille seul, ambigu ou non ; alias ; co-intervention ; file et propositions ; décision du gestionnaire ; reprise des alias |

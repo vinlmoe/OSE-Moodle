@@ -190,7 +190,11 @@ if ($view->cneca) {
     );
 }
 if ($own && claim_manager::can_open($agent)) {
-    $buttons[] = $OUTPUT->single_button(new moodle_url('/mod/ose/claim.php', $base), get_string('claimopen', 'mod_ose'), 'get');
+    $buttons[] = $OUTPUT->single_button(
+        new moodle_url('/mod/ose/claim.php', $base + ['returnurl' => $pageurl->out_as_local_url(false)]),
+        get_string('claimopen', 'mod_ose'),
+        'get'
+    );
 }
 echo html_writer::div(implode('', $buttons), 'd-flex flex-wrap mb-3');
 
@@ -337,7 +341,7 @@ echo ose_individual_table([get_string('bilantitle', 'mod_ose'), get_string('indi
 // Tableau CNECA.
 if ($view->cneca) {
     echo $OUTPUT->heading(get_string('cneca', 'mod_ose'), 3);
-    echo $OUTPUT->render_from_template('mod_ose/cneca_table', ose_cneca_template($view->cneca));
+    echo $OUTPUT->render(new \mod_ose\output\cneca_table($view->cneca));
 }
 
 // Réclamations.
@@ -351,7 +355,8 @@ if ($claims) {
         $table->data[] = [userdate($claim->timecreated, get_string('strftimedatetimeshort')),
             ose_render_status_badge(get_string('claimstate_' . $claim->state, 'mod_ose'), claim_manager::BADGES[$claim->state]),
             html_writer::link(
-                new moodle_url('/mod/ose/claim.php', $base + ['claimid' => $claim->id]),
+                new moodle_url('/mod/ose/claim.php', $base + ['claimid' => $claim->id,
+                    'returnurl' => $pageurl->out_as_local_url(false)]),
                 get_string('claimthread', 'mod_ose')
             )];
     }

@@ -423,37 +423,3 @@ function ose_batch_file_links(context $context, int $batchid, string $area): arr
     }
     return $links;
 }
-/**
- * Aide à la saisie d'une formule (classe mod_ose\output\formula_help).
- *
- * @param array $available Groupes rendus par item_codec::available().
- * @return string HTML
- */
-function ose_render_formula_help(array $available): string {
-    global $OUTPUT;
-
-    return $OUTPUT->render(new \mod_ose\output\formula_help($available));
-}
-
-/**
- * Détail d'un calcul (classe mod_ose\output\calc_trace).
- *
- * @param \mod_ose\local\calc\trace $trace Trace rendue par l'interpréteur.
- * @return string HTML
- */
-function ose_render_calc_trace(\mod_ose\local\calc\trace $trace): string {
-    global $OUTPUT;
-
-    return $OUTPUT->render(new \mod_ose\output\calc_trace($trace));
-}
-
-/**
- * Données du gabarit mod_ose/cneca_table (classe mod_ose\output\cneca_table).
- *
- * @param array $table Tableau (\mod_ose\local\output\cneca::table()).
- * @param string $caption Légende.
- * @return array
- */
-function ose_cneca_template(array $table, string $caption = ''): array {
-    return (new \mod_ose\output\cneca_table($table, $caption))->export_for_template();
-}

@@ -28,6 +28,7 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\form\reopen_form;
 use mod_ose\local\campaign_manager;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = required_param('campaignid', PARAM_INT);
@@ -82,23 +83,45 @@ $reopenings = $DB->get_records('ose_reopening', ['campaignid' => $campaign->id],
 if ($reopenings) {
     echo $OUTPUT->heading(get_string('reopenings', 'mod_ose'), 3);
     $users = $DB->get_records_list('user', 'id', array_column($reopenings, 'userid'));
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('agent', 'mod_ose'), get_string('reopendeadline', 'mod_ose'), get_string('state', 'mod_ose'),
-        get_string('reason', 'mod_ose')];
+    $now = time();
+    $list = new data_list(new moodle_url($PAGE->url, ['returnurl' => $returnurl->out_as_local_url(false)]), [
+        'agent' => get_string('agent', 'mod_ose'),
+        'deadline' => get_string('reopendeadline', 'mod_ose'),
+        'state' => get_string('state', 'mod_ose'),
+        'reason' => get_string('reason', 'mod_ose'),
+    ], [
+        'sort' => 'deadline',
+        'dir' => 'DESC',
+        'caption' => get_string('reopenings', 'mod_ose'),
+        'selects' => ['state' => ['label' => get_string('state', 'mod_ose'), 'options' => [
+            '' => get_string('arbitrationstateall', 'mod_ose'),
+            'open' => get_string('reopeningopen', 'mod_ose'),
+            'expired' => get_string('reopeningexpired', 'mod_ose'),
+        ]]],
+    ]);
     foreach ($reopenings as $reopening) {
-        $open = $reopening->deadline > time();
-        $table->data[] = [
-            isset($users[$reopening->userid]) ? fullname($users[$reopening->userid]) : '–',
-            userdate($reopening->deadline),
-            ose_render_status_badge(
+        $name = isset($users[$reopening->userid]) ? fullname($users[$reopening->userid]) : '';
+        $open = $reopening->deadline > $now;
+        $list->add($reopening, [
+            'agent' => $name,
+            'deadline' => (int) $reopening->deadline,
+            'state' => $open ? 0 : 1,
+            'reason' => (string) $reopening->reason,
+        ], $name . ' ' . $reopening->reason, ['state' => $open ? 'open' : 'expired']);
+    }
+    $list->cells(static function ($reopening) use ($users, $now): array {
+        $open = $reopening->deadline > $now;
+        return [
+            'agent' => isset($users[$reopening->userid]) ? fullname($users[$reopening->userid]) : '–',
+            'deadline' => userdate($reopening->deadline),
+            'state' => ose_render_status_badge(
                 get_string($open ? 'reopeningopen' : 'reopeningexpired', 'mod_ose'),
                 $open ? 'badge-warning' : 'badge-secondary'
             ),
-            s($reopening->reason),
+            'reason' => s($reopening->reason),
         ];
-    }
-    echo html_writer::table($table);
+    });
+    echo $list->out($OUTPUT);
 }
 
 echo $OUTPUT->footer();

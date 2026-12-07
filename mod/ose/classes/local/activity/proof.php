@@ -194,7 +194,6 @@ class proof {
     private static function badge(string $identifier, string $class): string {
         global $OUTPUT;
 
-        return $OUTPUT->render_from_template('mod_ose/status_badge', ['label' => get_string($identifier, 'mod_ose'),
-            'class' => $class]);
+        return $OUTPUT->render(new \mod_ose\output\status_badge(get_string($identifier, 'mod_ose'), $class));
     }
 }

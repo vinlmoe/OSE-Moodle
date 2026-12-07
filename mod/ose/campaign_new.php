@@ -42,6 +42,9 @@ require_capability('mod/ose:managecampaign', $context);
 
 $step = min(max($step, 1), campaign_wizard_form::STEPS);
 $campaignurl = new moodle_url('/mod/ose/campaign.php', ['id' => $cm->id]);
+// L'annulation ramène à la page d'où l'on est venu ; la création, elle, mène à la nouvelle campagne.
+$returnurl = ose_get_returnurl($campaignurl);
+$wizardurl = new moodle_url('/mod/ose/campaign_new.php', ['id' => $cm->id, 'returnurl' => $returnurl->out_as_local_url(false)]);
 $PAGE->set_url('/mod/ose/campaign_new.php', ['id' => $cm->id, 'step' => $step]);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('newcampaign', 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
@@ -52,7 +55,7 @@ $answers = \mod_ose\local\campaign_wizard::answers((int) $cm->id);
 
 // On n'arrive pas à une étape sans avoir répondu à la première.
 if ($step > 1 && empty($answers['label'])) {
-    redirect(new moodle_url('/mod/ose/campaign_new.php', ['id' => $cm->id]));
+    redirect($wizardurl);
 }
 
 $campaigns = campaign_manager::get_all($ose->id);
@@ -74,22 +77,22 @@ foreach ($campaigns as $campaign) {
     $previous[$campaign->id] = format_string($campaign->label);
 }
 
-$form = new campaign_wizard_form(null, ['step' => $step, 'oseid' => $ose->id, 'previous' => $previous]);
+$form = new campaign_wizard_form($wizardurl, ['step' => $step, 'oseid' => $ose->id, 'previous' => $previous]);
 $form->set_data(['id' => $cm->id, 'step' => $step] + $answers);
 
 if ($form->is_cancelled()) {
     \mod_ose\local\campaign_wizard::forget((int) $cm->id);
-    redirect($campaignurl);
+    redirect($returnurl);
 }
 if ($form->no_submit_button_pressed()) {
     // Retour à l'étape précédente : ce qui a été saisi ici est gardé tel quel, sans contrôle.
     \mod_ose\local\campaign_wizard::keep((int) $cm->id, $answers, $form->get_submitted_data());
-    redirect(new moodle_url('/mod/ose/campaign_new.php', ['id' => $cm->id, 'step' => $step - 1]));
+    redirect(new moodle_url($wizardurl, ['step' => $step - 1]));
 }
 if ($data = $form->get_data()) {
     $answers = \mod_ose\local\campaign_wizard::keep((int) $cm->id, $answers, $data);
     if ($step < campaign_wizard_form::STEPS) {
-        redirect(new moodle_url('/mod/ose/campaign_new.php', ['id' => $cm->id, 'step' => $step + 1]));
+        redirect(new moodle_url($wizardurl, ['step' => $step + 1]));
     }
 
     $selected = [];

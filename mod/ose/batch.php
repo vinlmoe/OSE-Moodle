@@ -29,11 +29,17 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 use mod_ose\local\source\analyser;
 use mod_ose\local\source\batch_manager;
 use mod_ose\local\source\sourcedef_manager;
+use mod_ose\output\data_list;
+use mod_ose\output\list_filters;
 
 $id = required_param('id', PARAM_INT);
 $batchid = required_param('batchid', PARAM_INT);
 $show = optional_param('show', 'issues', PARAM_ALPHA);
 $page = optional_param('page', 0, PARAM_INT);
+$search = trim(optional_param('search', '', PARAM_TEXT));
+$status = optional_param('status', '', PARAM_ALPHA);
+$sort = optional_param('tsort', 'linenum', PARAM_ALPHA);
+$dir = optional_param('tdir', 'ASC', PARAM_ALPHA) === 'DESC' ? 'DESC' : 'ASC';
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -54,9 +60,20 @@ $sourcedef = sourcedef_manager::get((int) $batch->sourcedefid, $campaign->id);
 $manages = has_capability('mod/ose:managesources', $context);
 
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$pageurl = new moodle_url('/mod/ose/batch.php', ['id' => $cm->id, 'batchid' => $batch->id, 'show' => $show]);
+// La page appelante (liste des sources, mes dépôts…) reste celle du bouton « Retour » d'un lot à l'autre.
+$returnurl = ose_get_returnurl(new moodle_url($manages ? '/mod/ose/sources.php' : '/mod/ose/deposits.php', $params));
+$back = ['returnurl' => $returnurl->out_as_local_url(false)];
+$pageurl = new moodle_url('/mod/ose/batch.php', ['id' => $cm->id, 'batchid' => $batch->id, 'show' => $show] + $back);
+// Lignes : filtres en GET, tri sur une liste blanche de colonnes, pagination en SQL.
+$statuses = [analyser::STATUS_OK, analyser::STATUS_ANOMALY, analyser::STATUS_UNMATCHED, analyser::STATUS_EXTERNAL,
+    analyser::STATUS_IGNORED, analyser::STATUS_TOCHECK];
+$status = in_array($status, $statuses, true) ? $status : '';
+$sortcolumns = ['linenum' => 'linenum', 'sheet' => 'sheet', 'rawname' => 'rawname', 'status' => 'status'];
+$sort = isset($sortcolumns[$sort]) ? $sort : 'linenum';
+$filterurl = new moodle_url($pageurl, array_filter(['search' => $search, 'status' => $status]));
+$listurl = new moodle_url($filterurl, ['tsort' => $sort, 'tdir' => $dir]);
 $title = get_string('batchreportof', 'mod_ose', format_string($sourcedef->title));
-$PAGE->set_url($pageurl);
+$PAGE->set_url($listurl);
 $PAGE->set_title(format_string($ose->name) . ' - ' . $title);
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
@@ -96,7 +113,9 @@ if ($attachments) {
 
 // Actions : une principale selon le rôle et l'état.
 $actions = [];
-$decideurl = new moodle_url('/mod/ose/batch_decide.php', ['id' => $cm->id, 'batchid' => $batch->id]);
+// La décision revient au rapport tel qu'il est affiché.
+$decideurl = new moodle_url('/mod/ose/batch_decide.php', ['id' => $cm->id, 'batchid' => $batch->id,
+    'returnurl' => $listurl->out_as_local_url(false)]);
 $live = !in_array($batch->state, [batch_manager::STATE_REPLACED, batch_manager::STATE_DRAFT], true);
 if ($manages && $batch->state === batch_manager::STATE_CHECKED) {
     $actions[get_string('batchaccept', 'mod_ose')] = new moodle_url($decideurl, ['action' => 'accept']);
@@ -107,9 +126,10 @@ $fromconnector = in_array($sourcedef->sourcetype, \mod_ose\local\source\source_t
 if ($live && !$fromconnector && batch_manager::can_deposit($context, $campaign, $sourcedef, $USER->id)) {
     // Corriger ou compléter en ligne reprend les lignes de ce dépôt ; un nouveau fichier les remplace toutes.
     $actions[get_string('depositeditgrid', 'mod_ose')] = new moodle_url('/mod/ose/deposit_grid.php', $params + [
-        'sourcedefid' => $sourcedef->id]);
+        'sourcedefid' => $sourcedef->id] + $back);
     $key = $batch->state === batch_manager::STATE_REJECTED ? 'depositfixfile' : 'depositagain';
-    $actions[get_string($key, 'mod_ose')] = new moodle_url('/mod/ose/deposit.php', $params + ['sourcedefid' => $sourcedef->id]);
+    $actions[get_string($key, 'mod_ose')] = new moodle_url('/mod/ose/deposit.php', $params + ['sourcedefid' => $sourcedef->id]
+        + $back);
 }
 if ($live && \mod_ose\local\source\line_reassigner::can_use($context, $campaign, (int) $USER->id)) {
     $actions[get_string('reassigntitle', 'mod_ose')] = new moodle_url('/mod/ose/reassign.php', $params + [
@@ -118,7 +138,7 @@ if ($live && \mod_ose\local\source\line_reassigner::can_use($context, $campaign,
 if ($fromconnector && $manages) {
     $actions[get_string('adminconnectors', 'mod_ose')] = new moodle_url('/mod/ose/connectors.php', $params);
 }
-$actions[get_string('back')] = new moodle_url($manages ? '/mod/ose/sources.php' : '/mod/ose/deposits.php', $params);
+$actions[get_string('back')] = $returnurl;
 echo html_writer::div(ose_render_actions($actions, 'btn btn-secondary mr-1 mb-1'), 'mb-3');
 
 // Compteurs.
@@ -130,10 +150,9 @@ if ($summary) {
         if ($key === analyser::STATUS_TOCHECK && !$value) {
             continue;
         }
-        $items[] = ['label' => get_string('batchcount_' . $key, 'mod_ose'), 'value' => $value];
+        $items[get_string('batchcount_' . $key, 'mod_ose')] = $value;
     }
-    echo $OUTPUT->render_from_template('mod_ose/counters', ['caption' => get_string('batchcounters', 'mod_ose'),
-        'items' => $items]);
+    echo $OUTPUT->render(new \mod_ose\output\counters(get_string('batchcounters', 'mod_ose'), $items));
     if ($manages && !empty($summary[analyser::STATUS_UNMATCHED])) {
         echo html_writer::tag('p', html_writer::link(
             new moodle_url('/mod/ose/names.php', $params),
@@ -149,12 +168,21 @@ if ($show !== 'all') {
     $where .= ' AND (status IN (:anomaly, :unmatched) OR outofperiod = 1)';
     $sqlparams += ['anomaly' => analyser::STATUS_ANOMALY, 'unmatched' => analyser::STATUS_UNMATCHED];
 }
+if ($status !== '') {
+    $where .= ' AND status = :status';
+    $sqlparams['status'] = $status;
+}
+if ($search !== '') {
+    $where .= ' AND (' . $DB->sql_like('rawname', ':search1', false, false) . ' OR '
+        . $DB->sql_like('sheet', ':search2', false, false) . ' OR ' . $DB->sql_like('data', ':search3', false, false) . ')';
+    $sqlparams['search1'] = $sqlparams['search2'] = $sqlparams['search3'] = '%' . $DB->sql_like_escape($search) . '%';
+}
 $total = $DB->count_records_select('ose_source_line', $where, $sqlparams);
 $lines = $DB->get_records_select(
     'ose_source_line',
     $where,
     $sqlparams,
-    'linenum ASC, id ASC',
+    $sortcolumns[$sort] . ' ' . $dir . ', linenum ' . $dir . ', id ' . $dir,
     '*',
     $page * OSE_LIST_PERPAGE,
     OSE_LIST_PERPAGE
@@ -163,10 +191,23 @@ $lines = $DB->get_records_select(
 echo $OUTPUT->heading(get_string($show === 'all' ? 'batchlinesall' : 'batchlinesissues', 'mod_ose'), 3);
 echo html_writer::div(ose_render_actions([
     get_string($show === 'all' ? 'batchshowissues' : 'batchshowall', 'mod_ose')
-        => new moodle_url($pageurl, ['show' => $show === 'all' ? 'issues' : 'all']),
+        => new moodle_url($filterurl, ['show' => $show === 'all' ? 'issues' : 'all']),
 ]), 'mb-2');
+$statusmenu = ['' => get_string('all')];
+foreach ($statuses as $option) {
+    $statusmenu[$option] = get_string('linestatus_' . $option, 'mod_ose');
+}
+$form = new list_filters($pageurl, ['status'], $search, get_string('listsearch', 'mod_ose'), [
+    'status' => ['label' => get_string('status'), 'options' => $statusmenu, 'selected' => $status],
+]);
+// Sans aucune ligne à montrer ni filtre en cours, le formulaire n'aurait rien à filtrer.
+if ($lines || $search !== '' || $status !== '') {
+    echo $OUTPUT->render($form);
+}
 if (!$lines) {
-    echo $OUTPUT->notification(get_string($summary ? 'batchnoissue' : 'batchnolines', 'mod_ose'), 'info');
+    $empty = $search !== '' || $status !== '' ? get_string('listnomatch', 'mod_ose')
+        : get_string($summary ? 'batchnoissue' : 'batchnolines', 'mod_ose');
+    echo $OUTPUT->notification($empty, 'info');
 } else {
     $classes = [analyser::STATUS_OK => 'badge-success', analyser::STATUS_ANOMALY => 'badge-danger',
         analyser::STATUS_UNMATCHED => 'badge-warning', analyser::STATUS_EXTERNAL => 'badge-secondary',
@@ -178,8 +219,14 @@ if (!$lines) {
     );
     $table = new html_table();
     $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('importline', 'mod_ose'), get_string('batchsheet', 'mod_ose'), get_string('batchperson', 'mod_ose'),
-        get_string('status'), get_string('batchreason', 'mod_ose'), get_string('batchcontent', 'mod_ose')];
+    $table->head = [
+        ose_sort_header($filterurl, 'linenum', get_string('importline', 'mod_ose'), $sort, $dir),
+        ose_sort_header($filterurl, 'sheet', get_string('batchsheet', 'mod_ose'), $sort, $dir),
+        ose_sort_header($filterurl, 'rawname', get_string('batchperson', 'mod_ose'), $sort, $dir),
+        ose_sort_header($filterurl, 'status', get_string('status'), $sort, $dir),
+        get_string('batchreason', 'mod_ose'),
+        get_string('batchcontent', 'mod_ose'),
+    ];
     foreach ($lines as $line) {
         $reasons = array_filter(explode("\n", (string) $line->messages), 'strlen');
         if ($line->outofperiod) {
@@ -205,28 +252,40 @@ if (!$lines) {
         ];
     }
     echo html_writer::table($table);
-    echo $OUTPUT->paging_bar($total, $page, OSE_LIST_PERPAGE, $pageurl);
+    echo $OUTPUT->paging_bar($total, $page, OSE_LIST_PERPAGE, $listurl);
 }
 
 // Dépôts successifs de cette source : rien n'est supprimé.
 $history = batch_manager::history((int) $sourcedef->id);
 if (count($history) > 1) {
     echo $OUTPUT->heading(get_string('batchhistory', 'mod_ose'), 3);
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('batchdeposited', 'mod_ose'), get_string('batchdepositor', 'mod_ose'), get_string('status'),
-        get_string('actions')];
+    // Seconde liste de la page : ses paramètres sont préfixés pour ne pas se mêler à ceux des lignes.
+    $list = new data_list($listurl, [
+        'deposited' => get_string('batchdeposited', 'mod_ose'),
+        'depositor' => get_string('batchdepositor', 'mod_ose'),
+        'state' => get_string('status'),
+        'actions' => ['label' => get_string('actions'), 'sortable' => false],
+    ], ['prefix' => 'h', 'search' => null, 'caption' => get_string('batchhistory', 'mod_ose')]);
     foreach ($history as $past) {
-        $table->data[] = [
-            userdate($past->timesubmitted),
-            s($users[$past->userid] ?? fullname(core_user::get_user($past->userid))),
-            ose_source_status_badge($past->state),
-            $past->id == $batch->id ? get_string('batchthisone', 'mod_ose') : ose_render_actions([
+        $name = $users[$past->userid] ?? fullname(core_user::get_user($past->userid));
+        $list->add((object) ['batch' => $past, 'name' => $name], [
+            'deposited' => (int) $past->timesubmitted,
+            'depositor' => $name,
+            'state' => get_string('sourcestatus_' . $past->state, 'mod_ose'),
+        ]);
+    }
+    $list->cells(static function (stdClass $row) use ($batch, $pageurl): array {
+        $past = $row->batch;
+        return [
+            'deposited' => userdate($past->timesubmitted),
+            'depositor' => s($row->name),
+            'state' => ose_source_status_badge($past->state),
+            'actions' => $past->id == $batch->id ? get_string('batchthisone', 'mod_ose') : ose_render_actions([
                 get_string('depositreport', 'mod_ose') => new moodle_url($pageurl, ['batchid' => $past->id]),
             ]),
         ];
-    }
-    echo html_writer::table($table);
+    });
+    echo $list->out($OUTPUT);
 }
 
 echo $OUTPUT->footer();

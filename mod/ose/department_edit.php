@@ -72,7 +72,13 @@ if ($data = $form->get_data()) {
     try {
         department_manager::save($campaign, $record, [$data->head1, $data->head2]);
     } catch (moodle_exception $error) {
-        redirect($PAGE->url, $error->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+        // Retour au formulaire en gardant la page d'origine, pour que l'annulation y ramène encore.
+        redirect(
+            new moodle_url($PAGE->url, ['returnurl' => $returnurl->out_as_local_url(false)]),
+            $error->getMessage(),
+            null,
+            \core\output\notification::NOTIFY_ERROR
+        );
     }
     redirect($returnurl, get_string('deptsaved', 'mod_ose', s($data->name)), null, \core\output\notification::NOTIFY_SUCCESS);
 }

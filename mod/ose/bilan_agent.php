@@ -31,6 +31,7 @@ use mod_ose\local\output\agent_output;
 use mod_ose\local\output\bilan;
 use mod_ose\local\output\individual_view;
 use mod_ose\local\prefill\settings;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -104,36 +105,94 @@ echo html_writer::div(html_writer::table($table), 'table-responsive');
 // Calcul du paiement.
 echo $OUTPUT->heading(get_string('individualcalculation', 'mod_ose'), 3);
 foreach ($output->payment as $trace) {
-    echo ose_render_calc_trace($trace);
+    echo $OUTPUT->render(new \mod_ose\output\calc_trace($trace));
 }
+
+// Deux listes de lignes : retenues (paramètres préfixés « r ») et non comptées (« n »). La
+// page appelante reste dans leur URL, pour que le lien de retour survive au tri et aux filtres.
+$listurl = new moodle_url($pageurl, ['returnurl' => $returnurl->out_as_local_url(false)]);
 
 // Lignes retenues.
 echo $OUTPUT->heading(get_string('individuallines', 'mod_ose'), 3);
-$table = new html_table();
-$table->attributes['class'] = 'generaltable';
-$table->head = [get_string('verifref', 'mod_ose'), get_string('individualline', 'mod_ose'), get_string('status'),
-    get_string('bilancolumn', 'mod_ose'), get_string('bilaneqtd', 'mod_ose'), get_string('individualpaid', 'mod_ose')];
+$retained = [];
+$columnmenu = [];
 foreach ($output->retained() as $line) {
     [$label, $badge] = $output->status_label($line);
-    $table->data[] = [s($line->ref), s(individual_view::describe($settings, $line)), ose_render_status_badge($label, $badge),
-        get_string('bilancol_' . $line->column, 'mod_ose'), bilan::format($line->eqtd),
-        $line->paid ? get_string('yes') : get_string('no')];
+    $retained[] = (object) ['line' => $line, 'description' => individual_view::describe($settings, $line),
+        'status' => $label, 'badge' => $badge, 'column' => get_string('bilancol_' . $line->column, 'mod_ose')];
+    $columnmenu[(string) $line->column] = get_string('bilancol_' . $line->column, 'mod_ose');
 }
-echo html_writer::div(html_writer::table($table), 'table-responsive');
+$list = new data_list($listurl, [
+    'ref' => get_string('verifref', 'mod_ose'),
+    'line' => get_string('individualline', 'mod_ose'),
+    'status' => get_string('status'),
+    'column' => get_string('bilancolumn', 'mod_ose'),
+    'eqtd' => get_string('bilaneqtd', 'mod_ose'),
+    'paid' => get_string('individualpaid', 'mod_ose'),
+], [
+    'prefix' => 'r',
+    'caption' => get_string('individuallines', 'mod_ose'),
+    'empty' => get_string('none'),
+    'selects' => ['column' => ['label' => get_string('bilancolumn', 'mod_ose'),
+        'options' => ['' => get_string('all')] + $columnmenu]],
+]);
+foreach ($retained as $item) {
+    $line = $item->line;
+    $list->add($item, [
+        'ref' => (string) $line->ref,
+        'line' => $item->description,
+        'status' => $item->status,
+        'column' => $item->column,
+        'eqtd' => $line->eqtd !== null ? (float) $line->eqtd : -INF,
+        'paid' => $line->paid ? 1 : 0,
+    ], implode(' ', [$line->ref, $item->description]), ['column' => (string) $line->column]);
+}
+$list->cells(static function ($item): array {
+    $line = $item->line;
+    return [
+        'ref' => s($line->ref),
+        'line' => s($item->description),
+        'status' => ose_render_status_badge($item->status, $item->badge),
+        'column' => $item->column,
+        'eqtd' => bilan::format($line->eqtd),
+        'paid' => $line->paid ? get_string('yes') : get_string('no'),
+    ];
+});
+echo html_writer::div($list->out($OUTPUT), 'table-responsive');
 
 // Déclarations non comptées.
 echo $OUTPUT->heading(get_string('individualnotcounted', 'mod_ose'), 3);
-$table = new html_table();
-$table->attributes['class'] = 'generaltable';
-$table->head = [get_string('verifref', 'mod_ose'), get_string('individualline', 'mod_ose'),
-    get_string('individualreason', 'mod_ose'), get_string('individualvalidatorcomment', 'mod_ose'),
-    get_string('bilaneqtd', 'mod_ose')];
+$list = new data_list($listurl, [
+    'ref' => get_string('verifref', 'mod_ose'),
+    'line' => get_string('individualline', 'mod_ose'),
+    'reason' => get_string('individualreason', 'mod_ose'),
+    'comment' => get_string('individualvalidatorcomment', 'mod_ose'),
+    'eqtd' => get_string('bilaneqtd', 'mod_ose'),
+], [
+    'prefix' => 'n',
+    'caption' => get_string('individualnotcounted', 'mod_ose'),
+    'empty' => get_string('none'),
+]);
 foreach ($output->not_counted() as $line) {
-    $table->data[] = [s($line->ref), s(individual_view::describe($settings, $line)),
-        ose_render_status_badge($output->not_counted_reason($line), 'badge-secondary'), s($line->reason),
-        bilan::format($line->lineeqtd ?? $line->declaredeqtd)];
+    $item = (object) ['line' => $line, 'description' => individual_view::describe($settings, $line),
+        'reason' => $output->not_counted_reason($line), 'eqtd' => $line->lineeqtd ?? $line->declaredeqtd];
+    $list->add($item, [
+        'ref' => (string) $line->ref,
+        'line' => $item->description,
+        'reason' => $item->reason,
+        'comment' => (string) $line->reason,
+        'eqtd' => $item->eqtd !== null ? (float) $item->eqtd : -INF,
+    ], implode(' ', [$line->ref, $item->description, $item->reason, $line->reason]));
 }
-echo $table->data ? html_writer::div(html_writer::table($table), 'table-responsive')
-    : html_writer::tag('p', get_string('none'), ['class' => 'text-muted']);
+$list->cells(static function ($item): array {
+    return [
+        'ref' => s($item->line->ref),
+        'line' => s($item->description),
+        'reason' => ose_render_status_badge($item->reason, 'badge-secondary'),
+        'comment' => s($item->line->reason),
+        'eqtd' => bilan::format($item->eqtd),
+    ];
+});
+echo html_writer::div($list->out($OUTPUT), 'table-responsive');
 
 echo $OUTPUT->footer();

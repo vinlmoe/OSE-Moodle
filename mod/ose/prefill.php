@@ -31,11 +31,15 @@ use mod_ose\local\prefill\generator;
 use mod_ose\local\prefill\proposals;
 use mod_ose\local\prefill\publisher;
 use mod_ose\local\prefill\settings;
+use mod_ose\output\list_filters;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
 $action = optional_param('action', '', PARAM_ALPHA);
 $page = optional_param('page', 0, PARAM_INT);
+$search = trim(optional_param('search', '', PARAM_TEXT));
+$sort = optional_param('tsort', 'name', PARAM_ALPHA);
+$dir = optional_param('tdir', 'ASC', PARAM_ALPHA);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -144,7 +148,7 @@ if ($blocking) {
     echo $OUTPUT->notification(get_string('prefillblocked', 'mod_ose') . html_writer::alist($items), 'warning');
 } else if (in_array($campaign->state, publisher::CAMPAIGN_STATES, true) && $published < $included) {
     echo $OUTPUT->single_button(
-        new moodle_url('/mod/ose/prefill_publish.php', $params),
+        new moodle_url('/mod/ose/prefill_publish.php', $params + ['returnurl' => $pageurl->out_as_local_url(false)]),
         get_string('prefillpublish', 'mod_ose'),
         'get',
         ['type' => single_button::BUTTON_PRIMARY]
@@ -175,17 +179,25 @@ if (\mod_ose\local\plan\plan_manager::in_force($campaign)) {
 }
 echo html_writer::div(ose_render_actions($links, 'btn btn-secondary mr-1 mb-1'), 'mb-3');
 
-// Synthèse par agent et comparaison avec la campagne précédente.
+// Synthèse par agent et comparaison avec la campagne précédente : recherche, tri et pagination
+// en SQL, la campagne pouvant compter plusieurs centaines d'agents.
 echo $OUTPUT->heading(get_string('prefillsummary', 'mod_ose'), 3);
-[$rows, $total] = $checks->summary($page * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE);
+$sort = array_key_exists($sort, controls::SUMMARY_SORTS) ? $sort : 'name';
+$dir = strtoupper($dir) === 'DESC' ? 'DESC' : 'ASC';
+$sorturl = new moodle_url($pageurl, $search !== '' ? ['search' => $search] : []);
+$listurl = new moodle_url($sorturl, ['tsort' => $sort, 'tdir' => $dir]);
+$filters = new list_filters($listurl, [], $search, get_string('listsearch', 'mod_ose'));
+echo $OUTPUT->render($filters);
+[$rows, $total] = $checks->summary($page * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE, $search, $sort, $dir);
 $rubrics = $settings->rubrics();
 $table = new html_table();
 $table->attributes['class'] = 'generaltable ose-prefill-summary';
-$table->head = [get_string('agent', 'mod_ose')];
+$table->head = [ose_sort_header($sorturl, 'name', get_string('agent', 'mod_ose'), $sort, $dir)];
 foreach ($rubrics as $rubric) {
     $table->head[] = format_string($rubric['label']);
 }
-$table->head = array_merge($table->head, [get_string('prefilltotal', 'mod_ose'), get_string('prefillprevious', 'mod_ose'),
+$table->head = array_merge($table->head, [ose_sort_header($sorturl, 'total', get_string('prefilltotal', 'mod_ose'), $sort, $dir),
+    get_string('prefillprevious', 'mod_ose'),
     get_string('prefilldiff', 'mod_ose'), '']);
 $number = static function (?float $value, string $suffix = ''): string {
     return $value === null ? '–' : format_float($value, 2, true, true) . $suffix;
@@ -207,7 +219,11 @@ foreach ($rows as $row) {
     )]);
     $table->data[] = $cells;
 }
-echo html_writer::div(html_writer::table($table), 'table-responsive');
-echo $OUTPUT->paging_bar($total, $page, OSE_LIST_PERPAGE, $pageurl);
+if ($rows) {
+    echo html_writer::div(html_writer::table($table), 'table-responsive');
+    echo $OUTPUT->paging_bar($total, $page, OSE_LIST_PERPAGE, $listurl);
+} else {
+    echo $OUTPUT->notification(get_string($search !== '' ? 'listnomatch' : 'listempty', 'mod_ose'), 'info');
+}
 
 echo $OUTPUT->footer();

@@ -45,8 +45,9 @@ require_capability('mod/ose:managesources', $context);
 
 $campaign = ose_require_campaign($ose, $cm, $campaignid);
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$listurl = new moodle_url('/mod/ose/hp_rules.php', $params);
-$pageurl = new moodle_url('/mod/ose/hp_rule_edit.php', $params + ['ruleid' => $ruleid]);
+$listurl = ose_get_returnurl(new moodle_url('/mod/ose/hp_rules.php', $params));
+$pageurl = new moodle_url('/mod/ose/hp_rule_edit.php', $params + ['ruleid' => $ruleid,
+    'returnurl' => $listurl->out_as_local_url(false)]);
 $rules = hp_rules::get_all((int) $campaign->id);
 if ($ruleid && !isset($rules[$ruleid])) {
     throw new moodle_exception('error:hpruleunknown', 'mod_ose');

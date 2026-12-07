@@ -150,9 +150,17 @@ final class data_list_test extends \advanced_testcase {
         $this->assertSame(['id' => '3', 'search' => 'li', 'state' => 'open', 'tsort' => 'hours', 'tdir' => 'DESC',
             'page' => '1'], $url->params());
 
-        $list = $this->list(['search' => 'zoé', 'hsearch' => 'ligne', 'hstate' => 'closed'], ['prefix' => 'h']);
+        $list = $this->list(
+            ['search' => 'zoé', 'tsort' => 'hours', 'hsearch' => 'ligne', 'hstate' => 'closed'],
+            ['prefix' => 'h']
+        );
         $this->assertSame(['ligne 2'], $this->names($list));
         $this->assertSame('closed', $list->filter('state'));
+        // La recherche et le tri de l'autre liste de la page sont conservés.
+        $params = (new \moodle_url($list->returnurl()))->params();
+        $this->assertSame('zoé', $params['search']);
+        $this->assertSame('hours', $params['tsort']);
+        $this->assertSame('ligne', $params['hsearch']);
     }
 
     /**

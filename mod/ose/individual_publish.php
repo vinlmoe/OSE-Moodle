@@ -46,7 +46,7 @@ $deptid = isset($depts[$deptid]) ? $deptid : 0;
 
 $base = ['id' => $cm->id, 'campaignid' => $campaign->id];
 $pageurl = new moodle_url('/mod/ose/individual_publish.php', $base + ['deptid' => $deptid]);
-$returnurl = new moodle_url('/mod/ose/bilan.php', $base + ($deptid ? ['deptid' => $deptid] : []));
+$returnurl = ose_get_returnurl(new moodle_url('/mod/ose/bilan.php', $base + ($deptid ? ['deptid' => $deptid] : [])));
 $PAGE->set_url($pageurl);
 $PAGE->set_context($context);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('individualpublish', 'mod_ose'));
@@ -79,7 +79,11 @@ $message = get_string('individualpublishconfirm', 'mod_ose', (object) ['count' =
     'scope' => $deptid ? $depts[$deptid] : get_string('exportwhole', 'mod_ose')]);
 echo $OUTPUT->confirm(
     $message,
-    new single_button(new moodle_url($pageurl, ['confirm' => 1]), get_string('individualpublish', 'mod_ose'), 'post'),
+    new single_button(
+        new moodle_url($pageurl, ['confirm' => 1, 'returnurl' => $returnurl->out_as_local_url(false)]),
+        get_string('individualpublish', 'mod_ose'),
+        'post'
+    ),
     new single_button($returnurl, get_string('cancel'), 'get')
 );
 echo $OUTPUT->footer();

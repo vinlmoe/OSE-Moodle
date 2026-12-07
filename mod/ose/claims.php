@@ -29,12 +29,10 @@ require(__DIR__ . '/../../config.php');
 require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\local\output\claim_manager;
-use mod_ose\output\list_filters;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
-$state = optional_param('state', '', PARAM_ALPHA);
-$status = optional_param('status', '', PARAM_ALPHA);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -45,13 +43,55 @@ if (!$manages) {
     require_capability('mod/ose:verify', $context);
 }
 $campaign = ose_require_campaign($ose, $cm, $campaignid);
-$state = in_array($state, claim_manager::STATES, true) ? $state : '';
 $statuses = [claim_manager::STATUS_WINDOW, claim_manager::STATUS_APPEAL, claim_manager::STATUS_REOPENED,
     claim_manager::STATUS_FINAL];
-$status = in_array($status, $statuses, true) ? $status : '';
 
 $base = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$pageurl = new moodle_url('/mod/ose/claims.php', $base + array_filter(['state' => $state, 'status' => $status]));
+$baseurl = new moodle_url('/mod/ose/claims.php', $base);
+$dateformat = get_string('strftimedate', 'langconfig');
+
+// Deux listes sur la page : les délais d'appel (paramètres préfixés « d ») et les appels
+// déposés (sans préfixe, pour que les liens « state=open » des autres pages restent valables).
+$statusmenu = [];
+foreach ($statuses as $value) {
+    $statusmenu[$value] = get_string('appealstatus_' . $value, 'mod_ose');
+}
+$deadlinelist = new data_list($baseurl, [
+    'agent' => get_string('verifagent', 'mod_ose'),
+    'published' => get_string('appealpublished', 'mod_ose'),
+    'due' => get_string('appealdue', 'mod_ose'),
+    'status' => get_string('status'),
+    'claim' => get_string('claim', 'mod_ose'),
+    'actions' => ['label' => get_string('actions'), 'sortable' => false],
+], [
+    'prefix' => 'd',
+    'class' => 'ose-appeal-deadlines',
+    'caption' => get_string('appealdeadlines', 'mod_ose'),
+    'search' => get_string('bilansearch', 'mod_ose'),
+    'empty' => get_string('appealsnone', 'mod_ose'),
+    'selects' => ['status' => ['label' => get_string('status'), 'options' => ['' => get_string('all')] + $statusmenu]],
+]);
+$states = [];
+foreach (claim_manager::STATES as $value) {
+    $states[$value] = get_string('claimstate_' . $value, 'mod_ose');
+}
+$claimlist = new data_list($baseurl, [
+    'agent' => get_string('verifagent', 'mod_ose'),
+    'date' => get_string('date'),
+    'filedby' => get_string('appealfiledby', 'mod_ose'),
+    'state' => get_string('status'),
+    'decidedby' => get_string('appealdecidedby', 'mod_ose'),
+    'actions' => ['label' => get_string('actions'), 'sortable' => false],
+], [
+    'class' => 'ose-claims',
+    'caption' => get_string('appealslist', 'mod_ose'),
+    'search' => get_string('bilansearch', 'mod_ose'),
+    'empty' => get_string('claimsempty', 'mod_ose'),
+    'selects' => ['state' => ['label' => get_string('status'), 'options' => ['' => get_string('all')] + $states]],
+]);
+$status = $deadlinelist->filter('status');
+
+$pageurl = new moodle_url($baseurl, array_filter(['state' => $claimlist->filter('state'), 'dstatus' => $status]));
 $PAGE->set_url($pageurl);
 $PAGE->set_context($context);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('claims', 'mod_ose'));
@@ -62,7 +102,6 @@ echo html_writer::tag('p', get_string('appealshelp', 'mod_ose'));
 
 $now = time();
 $deadlines = claim_manager::deadlines((int) $campaign->id, $now);
-$dateformat = get_string('strftimedate', 'langconfig');
 
 // Compteurs : où en est chaque OSE mis à disposition.
 $counts = array_fill_keys($statuses, 0);
@@ -72,7 +111,7 @@ foreach ($deadlines as $row) {
 $tiles = '';
 foreach ($counts as $key => $count) {
     $tiles .= html_writer::link(
-        new moodle_url('/mod/ose/claims.php', $base + ['status' => $key]),
+        new moodle_url($baseurl, ['dstatus' => $key]),
         html_writer::div((string) $count, 'h3 mb-0') . html_writer::div(get_string('appealstatus_' . $key, 'mod_ose'), 'small'),
         ['class' => 'card card-body text-center mr-2 mb-2 ose-appeal-tile' . ($status === $key ? ' border-primary' : ''),
             'style' => 'min-width: 10rem']
@@ -88,22 +127,23 @@ echo $OUTPUT->notification(
     false
 );
 
-// Délais d'appel, agent par agent.
+// Délais d'appel, agent par agent ; ordre par défaut : celui du calcul des délais.
 echo $OUTPUT->heading(get_string('appealdeadlines', 'mod_ose'), 3, 'mt-3');
 if ($status !== '') {
-    echo html_writer::div(html_writer::link(
-        new moodle_url('/mod/ose/claims.php', $base + array_filter(['state' => $state])),
-        get_string('appealsshowall', 'mod_ose')
-    ), 'mb-2');
+    echo html_writer::div(html_writer::link($baseurl, get_string('appealsshowall', 'mod_ose')), 'mb-2');
 }
-$table = new html_table();
-$table->attributes['class'] = 'generaltable ose-appeal-deadlines';
-$table->head = [get_string('verifagent', 'mod_ose'), get_string('appealpublished', 'mod_ose'),
-    get_string('appealdue', 'mod_ose'), get_string('status'), get_string('claim', 'mod_ose'), get_string('actions')];
 foreach ($deadlines as $row) {
-    if ($status !== '' && $row->status !== $status) {
-        continue;
-    }
+    $agent = $row->agent;
+    $deadlinelist->add($row, [
+        'agent' => trim($agent->lastname . ' ' . $agent->firstname),
+        'published' => (int) $row->published->timepublished,
+        'due' => (int) $row->published->claimdue,
+        'status' => get_string('appealstatus_' . $row->status, 'mod_ose'),
+        'claim' => $row->claim ? get_string('claimstate_' . $row->claim->state, 'mod_ose') : '',
+    ], trim($agent->lastname . ' ' . $agent->firstname), ['status' => $row->status]);
+}
+$deadlinereturn = $deadlinelist->returnurl();
+$deadlinelist->cells(static function ($row) use ($base, $manages, $now, $dateformat, $deadlinereturn): array {
     $agent = $row->agent;
     $due = (int) $row->published->claimdue;
     $duetext = $due ? userdate($due, $dateformat) : get_string('appealnodue', 'mod_ose');
@@ -116,47 +156,37 @@ foreach ($deadlines as $row) {
     $actions = [];
     if ($row->claim) {
         $actions[get_string('claimthread', 'mod_ose')] = new moodle_url('/mod/ose/claim.php', $base
-            + ['claimid' => $row->claim->id]);
+            + ['claimid' => $row->claim->id, 'returnurl' => $deadlinereturn]);
     }
     if ($manages && claim_manager::can_open($agent, $now)) {
         $actions[get_string('appealfileonbehalf', 'mod_ose')] = new moodle_url('/mod/ose/claim.php', $base
-            + ['agentid' => $agent->id]);
+            + ['agentid' => $agent->id, 'returnurl' => $deadlinereturn]);
     }
     if ($manages && $row->status === claim_manager::STATUS_WINDOW) {
         $actions[get_string('appealextend', 'mod_ose')] = new moodle_url('/mod/ose/appeal_extend.php', $base
-            + ['agentid' => $agent->id]);
+            + ['agentid' => $agent->id, 'returnurl' => $deadlinereturn]);
     }
     $actions[get_string('individual', 'mod_ose')] = new moodle_url('/mod/ose/individual.php', $base + ['agentid' => $agent->id]);
-    $table->data[] = [
-        s(trim($agent->lastname . ' ' . $agent->firstname)),
-        userdate((int) $row->published->timepublished, $dateformat),
-        $duetext,
-        ose_render_status_badge(get_string('appealstatus_' . $row->status, 'mod_ose'), claim_manager::STATUS_BADGES[$row->status]),
-        $row->claim ? ose_render_status_badge(
+    return [
+        'agent' => s(trim($agent->lastname . ' ' . $agent->firstname)),
+        'published' => userdate((int) $row->published->timepublished, $dateformat),
+        'due' => $duetext,
+        'status' => ose_render_status_badge(
+            get_string('appealstatus_' . $row->status, 'mod_ose'),
+            claim_manager::STATUS_BADGES[$row->status]
+        ),
+        'claim' => $row->claim ? ose_render_status_badge(
             get_string('claimstate_' . $row->claim->state, 'mod_ose'),
             claim_manager::BADGES[$row->claim->state]
         ) : '–',
-        ose_render_actions($actions, 'btn btn-sm btn-secondary mr-1 mb-1'),
+        'actions' => ose_render_actions($actions, 'btn btn-sm btn-secondary mr-1 mb-1'),
     ];
-}
-echo $table->data ? html_writer::div(html_writer::table($table), 'table-responsive')
-    : $OUTPUT->notification(get_string('appealsnone', 'mod_ose'), 'info', false);
+});
+echo html_writer::div($deadlinelist->out($OUTPUT), 'table-responsive');
 
-// Appels déposés.
+// Appels déposés ; ordre par défaut : celui de la requête (état, puis date décroissante).
 echo $OUTPUT->heading(get_string('appealslist', 'mod_ose'), 3, 'mt-4');
-$states = [];
-foreach (claim_manager::STATES as $value) {
-    $states[$value] = get_string('claimstate_' . $value, 'mod_ose');
-}
-echo $OUTPUT->render(new list_filters($pageurl, ['state'], '', get_string('bilansearch', 'mod_ose'), [
-    'state' => ['label' => get_string('status'), 'options' => ['' => get_string('all')] + $states, 'selected' => $state],
-]));
-$claims = claim_manager::list((int) $campaign->id, $state);
-if (!$claims) {
-    echo $OUTPUT->notification(get_string('claimsempty', 'mod_ose'), 'info');
-    echo $OUTPUT->footer();
-    die();
-}
+$claims = claim_manager::list((int) $campaign->id);
 $users = [];
 foreach ($claims as $claim) {
     foreach (['filedby', 'decidedby'] as $field) {
@@ -167,26 +197,34 @@ foreach ($claims as $claim) {
 }
 $users = $users ? $DB->get_records_list('user', 'id', array_keys($users), '', 'id, '
     . implode(', ', \core_user\fields::get_name_fields())) : [];
-$table = new html_table();
-$table->attributes['class'] = 'generaltable ose-claims';
-$table->head = [get_string('verifagent', 'mod_ose'), get_string('date'), get_string('appealfiledby', 'mod_ose'),
-    get_string('status'), get_string('appealdecidedby', 'mod_ose'), get_string('actions')];
 foreach ($claims as $claim) {
-    $filer = !empty($claim->filedby) && isset($users[$claim->filedby]) ? fullname($users[$claim->filedby])
+    $claim->filer = !empty($claim->filedby) && isset($users[$claim->filedby]) ? fullname($users[$claim->filedby])
         : get_string('appealfiledbyagent', 'mod_ose');
-    $decider = $claim->decidedby && isset($users[$claim->decidedby]) ? fullname($users[$claim->decidedby]) . ' · '
-        . userdate((int) $claim->timedecided, $dateformat) : '–';
-    $table->data[] = [
-        s(trim($claim->lastname . ' ' . $claim->firstname)),
-        userdate($claim->timecreated, get_string('strftimedatetimeshort')),
-        s($filer),
-        ose_render_status_badge(get_string('claimstate_' . $claim->state, 'mod_ose'), claim_manager::BADGES[$claim->state]),
-        s($decider),
-        ose_render_actions([get_string(
+    $claim->decider = $claim->decidedby && isset($users[$claim->decidedby]) ? fullname($users[$claim->decidedby]) : '';
+    $claimlist->add($claim, [
+        'agent' => trim($claim->lastname . ' ' . $claim->firstname),
+        'date' => (int) $claim->timecreated,
+        'filedby' => $claim->filer,
+        'state' => get_string('claimstate_' . $claim->state, 'mod_ose'),
+        'decidedby' => $claim->decider,
+    ], implode(' ', [$claim->lastname, $claim->firstname, $claim->filer, $claim->decider]), ['state' => $claim->state]);
+}
+$claimreturn = $claimlist->returnurl();
+$claimlist->cells(static function ($claim) use ($base, $manages, $dateformat, $claimreturn): array {
+    return [
+        'agent' => s(trim($claim->lastname . ' ' . $claim->firstname)),
+        'date' => userdate($claim->timecreated, get_string('strftimedatetimeshort')),
+        'filedby' => s($claim->filer),
+        'state' => ose_render_status_badge(
+            get_string('claimstate_' . $claim->state, 'mod_ose'),
+            claim_manager::BADGES[$claim->state]
+        ),
+        'decidedby' => $claim->decider !== '' ? s($claim->decider) . ' · ' . userdate((int) $claim->timedecided, $dateformat) : '–',
+        'actions' => ose_render_actions([get_string(
             $claim->state === claim_manager::STATE_OPEN && $manages ? 'appealdecide' : 'claimthread',
             'mod_ose'
-        ) => new moodle_url('/mod/ose/claim.php', $base + ['claimid' => $claim->id])]),
+        ) => new moodle_url('/mod/ose/claim.php', $base + ['claimid' => $claim->id, 'returnurl' => $claimreturn])]),
     ];
-}
-echo html_writer::div(html_writer::table($table), 'table-responsive');
+});
+echo html_writer::div($claimlist->out($OUTPUT), 'table-responsive');
 echo $OUTPUT->footer();

@@ -29,11 +29,11 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 use mod_ose\form\config_import_form;
 use mod_ose\local\campaign_manager;
 use mod_ose\local\config\config_manager;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
 $export = optional_param('export', 0, PARAM_INT);
-$page = optional_param('page', 0, PARAM_INT);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -74,41 +74,56 @@ if (!$closed && ($data = $form->get_data())) {
 echo ose_page_header($cm, $context, get_string('parametersof', 'mod_ose', format_string($campaign->label)));
 echo ose_parameter_tabs($cm, $campaign, 'versions');
 
-$total = $DB->count_records('ose_config', ['campaignid' => $campaign->id]);
-$versions = config_manager::versions($campaign->id, $page * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE);
+// Les versions d'une campagne se comptent par dizaines et ne portent pas ici leur contenu : la
+// liste les lit toutes, puis filtre, trie et pagine en mémoire.
+$versions = config_manager::versions($campaign->id);
 if (!$versions) {
     echo $OUTPUT->notification(get_string('confignone', 'mod_ose'), 'info');
 } else {
     $current = config_manager::current_version($campaign->id);
     $users = $DB->get_records_list('user', 'id', array_unique(array_column($versions, 'usermodified')));
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('configversion', 'mod_ose'), get_string('date'), get_string('journalactor', 'mod_ose'),
-        get_string('reason', 'mod_ose'), get_string('configdifferences', 'mod_ose'), get_string('actions')];
+    $list = new data_list($pageurl, [
+        'version' => get_string('configversion', 'mod_ose'),
+        'date' => get_string('date'),
+        'actor' => get_string('journalactor', 'mod_ose'),
+        'reason' => get_string('reason', 'mod_ose'),
+        'changes' => get_string('configdifferences', 'mod_ose'),
+        'actions' => ['label' => get_string('actions'), 'sortable' => false],
+    ], ['sort' => 'version', 'dir' => 'DESC', 'caption' => get_string('configversions', 'mod_ose')]);
     foreach ($versions as $version) {
         $changes = [];
         foreach ((array) json_decode((string) $version->changes, true) as $change) {
             $changes[] = $change['id'] . ' (' . get_string('configchange_' . $change['change'], 'mod_ose') . ')';
         }
+        $version->changelist = implode(', ', $changes);
+        $version->actor = isset($users[$version->usermodified]) ? fullname($users[$version->usermodified]) : '';
+        $list->add($version, [
+            'version' => (int) $version->version,
+            'date' => (int) $version->timecreated,
+            'actor' => $version->actor,
+            'reason' => (string) $version->reason,
+            'changes' => $version->changelist,
+        ], implode(' ', [$version->actor, $version->reason, $version->changelist]));
+    }
+    $list->cells(static function ($version) use ($current, $params, $pageurl): array {
         $number = get_string('configversionnumber', 'mod_ose', $version->version);
         if ((int) $version->version === $current) {
             $number .= ' ' . ose_render_status_badge(get_string('configversioncurrent', 'mod_ose'), 'badge-success');
         }
-        $table->data[] = [
-            $number,
-            userdate($version->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
-            isset($users[$version->usermodified]) ? fullname($users[$version->usermodified]) : '–',
-            s($version->reason),
-            $changes ? s(shorten_text(implode(', ', $changes), 200)) : '–',
-            ose_render_actions([
+        return [
+            'version' => $number,
+            'date' => userdate($version->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
+            'actor' => $version->actor !== '' ? $version->actor : '–',
+            'reason' => s($version->reason),
+            'changes' => $version->changelist !== '' ? s(shorten_text($version->changelist, 200)) : '–',
+            'actions' => ose_render_actions([
                 get_string('configversionview', 'mod_ose') => new moodle_url('/mod/ose/parameters.php', $params
                     + ['version' => $version->version]),
                 get_string('configexport', 'mod_ose') => new moodle_url($pageurl, ['export' => $version->version]),
             ]),
         ];
-    }
-    echo html_writer::table($table);
-    echo $OUTPUT->paging_bar($total, $page, OSE_LIST_PERPAGE, $pageurl);
+    });
+    echo $list->out($OUTPUT);
 }
 
 if (!$closed) {

@@ -18,6 +18,7 @@ namespace mod_ose\local\declaration;
 
 use mod_ose\local\agent_manager;
 use mod_ose\local\prefill\settings;
+use mod_ose\output\data_list;
 
 /**
  * Ce que les pages de la déclaration ont en commun : qui lit quelle déclaration, l'en-tête
@@ -121,6 +122,7 @@ class declaration_view {
      * @param \stdClass $access Résultat de access().
      * @param \stdClass|null $declaration Déclaration.
      * @param array $counts État => nombre de lignes (toconfirm, incomplete).
+     * @param \moodle_url|null $returnurl Page affichée, où ramènent les pages d'action des boutons.
      * @return string HTML
      */
     public static function header(
@@ -128,7 +130,8 @@ class declaration_view {
         \stdClass $campaign,
         \stdClass $access,
         ?\stdClass $declaration,
-        array $counts
+        array $counts,
+        ?\moodle_url $returnurl = null
     ): string {
         global $OUTPUT;
 
@@ -170,13 +173,17 @@ class declaration_view {
             );
         }
         $buttons = [];
+        $back = $returnurl ? ['returnurl' => $returnurl->out_as_local_url(false)] : [];
         if ($access->own && $mode === declaration_manager::MODE_FULL) {
-            $buttons[get_string('submitdeclaration', 'mod_ose')] = new \moodle_url('/mod/ose/declaration_submit.php', $params);
+            $buttons[get_string('submitdeclaration', 'mod_ose')] = new \moodle_url(
+                '/mod/ose/declaration_submit.php',
+                $params + $back
+            );
         }
         if ($access->own && declaration_manager::can_recall($campaign, $declaration)) {
             $buttons[get_string('recalldeclaration', 'mod_ose')] = new \moodle_url(
                 '/mod/ose/declaration_submit.php',
-                $params + ['action' => 'recall']
+                $params + ['action' => 'recall'] + $back
             );
         }
         if ($declaration) {
@@ -185,7 +192,7 @@ class declaration_view {
         if ($access->own && $mode !== declaration_manager::MODE_READONLY) {
             $buttons[get_string('declarationimport', 'mod_ose')] = new \moodle_url(
                 '/mod/ose/declaration_xlsx.php',
-                $params + ['action' => 'import']
+                $params + ['action' => 'import'] + $back
             );
         }
         if ($buttons) {
@@ -385,23 +392,41 @@ class declaration_view {
     }
 
     /**
-     * Tableau des déclarations d'une liste d'agents : nom, état (badge), lignes à confirmer et
-     * incomplètes, lien vers la déclaration, et actions propres à la page qui l'affiche.
+     * Choix du filtre d'état d'une liste de déclarations.
      *
+     * @return string[] État => libellé.
+     */
+    public static function state_menu(): array {
+        $menu = ['' => get_string('all')];
+        foreach (declaration_manager::STATES as $state) {
+            $menu[$state] = get_string('declstate_' . $state, 'mod_ose');
+        }
+        return $menu;
+    }
+
+    /**
+     * Liste des déclarations d'une liste d'agents : nom, état (badge), lignes à confirmer et
+     * incomplètes, lien vers la déclaration, et actions propres à la page qui l'affiche. La liste
+     * se filtre par recherche et par état, se trie sur chaque colonne et se pagine ; sans tri
+     * demandé, elle garde l'ordre des agents reçus.
+     *
+     * @param \moodle_url $baseurl URL de la page, sans les paramètres de la liste.
      * @param \stdClass $cm Module de cours.
      * @param \stdClass $campaign Campagne.
      * @param \stdClass[] $agents Agents.
-     * @param string $state État retenu, vide pour tous.
-     * @param callable|null $actions Fonction (agent, déclaration) => [libellé => URL] d'actions en plus.
-     * @return \html_table|null Nul si aucun agent ne répond.
+     * @param callable|null $actions Fonction (agent, déclaration, page appelante) => [libellé => URL]
+     *                               d'actions en plus.
+     * @param array $options Options de data_list en plus (préfixe, recherche).
+     * @return data_list
      */
-    public static function list_table(
+    public static function declarations_list(
+        \moodle_url $baseurl,
         \stdClass $cm,
         \stdClass $campaign,
         array $agents,
-        string $state,
-        ?callable $actions = null
-    ): ?\html_table {
+        ?callable $actions = null,
+        array $options = []
+    ): data_list {
         global $DB;
 
         $declarations = [];
@@ -418,47 +443,55 @@ class declaration_view {
             $counts[$row->agentid][$row->status] = (int) $row->n;
         }
         $rows->close();
-        $table = new \html_table();
-        $table->attributes['class'] = 'generaltable ose-declarations';
-        $table->head = [get_string('agent', 'mod_ose'), get_string('declarationstate', 'mod_ose'),
-            get_string('gridfilter_toconfirm', 'mod_ose'), get_string('gridfilter_incomplete', 'mod_ose'), get_string('actions')];
+        $list = new data_list($baseurl, [
+            'agent' => get_string('agent', 'mod_ose'),
+            'state' => get_string('declarationstate', 'mod_ose'),
+            'toconfirm' => get_string('gridfilter_toconfirm', 'mod_ose'),
+            'incomplete' => get_string('gridfilter_incomplete', 'mod_ose'),
+            'actions' => ['label' => get_string('actions'), 'sortable' => false],
+        ], $options + [
+            'class' => 'ose-declarations',
+            'caption' => get_string('declarations', 'mod_ose'),
+            'search' => get_string('agentsearch', 'mod_ose'),
+            'selects' => [
+                'state' => ['label' => get_string('declarationstate', 'mod_ose'), 'options' => self::state_menu()],
+            ],
+        ]);
         foreach ($agents as $agent) {
             $declaration = $declarations[$agent->id] ?? null;
-            $current = declaration_manager::state($declaration);
-            if ($state !== '' && $current !== $state) {
-                continue;
-            }
+            $state = declaration_manager::state($declaration);
+            $name = trim($agent->lastname . ' ' . $agent->firstname);
+            $toconfirm = $counts[$agent->id][line_rules::STATUS_TOCONFIRM] ?? 0;
+            $incomplete = $counts[$agent->id][line_rules::STATUS_INCOMPLETE] ?? 0;
+            $list->add(
+                (object) ['agent' => $agent, 'declaration' => $declaration, 'state' => $state, 'name' => $name,
+                    'toconfirm' => $toconfirm, 'incomplete' => $incomplete],
+                ['agent' => $name, 'state' => get_string('declstate_' . $state, 'mod_ose'), 'toconfirm' => $toconfirm,
+                    'incomplete' => $incomplete],
+                $name,
+                ['state' => $state]
+            );
+        }
+        $returnurl = $list->returnurl();
+        $list->cells(static function (\stdClass $entry) use ($cm, $campaign, $actions, $returnurl): array {
             $links = [];
-            if ($declaration) {
+            if ($entry->declaration) {
                 $links[get_string('declarationview', 'mod_ose')] = new \moodle_url(
                     '/mod/ose/declaration.php',
-                    ['id' => $cm->id, 'campaignid' => $campaign->id, 'agentid' => $agent->id]
+                    ['id' => $cm->id, 'campaignid' => $campaign->id, 'agentid' => $entry->agent->id]
                 );
             }
             if ($actions) {
-                $links += $actions($agent, $declaration);
+                $links += $actions($entry->agent, $entry->declaration, $returnurl);
             }
-            $table->data[] = [
-                s(trim($agent->lastname . ' ' . $agent->firstname)),
-                self::state_badge($current),
-                (string) ($counts[$agent->id][line_rules::STATUS_TOCONFIRM] ?? 0),
-                (string) ($counts[$agent->id][line_rules::STATUS_INCOMPLETE] ?? 0),
-                ose_render_actions($links),
+            return [
+                'agent' => s($entry->name),
+                'state' => self::state_badge($entry->state),
+                'toconfirm' => (string) $entry->toconfirm,
+                'incomplete' => (string) $entry->incomplete,
+                'actions' => ose_render_actions($links),
             ];
-        }
-        return $table->data ? $table : null;
-    }
-
-    /**
-     * Choix du filtre d'état d'une liste de déclarations.
-     *
-     * @return string[] État => libellé.
-     */
-    public static function state_menu(): array {
-        $menu = ['' => get_string('all')];
-        foreach (declaration_manager::STATES as $state) {
-            $menu[$state] = get_string('declstate_' . $state, 'mod_ose');
-        }
-        return $menu;
+        });
+        return $list;
     }
 }

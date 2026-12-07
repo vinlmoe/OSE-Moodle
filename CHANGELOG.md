@@ -10,6 +10,37 @@ sans bloquer la mise à jour des sites installés. Il ne date donc pas la versio
 
 ## Non publié
 
+## mod_ose 0.19.0 — 2026-12-07
+
+Version 2026122103, alpha. Schéma inchangé.
+
+### Ajouté
+
+- Listes : toutes les listes d'enregistrements ont un formulaire de filtres en GET (recherche
+  sans casse ni accents, listes déroulantes d'état, de type, de département…), des colonnes
+  triables (`tsort`, `tdir`), le nombre d'éléments retenus et une pagination. Les listes d'un
+  écran passent par le composant `mod_ose\output\data_list` ; celles qui peuvent être longues
+  (journal, lignes d'un lot, file et historique de la vérification, propositions et cas du
+  préremplissage, file des noms, publications HAL) gardent leur pagination SQL et gagnent le tri
+  et la recherche. Deux listes d'une même page ont des paramètres préfixés et chacune garde la
+  recherche, le tri et la page de l'autre.
+- Retours : chaque bouton d'action d'une liste transmet la page appelante (`returnurl`) ; les
+  pages d'action (décision d'un lot, arbitrage, appel, prolongation, soumission et import de la
+  déclaration, dépôt, grille de dépôt, règles de l'emploi du temps, paramétrage, publication,
+  dossier permanent, prévisionnel…) y reviennent après l'enregistrement ou l'annulation.
+
+### Interne
+
+- Une classe de rendu (`renderable`, `templatable`) par gabarit dans `classes/output`, rendue
+  par `$OUTPUT->render()` ; un test vérifie que tout gabarit a la sienne. `locallib.php` perd
+  le rendu du détail d'un calcul, de l'aide aux formules et du tableau CNECA (425 lignes).
+- Badges des gabarits (frise de la campagne, recherche de réattribution) par le gabarit commun
+  `status_badge`.
+- Journal : tri par date, auteur, campagne ou action ; recherche insensible aux accents. File
+  de vérification : tri sur l'eqTD initial et le circuit, agents sans alerte classés de la même
+  façon sur PostgreSQL et MariaDB.
+- Chaînes `sourcenomatch` et `activityrowcount` retirées (remplacées par celles des listes).
+
 ## mod_ose 0.18.0 — 2026-12-07
 
 Version 2026122102, alpha. Schéma inchangé. Nouvelle tâche ad hoc

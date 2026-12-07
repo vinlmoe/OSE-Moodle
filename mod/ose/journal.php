@@ -34,6 +34,8 @@ $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
 $search = trim(optional_param('search', '', PARAM_TEXT));
 $page = optional_param('page', 0, PARAM_INT);
+$sort = optional_param('tsort', 'date', PARAM_ALPHA);
+$dir = optional_param('tdir', 'DESC', PARAM_ALPHA);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -53,6 +55,11 @@ if ($campaignid) {
 if ($search !== '') {
     $listurl->param('search', $search);
 }
+// Tri sur une liste blanche ; par défaut, la ligne la plus récente en tête.
+$sort = array_key_exists($sort, journal::SORTS) ? $sort : 'date';
+$dir = strtoupper($dir) === 'ASC' ? 'ASC' : 'DESC';
+$sorturl = new moodle_url($listurl);
+$listurl->params(['tsort' => $sort, 'tdir' => $dir]);
 $PAGE->set_url($listurl);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('journal', 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
@@ -67,10 +74,10 @@ foreach ($campaigns as $campaign) {
 $filters = new list_filters($listurl, ['campaignid'], $search, get_string('journalaction', 'mod_ose'), [
     'campaignid' => ['label' => get_string('campaign', 'mod_ose'), 'options' => $options, 'selected' => $campaignid],
 ]);
-echo $OUTPUT->render_from_template('mod_ose/list_filters', $filters->export_for_template($OUTPUT));
+echo $OUTPUT->render($filters);
 
 $total = journal::count($ose->id, $campaignid, $search);
-$lines = journal::get($ose->id, $campaignid, $search, $page * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE);
+$lines = journal::get($ose->id, $campaignid, $search, $page * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE, $sort, $dir);
 
 if (!$lines) {
     echo $OUTPUT->notification(get_string('journalempty', 'mod_ose'), 'info');
@@ -79,10 +86,10 @@ if (!$lines) {
     $table = new html_table();
     $table->attributes['class'] = 'generaltable';
     $table->head = [
-        get_string('date'),
-        get_string('journalactor', 'mod_ose'),
-        get_string('campaign', 'mod_ose'),
-        get_string('journalaction', 'mod_ose'),
+        ose_sort_header($sorturl, 'date', get_string('date'), $sort, $dir),
+        ose_sort_header($sorturl, 'actor', get_string('journalactor', 'mod_ose'), $sort, $dir),
+        ose_sort_header($sorturl, 'campaign', get_string('campaign', 'mod_ose'), $sort, $dir),
+        ose_sort_header($sorturl, 'action', get_string('journalaction', 'mod_ose'), $sort, $dir),
         get_string('journaldetail', 'mod_ose'),
     ];
     foreach ($lines as $line) {

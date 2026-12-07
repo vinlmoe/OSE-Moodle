@@ -30,6 +30,7 @@ use mod_ose\local\campaign_manager;
 use mod_ose\local\declaration\forecast_summary;
 use mod_ose\local\declaration\line_rules;
 use mod_ose\local\prefill\settings;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -89,20 +90,40 @@ echo html_writer::div(ose_render_actions([get_string('forecastexport', 'mod_ose'
     $pageurl,
     ['format' => 'xlsx']
 )], 'btn btn-secondary mr-1 mb-1'), 'mb-3');
+// Quatre tableaux sur la page : chacun a son préfixe de paramètres de filtre, de tri et de page.
+$index = 0;
 foreach ($tables as $title => $table) {
+    $index++;
     echo $OUTPUT->heading($title, 3);
     if (!$table['rows']) {
         echo html_writer::tag('p', get_string('forecastnothing', 'mod_ose'), ['class' => 'text-muted']);
         continue;
     }
-    $html = new html_table();
-    $html->attributes['class'] = 'generaltable';
-    $html->head = $table['headers'];
-    foreach ($table['rows'] as $row) {
-        $html->data[] = array_map(static function ($value): string {
-            return is_float($value) || is_int($value) ? format_float((float) $value, 2, true, true) : s((string) $value);
-        }, $row);
+    $columns = [];
+    foreach (array_values($table['headers']) as $c => $header) {
+        $columns['c' . $c] = $header;
     }
-    echo html_writer::div(html_writer::table($html), 'table-responsive');
+    $list = new data_list($pageurl, $columns, ['prefix' => 't' . $index, 'caption' => $title]);
+    foreach ($table['rows'] as $row) {
+        $row = array_values($row);
+        $sort = [];
+        $search = [];
+        foreach ($row as $c => $value) {
+            $sort['c' . $c] = is_float($value) || is_int($value) ? $value : (string) $value;
+            if (is_string($value)) {
+                $search[] = $value;
+            }
+        }
+        $list->add($row, $sort, implode(' ', $search));
+    }
+    $list->cells(static function (array $row): array {
+        $cells = [];
+        foreach ($row as $c => $value) {
+            $cells['c' . $c] = is_float($value) || is_int($value) ? format_float((float) $value, 2, true, true)
+                : s((string) $value);
+        }
+        return $cells;
+    });
+    echo html_writer::div($list->out($OUTPUT), 'table-responsive');
 }
 echo $OUTPUT->footer();

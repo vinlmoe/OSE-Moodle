@@ -33,6 +33,7 @@ use mod_ose\local\department_manager;
 use mod_ose\local\output\bilan;
 use mod_ose\local\output\dashboard;
 use mod_ose\local\responsibility;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -304,6 +305,53 @@ foreach ($tables as $key => [$title, $head, $printed, , $chart]) {
     if ($chart) {
         $chart->set_title($title);
         echo html_writer::div($OUTPUT->render($chart), 'ose-chart');
+    }
+    if (!$chart && in_array($key, ['teachers', 'publications'], true)) {
+        // Listes d'agents, sans graphique à doubler : filtre, tri et pagination. Les valeurs de
+        // tri sont celles de l'export (nombres bruts), l'affichage reste celui du tableau.
+        $raw = $tables[$key][3];
+        $columns = [];
+        foreach (array_values($head) as $index => $label) {
+            $columns['c' . $index] = (string) $label;
+        }
+        $selects = [];
+        if ($key === 'teachers') {
+            $statuses = array_unique(array_map(static function (array $row): string {
+                return (string) $row[1];
+            }, $printed));
+            sort($statuses);
+            $selects['status'] = ['label' => get_string('agentstatus', 'mod_ose'), 'options' => ['' => get_string('all')]
+                + array_combine($statuses, $statuses)];
+        }
+        $list = new data_list($pageurl, $columns, [
+            'class' => 'ose-dashboard',
+            'caption' => $title,
+            'search' => get_string('bilansearch', 'mod_ose'),
+            'selects' => $selects,
+        ]);
+        foreach ($printed as $index => $row) {
+            $sort = [];
+            foreach (array_values($raw[$index]) as $column => $value) {
+                $sort['c' . $column] = is_int($value) || is_float($value) ? $value
+                    : ($value === null ? -INF : (string) $value);
+            }
+            $list->add($row, $sort, (string) $row[0], $key === 'teachers' ? ['status' => (string) $row[1]] : []);
+        }
+        $list->cells(static function (array $row): array {
+            $cells = [];
+            foreach (array_values($row) as $column => $cell) {
+                $cells['c' . $column] = s((string) $cell);
+            }
+            return $cells;
+        });
+        echo html_writer::div($list->out($OUTPUT), 'table-responsive');
+        echo $OUTPUT->download_dataformat_selector(
+            get_string('dashboarddownload', 'mod_ose'),
+            $pageurl->out_omit_querystring(),
+            'dataformat',
+            $pageurl->params() + ['table' => $key]
+        );
+        continue;
     }
     $table = new html_table();
     $table->attributes['class'] = 'generaltable ose-dashboard';

@@ -51,23 +51,29 @@ $agenturl = new moodle_url('/mod/ose/verify_agent.php', $base + ['agentid' => $a
 $pageurl = new moodle_url('/mod/ose/verify_agent_state.php', $base + ['agentid' => $agent->id, 'action' => $action]);
 $name = s(trim($agent->lastname . ' ' . $agent->firstname));
 $PAGE->set_url($pageurl);
+$returnurl = ose_get_returnurl($agenturl);
 $PAGE->set_context($context);
 $PAGE->set_title(format_string($ose->name) . ' - ' . $name);
 $PAGE->set_heading(format_string($course->fullname));
 
 $pending = verification_manager::pending((int) $campaign->id, (int) $agent->id);
-$form = new verif_reason_form($pageurl, [
+$form = new verif_reason_form(new moodle_url($pageurl, ['returnurl' => $returnurl->out_as_local_url(false)]), [
     'required' => $action === 'reopen',
     'force' => $action === 'validate' && $pending,
     'submit' => get_string($action === 'validate' ? 'verifvalidateagent' : 'verifreopenagent', 'mod_ose'),
 ]);
 if ($form->is_cancelled()) {
-    redirect($agenturl);
+    redirect($returnurl);
 }
 if ($data = $form->get_data()) {
     if ($action === 'validate') {
         if ($pending && empty($data->force)) {
-            redirect($pageurl, get_string('verifforceneeded', 'mod_ose'), null, \core\output\notification::NOTIFY_ERROR);
+            redirect(
+                new moodle_url($pageurl, ['returnurl' => $returnurl->out_as_local_url(false)]),
+                get_string('verifforceneeded', 'mod_ose'),
+                null,
+                \core\output\notification::NOTIFY_ERROR
+            );
         }
         $excluded = verification_manager::validate_agent(
             $campaign,
@@ -81,7 +87,7 @@ if ($data = $form->get_data()) {
         verification_manager::reopen_agent($campaign, (int) $agent->id, (string) $data->reason, (int) $USER->id);
         $message = get_string('verifagentreopened', 'mod_ose', $name);
     }
-    redirect($agenturl, $message, null, \core\output\notification::NOTIFY_SUCCESS);
+    redirect($returnurl, $message, null, \core\output\notification::NOTIFY_SUCCESS);
 }
 
 echo ose_page_header($cm, $context, get_string(

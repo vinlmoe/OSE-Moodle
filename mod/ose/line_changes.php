@@ -28,6 +28,7 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\local\declaration\declaration_view;
 use mod_ose\local\prefill\source_changes;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -51,7 +52,11 @@ if (!$overview && !$agent) {
     throw new moodle_exception('error:noagent', 'mod_ose');
 }
 $own = $access && $access->own;
-$pageurl = new moodle_url('/mod/ose/line_changes.php', $params + ($agentid ? ['agentid' => $agentid] : []));
+// Le bouton « Retour » ramène à la page appelante : la déclaration, ou la vue d'ensemble filtrée.
+$returnurl = ose_get_returnurl($own ? new moodle_url('/mod/ose/declaration.php', $params)
+    : new moodle_url('/mod/ose/line_changes.php', $params));
+$pageurl = new moodle_url('/mod/ose/line_changes.php', $params + ($agentid ? ['agentid' => $agentid] : [])
+    + ($overview ? [] : ['returnurl' => $returnurl->out_as_local_url(false)]));
 $PAGE->set_url($pageurl);
 $PAGE->set_context($context);
 $PAGE->set_heading(format_string($course->fullname));
@@ -88,25 +93,60 @@ if ($overview) {
             return (int) $change->agentid;
         }, $changes));
         $agents = $DB->get_records_list('ose_agent', 'id', $agentids, '', 'id, lastname, firstname');
-        $table = new html_table();
-        $table->attributes['class'] = 'generaltable';
-        $table->head = [get_string('date'), get_string('agent', 'mod_ose'), get_string('lineref', 'mod_ose'),
-            get_string('linechange_kind', 'mod_ose'), get_string('status'), get_string('actions')];
+        $kinds = [];
+        foreach ($changes as $change) {
+            $kinds[$change->kind] = get_string('linechange_kind_' . $change->kind, 'mod_ose');
+        }
+        $states = [];
+        foreach ($changes as $change) {
+            $states[$change->state] = get_string('linechange_state_' . $change->state, 'mod_ose');
+        }
+        $list = new data_list(new moodle_url($pageurl, ['filter' => $filter]), [
+            'date' => get_string('date'),
+            'agent' => get_string('agent', 'mod_ose'),
+            'ref' => get_string('lineref', 'mod_ose'),
+            'kind' => get_string('linechange_kind', 'mod_ose'),
+            'state' => get_string('status'),
+            'actions' => ['label' => get_string('actions'), 'sortable' => false],
+        ], [
+            'sort' => 'date',
+            'dir' => 'DESC',
+            'class' => 'ose-line-changes',
+            'caption' => get_string('linechanges', 'mod_ose'),
+            'search' => get_string('agentsearch', 'mod_ose'),
+            'selects' => [
+                'kind' => ['label' => get_string('linechange_kind', 'mod_ose'),
+                    'options' => ['' => get_string('all')] + $kinds],
+                'state' => ['label' => get_string('status'), 'options' => ['' => get_string('all')] + $states],
+            ],
+        ]);
         foreach ($changes as $change) {
             $person = $agents[$change->agentid] ?? null;
-            $table->data[] = [
-                userdate((int) $change->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
-                $person ? s($person->lastname . ' ' . $person->firstname) : '–',
-                s($change->ref),
-                get_string('linechange_kind_' . $change->kind, 'mod_ose'),
-                line_change_state($change),
-                html_writer::link(
-                    new moodle_url('/mod/ose/line_changes.php', $params + ['agentid' => $change->agentid]),
+            $change->person = $person ? $person->lastname . ' ' . $person->firstname : '';
+            $list->add($change, [
+                'date' => (int) $change->timecreated,
+                'agent' => $change->person,
+                'ref' => (string) $change->ref,
+                'kind' => $kinds[$change->kind],
+                'state' => $states[$change->state],
+            ], $change->person . ' ' . $change->ref, ['kind' => $change->kind, 'state' => $change->state]);
+        }
+        $listreturn = $list->returnurl();
+        $list->cells(static function (stdClass $change) use ($params, $kinds, $listreturn): array {
+            return [
+                'date' => userdate((int) $change->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
+                'agent' => $change->person !== '' ? s($change->person) : '–',
+                'ref' => s($change->ref),
+                'kind' => $kinds[$change->kind],
+                'state' => line_change_state($change),
+                'actions' => html_writer::link(
+                    new moodle_url('/mod/ose/line_changes.php', $params + ['agentid' => $change->agentid,
+                        'returnurl' => $listreturn]),
                     get_string('linechanges_open', 'mod_ose')
                 ),
             ];
-        }
-        echo html_writer::div(html_writer::table($table), 'table-responsive');
+        });
+        echo html_writer::div($list->out($OUTPUT), 'table-responsive');
     }
     echo $OUTPUT->footer();
     exit;
@@ -166,14 +206,14 @@ foreach ($changes as $change) {
         } else {
             $buttons .= line_change_button($pageurl, 'keep', (int) $change->id, get_string('linechange_noted', 'mod_ose'));
         }
-        $lineurl = new moodle_url('/mod/ose/declaration_line.php', $params + ['lineid' => $line->id]);
+        $lineurl = new moodle_url('/mod/ose/declaration_line.php', $params + ['lineid' => $line->id,
+            'returnurl' => $pageurl->out_as_local_url(false)]);
         $buttons .= html_writer::link($lineurl, get_string('linechange_openline', 'mod_ose'), ['class' => 'btn btn-sm btn-link']);
         $html .= html_writer::div($buttons);
     }
     echo $OUTPUT->box($html, 'generalbox ose-line-change');
 }
-$back = $own ? new moodle_url('/mod/ose/declaration.php', $params) : new moodle_url('/mod/ose/line_changes.php', $params);
-echo html_writer::div(html_writer::link($back, get_string('back'), ['class' => 'btn btn-secondary']), 'mt-3');
+echo html_writer::div(html_writer::link($returnurl, get_string('back'), ['class' => 'btn btn-secondary']), 'mt-3');
 echo $OUTPUT->footer();
 
 /**

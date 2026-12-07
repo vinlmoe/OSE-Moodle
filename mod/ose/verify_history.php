@@ -31,6 +31,8 @@ use mod_ose\form\verif_reason_form;
 use mod_ose\local\verification\decision_manager;
 use mod_ose\local\verification\verification_manager;
 use mod_ose\local\verification\verification_view;
+use mod_ose\local\verification\vocabulary;
+use mod_ose\output\list_filters;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -38,6 +40,11 @@ $agentid = optional_param('agentid', 0, PARAM_INT);
 $download = optional_param('download', '', PARAM_ALPHA);
 $revoke = optional_param('revoke', 0, PARAM_INT);
 $page = optional_param('page', 0, PARAM_INT);
+$search = trim(optional_param('search', '', PARAM_TEXT));
+$action = optional_param('decision', '', PARAM_ALPHA);
+$state = optional_param('state', '', PARAM_ALPHA);
+$sort = optional_param('tsort', 'date', PARAM_ALPHA);
+$dir = optional_param('tdir', 'DESC', PARAM_ALPHA) === 'ASC' ? 'ASC' : 'DESC';
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -47,7 +54,30 @@ require_capability('mod/ose:verify', $context);
 $campaign = ose_require_campaign($ose, $cm, $campaignid);
 $tools = verification_manager::tools((int) $campaign->id);
 $base = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$pageurl = new moodle_url('/mod/ose/verify_history.php', $base + ($agentid ? ['agentid' => $agentid] : []));
+$actions = [];
+foreach (vocabulary::ACTIONS as $value) {
+    $actions[$value] = get_string('verifaction_' . $value, 'mod_ose');
+}
+$states = ['active' => get_string('arbitrationactive', 'mod_ose'), 'revoked' => get_string('verifrevoked', 'mod_ose')];
+$action = isset($actions[$action]) ? $action : '';
+$state = isset($states[$state]) ? $state : '';
+// Tri sur une liste blanche ; chaque clé se termine par l'identifiant pour un ordre stable, et
+// les colonnes des jointures externes sont ramenées à une valeur non nulle : l'ordre ne dépend
+// pas de la place que la base donne aux NULL.
+$sorts = [
+    'date' => ['d.timecreated', 'd.id'],
+    'agent' => ['a.lastname', 'a.firstname', 'd.id'],
+    'target' => ['COALESCE(v.ref, d.rubric)', 'd.id'],
+    'action' => ['d.action', 'd.id'],
+    'circuit' => ['d.circuit', 'd.id'],
+    'reason' => [$DB->sql_order_by_text('d.reason'), 'd.id'],
+    'author' => ["COALESCE(u.lastname, '')", "COALESCE(u.firstname, '')", 'd.id'],
+    'state' => ['d.revoked', 'd.id'],
+];
+$sort = isset($sorts[$sort]) ? $sort : 'date';
+$listurl = new moodle_url('/mod/ose/verify_history.php', $base + array_filter(['agentid' => $agentid, 'search' => $search,
+    'decision' => $action, 'state' => $state]));
+$pageurl = new moodle_url($listurl, ['tsort' => $sort, 'tdir' => $dir, 'page' => $page]);
 $PAGE->set_url($pageurl);
 $PAGE->set_context($context);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('verifhistory', 'mod_ose'));
@@ -55,20 +85,22 @@ $PAGE->set_heading(format_string($course->fullname));
 
 if ($revoke) {
     verification_manager::require_writable($campaign);
+    $returnurl = ose_get_returnurl($pageurl);
     $decision = $DB->get_record(
         'ose_verif_decision',
         ['id' => $revoke, 'campaignid' => $campaign->id, 'revoked' => 0],
         '*',
         MUST_EXIST
     );
-    $form = new verif_reason_form(new moodle_url($pageurl, ['revoke' => $revoke]), ['required' => true,
+    $form = new verif_reason_form(new moodle_url($pageurl, ['revoke' => $revoke,
+        'returnurl' => $returnurl->out_as_local_url(false)]), ['required' => true,
         'submit' => get_string('verifrevoke', 'mod_ose')]);
     if ($form->is_cancelled()) {
-        redirect($pageurl);
+        redirect($returnurl);
     }
     if ($data = $form->get_data()) {
         decision_manager::revoke($campaign, (int) $decision->id, (string) $data->reason, (int) $USER->id);
-        redirect($pageurl, get_string('verifdecisionrevoked', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
+        redirect($returnurl, get_string('verifdecisionrevoked', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
     }
     echo ose_page_header($cm, $context, get_string('verifrevokedecision', 'mod_ose'));
     $form->display();
@@ -82,12 +114,14 @@ if ($agentid) {
     $where .= ' AND d.agentid = :agentid';
     $params['agentid'] = $agentid;
 }
-$sql = "SELECT d.*, a.lastname AS agentlastname, a.firstname AS agentfirstname, v.ref,
-               u.lastname AS userlastname, u.firstname AS userfirstname
-          FROM {ose_verif_decision} d
+$from = "{ose_verif_decision} d
           JOIN {ose_agent} a ON a.id = d.agentid
      LEFT JOIN {ose_verif_line} v ON v.id = d.verifid
-     LEFT JOIN {user} u ON u.id = d.userid
+     LEFT JOIN {user} u ON u.id = d.userid";
+// Le fichier téléchargé reste l'historique complet, dans l'ordre chronologique inverse.
+$sql = "SELECT d.*, a.lastname AS agentlastname, a.firstname AS agentfirstname, v.ref,
+               u.lastname AS userlastname, u.firstname AS userfirstname
+          FROM $from
          WHERE $where
       ORDER BY d.timecreated DESC, d.id DESC";
 $columns = [
@@ -145,8 +179,7 @@ echo html_writer::div(html_writer::link(
     new moodle_url('/mod/ose/verification.php', $base),
     get_string('verifbacktohome', 'mod_ose')
 ), 'mb-2');
-$total = $DB->count_records_select('ose_verif_decision', str_replace('d.', '', $where), $params);
-if (!$total) {
+if (!$DB->count_records_sql("SELECT COUNT(1) FROM {ose_verif_decision} d WHERE $where", $params)) {
     echo $OUTPUT->notification(get_string('verifhistorynone', 'mod_ose'), 'info');
     echo $OUTPUT->footer();
     die();
@@ -154,15 +187,67 @@ if (!$total) {
 echo $OUTPUT->download_dataformat_selector(get_string('verifhistoryexport', 'mod_ose'), new moodle_url(
     '/mod/ose/verify_history.php'
 ), 'download', $base + ($agentid ? ['agentid' => $agentid] : []));
+echo $OUTPUT->render(new list_filters(
+    $listurl,
+    ['decision', 'state', 'tsort', 'tdir'],
+    $search,
+    get_string('verifsearch', 'mod_ose'),
+    [
+        'decision' => ['label' => get_string('verifdecision', 'mod_ose'), 'options' => ['' => get_string('all')] + $actions,
+            'selected' => $action],
+        'state' => ['label' => get_string('arbitrationstate', 'mod_ose'),
+            'options' => ['' => get_string('arbitrationstateall', 'mod_ose')] + $states, 'selected' => $state],
+    ]
+));
+
+// Filtres de la liste affichée ; recherche sans casse ni accents, indépendante de la collation.
+$listwhere = $where;
+if ($search !== '') {
+    $listwhere .= ' AND (' . $DB->sql_like('a.lastname', ':s1', false, false) . ' OR '
+        . $DB->sql_like('a.firstname', ':s2', false, false) . ' OR '
+        . $DB->sql_like('v.ref', ':s3', false, false) . ')';
+    $like = '%' . $DB->sql_like_escape($search) . '%';
+    $params += ['s1' => $like, 's2' => $like, 's3' => $like];
+}
+if ($action !== '') {
+    $listwhere .= ' AND d.action = :action';
+    $params['action'] = $action;
+}
+if ($state !== '') {
+    $listwhere .= ' AND d.revoked = :revoked';
+    $params['revoked'] = $state === 'revoked' ? 1 : 0;
+}
+$total = $DB->count_records_sql("SELECT COUNT(1) FROM $from WHERE $listwhere", $params);
+if (!$total) {
+    echo $OUTPUT->notification(get_string('listnomatch', 'mod_ose'), 'info');
+    echo $OUTPUT->footer();
+    die();
+}
+$order = implode(', ', array_map(static function (string $column) use ($dir): string {
+    return $column . ' ' . $dir;
+}, $sorts[$sort]));
+$listsql = "SELECT d.*, a.lastname AS agentlastname, a.firstname AS agentfirstname, v.ref,
+                   u.lastname AS userlastname, u.firstname AS userfirstname
+              FROM $from
+             WHERE $listwhere
+          ORDER BY $order";
+
 $writable = verification_manager::writable($campaign);
+$returnurl = $pageurl->out_as_local_url(false);
 $table = new html_table();
 $table->attributes['class'] = 'generaltable ose-verif-history';
-$table->head = array_merge(array_values($columns), [get_string('actions')]);
-foreach ($DB->get_records_sql($sql, $params, $page * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE) as $decision) {
-    $actions = $writable && !$decision->revoked && !$decision->arbitrationid
-        ? [get_string('verifrevoke', 'mod_ose') => new moodle_url($pageurl, ['revoke' => $decision->id])] : [];
-    $table->data[] = array_merge(array_values(array_map('s', $export($decision))), [ose_render_actions($actions)]);
+$table->head = [];
+foreach ($columns as $column => $label) {
+    $table->head[] = isset($sorts[$column]) ? ose_sort_header($listurl, $column, $label, $sort, $dir) : $label;
 }
+$table->head[] = get_string('actions');
+foreach ($DB->get_records_sql($listsql, $params, $page * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE) as $decision) {
+    $rowactions = $writable && !$decision->revoked && !$decision->arbitrationid
+        ? [get_string('verifrevoke', 'mod_ose') => new moodle_url($pageurl, ['revoke' => $decision->id,
+            'returnurl' => $returnurl])] : [];
+    $table->data[] = array_merge(array_values(array_map('s', $export($decision))), [ose_render_actions($rowactions)]);
+}
+echo html_writer::tag('p', get_string('listcount', 'mod_ose', $total));
 echo html_writer::table($table);
-echo $OUTPUT->paging_bar($total, $page, OSE_LIST_PERPAGE, $pageurl);
+echo $OUTPUT->paging_bar($total, $page, OSE_LIST_PERPAGE, new moodle_url($listurl, ['tsort' => $sort, 'tdir' => $dir]));
 echo $OUTPUT->footer();

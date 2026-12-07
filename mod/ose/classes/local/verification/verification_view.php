@@ -39,9 +39,12 @@ class verification_view {
     ];
 
     /** Colonnes triables de la file. */
-    const SORTS = ['agent' => 'a.lastname, a.firstname, v.id', 'ref' => 'v.ref', 'rubric' => 'v.rubric, v.id',
-        'nature' => 'v.nature, v.id', 'status' => 'v.status, v.id', 'declared' => 'v.declaredeqtd',
-        'priority' => 'va.alert DESC, a.lastname, a.firstname, v.id'];
+    const SORTS = ['agent' => 'a.lastname, a.firstname, v.id', 'ref' => 'v.ref, v.id', 'rubric' => 'v.rubric, v.id',
+        'nature' => 'v.nature, v.id', 'status' => 'v.status, v.id',
+        'initial' => 'CASE WHEN v.initialeqtd IS NULL THEN 0 ELSE 1 END, v.initialeqtd, v.id',
+        'declared' => 'CASE WHEN v.declaredeqtd IS NULL THEN 0 ELSE 1 END, v.declaredeqtd, v.id',
+        'circuit' => 'v.circuit, v.id',
+        'priority' => 'COALESCE(va.alert, 0) DESC, a.lastname, a.firstname, v.id'];
 
     /**
      * Badge.
@@ -53,7 +56,7 @@ class verification_view {
     public static function badge(string $label, string $class): string {
         global $OUTPUT;
 
-        return $OUTPUT->render_from_template('mod_ose/status_badge', ['label' => $label, 'class' => $class]);
+        return $OUTPUT->render(new \mod_ose\output\status_badge($label, $class));
     }
 
     /**
@@ -294,8 +297,10 @@ class verification_view {
         $where = ['v.campaignid = :campaignid'];
         $params = ['campaignid' => $campaignid];
         if (($filters['search'] ?? '') !== '') {
-            $where[] = '(' . $DB->sql_like('a.lastname', ':s1', false) . ' OR ' . $DB->sql_like('a.firstname', ':s2', false)
-                . ' OR ' . $DB->sql_like('v.ref', ':s3', false) . ')';
+            // Recherche sans casse ni accents : le résultat ne dépend pas de la collation de la base.
+            $where[] = '(' . $DB->sql_like('a.lastname', ':s1', false, false) . ' OR '
+                . $DB->sql_like('a.firstname', ':s2', false, false)
+                . ' OR ' . $DB->sql_like('v.ref', ':s3', false, false) . ')';
             $like = '%' . $DB->sql_like_escape($filters['search']) . '%';
             $params += ['s1' => $like, 's2' => $like, 's3' => $like];
         }

@@ -56,7 +56,7 @@
   \large Sécurité, intégrité des données, conformité, tests,\\
   et plan d'amélioration}
 \author{Sébastien Lefebvre}
-\date{Version 1.2 du rapport --- module en version 0.18.0 (2026122102) --- 7 décembre 2026}
+\date{Version 1.3 du rapport --- module en version 0.19.0 (2026122103) --- 7 décembre 2026}
 
 \begin{document}
 
@@ -70,6 +70,7 @@
   1.0 & 6 décembre 2026 & Première édition, sur la version 0.17.1 du module \\
   1.1 & 6 décembre 2026 & Suivi des corrections des lots 1 à 7 (version 0.17.2) \\
   1.2 & 7 décembre 2026 & Lots 1, 5, 6 et 7 terminés, lots 8 et 9 entamés (version 0.18.0) \\
+  1.3 & 7 décembre 2026 & Lot 8 terminé, listes du lot 9 (version 0.19.0) \\
   \bottomrule
 \end{tabular}
 \end{center}
@@ -562,10 +563,11 @@ la feuille de route de l'audit précédent.
 \end{attention}
 
 %======================================================================
-\section{Suivi des corrections (versions 0.17.2 et 0.18.0)}
+\section{Suivi des corrections (versions 0.17.2 à 0.19.0)}
 
 Les lots 1 à 7 ont été appliqués dans la version 0.17.2 (2026122101) et terminés dans la
-version 0.18.0 (2026122102), qui entame aussi les lots 8 et 9. Chaque correction a son test de
+version 0.18.0 (2026122102), qui entame aussi les lots 8 et 9. La version 0.19.0
+(2026122103) termine le lot 8 et les listes du lot 9. Chaque correction a son test de
 régression ; le détail est dans \fic{CHANGELOG.md}.
 
 \begin{longtable}{>{\raggedright\arraybackslash}p{0.6cm} >{\raggedright\arraybackslash}p{6.4cm}
@@ -616,13 +618,19 @@ régression ; le détail est dans \fic{CHANGELOG.md}.
   8 & \fic{locallib.php} ramené de 609 à 526 lignes (assistant, menu des personnes et résumé
   d'une entrée du dossier déplacés dans des classes) ; badges des pages par le gabarit
   \texttt{status\_badge} ; variables de circuit contrôlées à l'enregistrement du paramétrage,
-  comme l'étaient déjà les rôles du bilan. \partiel{} &
-  Classes de rendu pour les gabarits qui n'en ont pas ; badges écrits dans les gabarits. &
-  \fic{config_test.php} \\
+  comme l'étaient déjà les rôles du bilan ; une classe de rendu par gabarit (17 gabarits et
+  celui des listes), rendue par \texttt{\$OUTPUT->render()} ; badges des gabarits par
+  \texttt{status\_badge} ; \fic{locallib.php} à 425 lignes. \traite{} &
+  Le compteur des lignes cochées de la réattribution reste un badge écrit dans son gabarit : il
+  est mis à jour par le module AMD \texttt{reassign}. &
+  \fic{config_test.php}, \fic{output_test.php} \\
   9 & Page d'arrivée du gestionnaire : ses actions en attente, la plus pressante d'abord
-  (C2). \partiel{} &
-  Listes (C7) : filtres, tri, pagination et \texttt{returnurl} ; guides LaTeX. &
-  \fic{pending_actions_test.php} \\
+  (C2). Listes (C7) : filtres en GET, tri, nombre d'éléments et pagination sur toutes les
+  listes d'enregistrements, en mémoire par \texttt{data\_list} ou en SQL pour les longues ;
+  \texttt{returnurl} transmis par chaque action d'une liste et suivi par les pages d'action.
+  \partiel{} &
+  Guides LaTeX par public. &
+  \fic{pending_actions_test.php}, \fic{data_list_test.php}, Behat \\
   \bottomrule
 \end{longtable}
 

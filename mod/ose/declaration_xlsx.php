@@ -71,15 +71,17 @@ if (!$access->own) {
     throw new required_capability_exception($context, 'mod/ose:declare', 'nopermissions', '');
 }
 $base = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$declarationurl = new moodle_url('/mod/ose/declaration.php', $base);
-$pageurl = new moodle_url('/mod/ose/declaration_xlsx.php', $base + ['action' => 'import']);
+// Retour à la page appelante, la déclaration par défaut ; transmis dans l'URL pour survivre aux POST.
+$returnurl = ose_get_returnurl(new moodle_url('/mod/ose/declaration.php', $base));
+$pageurl = new moodle_url('/mod/ose/declaration_xlsx.php', $base + ['action' => 'import',
+    'returnurl' => $returnurl->out_as_local_url(false)]);
 $PAGE->set_url($pageurl);
 $PAGE->set_context($context);
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('declarationimport', 'mod_ose'));
 $mode = declaration_manager::mode($campaign, declaration_manager::get((int) $campaign->id, (int) $agent->id));
 if ($mode === declaration_manager::MODE_READONLY) {
-    redirect($declarationurl, get_string('error:declarationnotopen', 'mod_ose'), null, \core\output\notification::NOTIFY_WARNING);
+    redirect($returnurl, get_string('error:declarationnotopen', 'mod_ose'), null, \core\output\notification::NOTIFY_WARNING);
 }
 
 // Confirmation de l'aperçu : les écarts passent un à un par l'éditeur, avec la version lue à l'aperçu.
@@ -89,7 +91,7 @@ if ($importid) {
     require_sesskey();
     if (optional_param('cancel', '', PARAM_RAW) !== '') {
         $DB->delete_records('ose_import', ['id' => $import->id]);
-        redirect($declarationurl);
+        redirect($returnurl);
     }
     // Sous verrou, l'état de l'import est relu, et tout s'écrit dans une transaction : un double
     // envoi de la confirmation n'ajoute pas deux fois les lignes nouvelles.
@@ -129,12 +131,12 @@ if ($importid) {
         return [$ok, $report];
     }, 'error:importalreadydone');
     if (!$report) {
-        redirect($declarationurl, get_string('xlsximported', 'mod_ose', $ok), null, \core\output\notification::NOTIFY_SUCCESS);
+        redirect($returnurl, get_string('xlsximported', 'mod_ose', $ok), null, \core\output\notification::NOTIFY_SUCCESS);
     }
     echo ose_page_header($cm, $context, get_string('declarationimport', 'mod_ose'));
     echo $OUTPUT->notification(get_string('xlsximportedpartly', 'mod_ose', (object) ['ok' => $ok, 'failed' => count($report)])
         . html_writer::alist($report), 'warning', false);
-    echo html_writer::div(ose_render_actions([get_string('back') => $declarationurl], 'btn btn-secondary mr-1 mb-1'));
+    echo html_writer::div(ose_render_actions([get_string('back') => $returnurl], 'btn btn-secondary mr-1 mb-1'));
     echo $OUTPUT->footer();
     die();
 }
@@ -142,7 +144,7 @@ if ($importid) {
 $form = new declaration_import_form($pageurl);
 $form->set_data($base + ['action' => 'import']);
 if ($form->is_cancelled()) {
-    redirect($declarationurl);
+    redirect($returnurl);
 }
 $preview = null;
 $filename = '';
@@ -166,7 +168,7 @@ if ($preview['errors']) {
 }
 if (!$preview['changes'] && !$preview['added']) {
     echo $OUTPUT->notification(get_string('xlsxnochange', 'mod_ose'), 'info');
-    echo html_writer::div(ose_render_actions([get_string('back') => $declarationurl], 'btn btn-secondary mr-1 mb-1'));
+    echo html_writer::div(ose_render_actions([get_string('back') => $returnurl], 'btn btn-secondary mr-1 mb-1'));
     echo $OUTPUT->footer();
     die();
 }

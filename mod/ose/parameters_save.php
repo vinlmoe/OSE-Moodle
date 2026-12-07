@@ -44,7 +44,7 @@ require_capability('mod/ose:managecampaign', $context);
 
 $campaign = ose_require_campaign($ose, $cm, $campaignid);
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$returnurl = new moodle_url('/mod/ose/parameters.php', $params);
+$returnurl = ose_get_returnurl(new moodle_url('/mod/ose/parameters.php', $params));
 $PAGE->set_url('/mod/ose/parameters_save.php', $params);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('configsimulate', 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
@@ -61,7 +61,10 @@ $changes = config_manager::diff($current, $content);
 $states = campaign_manager::STATES;
 $declaring = array_search($campaign->state, $states, true) >= array_search(campaign_manager::STATE_DECLARATION, $states, true);
 
-$form = new config_save_form(null, ['reasonrequired' => $declaring]);
+// La page d'origine voyage dans l'adresse du formulaire ; après l'enregistrement, on va
+// volontairement à l'historique des versions, qui montre la version créée.
+$actionurl = new moodle_url('/mod/ose/parameters_save.php', ['returnurl' => $returnurl->out_as_local_url(false)]);
+$form = new config_save_form($actionurl, ['reasonrequired' => $declaring]);
 $form->set_data($params);
 if ($form->is_cancelled()) {
     redirect($returnurl);
@@ -70,7 +73,12 @@ if ($data = $form->get_data()) {
     try {
         $version = config_manager::save_version($campaign, $content, $baseversion, (string) $data->reason);
     } catch (moodle_exception $error) {
-        redirect($PAGE->url, $error->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+        redirect(
+            new moodle_url($PAGE->url, ['returnurl' => $returnurl->out_as_local_url(false)]),
+            $error->getMessage(),
+            null,
+            \core\output\notification::NOTIFY_ERROR
+        );
     }
     redirect(
         new moodle_url('/mod/ose/parameters_versions.php', $params),

@@ -340,6 +340,16 @@ class data_list implements renderable, templatable {
      */
     private function filtered_url(): moodle_url {
         $url = new moodle_url($this->baseurl);
+        // Une autre liste de la même page garde sa recherche, son tri et sa page quand on agit sur
+        // celle-ci : ses paramètres, préfixés autrement, sont recopiés tels quels.
+        foreach (array_keys($_GET) as $name) {
+            if (
+                is_string($name) && preg_match('/^([a-z0-9_]*)(search|tsort|tdir|page)$/', $name, $match)
+                && $match[1] !== $this->prefix && $url->get_param($name) === null
+            ) {
+                $url->param($name, optional_param($name, '', PARAM_TEXT));
+            }
+        }
         if ($this->search !== '') {
             $url->param($this->prefix . 'search', $this->search);
         }

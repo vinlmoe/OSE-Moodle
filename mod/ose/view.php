@@ -30,6 +30,7 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\local\campaign_manager;
 use mod_ose\local\responsibility;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 
@@ -225,18 +226,29 @@ if (has_capability('mod/ose:declare', $context)) {
     }
 
     echo $OUTPUT->heading(get_string('mycampaigns', 'mod_ose'), 3);
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('campaign', 'mod_ose'), get_string('period', 'mod_ose'), get_string('state', 'mod_ose')];
+    // Sans tri demandé, les campagnes restent dans l'ordre où campaign_manager les rend.
+    $list = new data_list($PAGE->url, [
+        'campaign' => get_string('campaign', 'mod_ose'),
+        'period' => get_string('period', 'mod_ose'),
+        'state' => get_string('state', 'mod_ose'),
+    ], ['caption' => get_string('mycampaigns', 'mod_ose')]);
     foreach (campaign_manager::get_all($ose->id) as $item) {
-        $table->data[] = [
-            format_string($item->label),
-            get_string('periodfromto', 'mod_ose', ['from' => ose_format_date($item->startdate),
-                'to' => ose_format_date($item->enddate)]),
-            ose_render_status_badge(ose_state_label($item->state)),
-        ];
+        $label = format_string($item->label);
+        $list->add($item, [
+            'campaign' => $label,
+            'period' => (int) $item->startdate,
+            'state' => (int) array_search($item->state, campaign_manager::STATES, true),
+        ], $label . ' ' . ose_state_label($item->state));
     }
-    echo html_writer::table($table);
+    $list->cells(static function ($item): array {
+        return [
+            'campaign' => format_string($item->label),
+            'period' => get_string('periodfromto', 'mod_ose', ['from' => ose_format_date($item->startdate),
+                'to' => ose_format_date($item->enddate)]),
+            'state' => ose_render_status_badge(ose_state_label($item->state)),
+        ];
+    });
+    echo $list->out($OUTPUT);
 }
 
 echo $OUTPUT->footer();

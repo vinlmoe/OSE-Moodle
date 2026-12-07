@@ -47,6 +47,28 @@ class controls {
     /** Sans objet. */
     const STATUS_NONE = 'none';
 
+    /** Colonnes des cas, par famille de contrôles (voir case_family()), dans l'ordre d'affichage. */
+    const CASE_COLUMNS = [
+        'unmatched' => ['name', 'source', 'lines'],
+        'agents' => ['agent', 'status', 'email'],
+        'proposals' => ['agent', 'kind', 'summary'],
+        'flags' => ['agent', 'ref', 'rubric', 'line'],
+    ];
+
+    /** Colonnes de cas triables, par famille : colonne => expressions SQL. */
+    const CASE_SORTS = [
+        'unmatched' => ['name' => ['l.rawname'], 'source' => ['l.sourcetype'], 'lines' => ['COUNT(1)']],
+        'agents' => ['agent' => ['a.lastname', 'a.firstname'], 'status' => ['a.status'], 'email' => ['a.email']],
+        'proposals' => ['agent' => ['a.lastname', 'a.firstname'], 'kind' => ['p.kind']],
+        'flags' => ['agent' => ['a.lastname', 'a.firstname'], 'ref' => ['l.ref'], 'rubric' => ['l.rubric']],
+    ];
+
+    /** Colonnes de tri de la synthèse par agent : clé => expressions SQL. */
+    const SUMMARY_SORTS = [
+        'name' => ['a.lastname', 'a.firstname'],
+        'total' => ['COALESCE(s.eqtd, 0)'],
+    ];
+
     /** @var \stdClass Campagne. */
     private $campaign;
 
@@ -106,6 +128,9 @@ class controls {
      * @param int $limitfrom Début.
      * @param int $limitnum Nombre, zéro pour tous.
      * @param bool $countonly Vrai pour ne compter que les cas.
+     * @param string $search Texte cherché (nom, adresse ou référence selon le contrôle), sans casse ni accents.
+     * @param string $sort Colonne de tri, parmi CASE_SORTS de la famille ; vide pour l'ordre par défaut.
+     * @param string $dir ASC ou DESC.
      * @return array [nombre de cas, lignes (colonne => texte)].
      */
     public function cases(
@@ -113,11 +138,16 @@ class controls {
         ?array $agentids = null,
         int $limitfrom = 0,
         int $limitnum = 0,
-        bool $countonly = false
+        bool $countonly = false,
+        string $search = '',
+        string $sort = '',
+        string $dir = 'ASC'
     ): array {
         global $DB;
 
         $campaignid = (int) $this->campaign->id;
+        $family = self::case_family($id);
+        $like = '%' . $DB->sql_like_escape($search) . '%';
         if ($agentids === []) {
             return [0, []];
         }
@@ -139,6 +169,12 @@ class controls {
                 [$insql, $params] = $DB->get_in_or_equal($batchids, SQL_PARAMS_NAMED);
                 $params['unmatched'] = analyser::STATUS_UNMATCHED;
                 $from = "FROM {ose_source_line} l WHERE l.batchid $insql AND l.status = :unmatched";
+                if ($search !== '') {
+                    $from .= ' AND ' . $DB->sql_like('l.rawname', ':search', false, false);
+                    $params['search'] = $like;
+                }
+                $order = self::case_order($family, $sort, $dir, ['l.rawname', 'l.sourcetype'])
+                    ?? 'l.rawname, l.sourcetype';
                 $count = $DB->count_records_sql("SELECT COUNT(1) FROM (SELECT l.rawname, l.sourcetype $from
                     GROUP BY l.rawname, l.sourcetype) n", $params);
                 if ($countonly) {
@@ -146,7 +182,7 @@ class controls {
                 }
                 $rows = $DB->get_records_sql("SELECT " . $DB->sql_concat('l.sourcetype', "'|'", 'l.rawname') . " AS k,
                         l.rawname, l.sourcetype, COUNT(1) AS linecount $from GROUP BY l.rawname, l.sourcetype
-                        ORDER BY l.rawname, l.sourcetype", $params, $limitfrom, $limitnum);
+                        ORDER BY $order", $params, $limitfrom, $limitnum);
                 return [$count, array_map(static function (\stdClass $row): array {
                     return ['name' => $row->rawname, 'source' => $row->sourcetype, 'lines' => (int) $row->linecount];
                 }, array_values($rows))];
@@ -159,12 +195,20 @@ class controls {
                 $from = "FROM {ose_agent} a LEFT JOIN {user} u ON u.id = a.userid
                         WHERE a.campaignid = :campaignid AND a.included = 1 $agentsql AND ($where)";
                 $params += $base;
+                if ($search !== '') {
+                    $from .= ' AND (' . $DB->sql_like('a.lastname', ':s1', false, false)
+                        . ' OR ' . $DB->sql_like('a.firstname', ':s2', false, false)
+                        . ' OR ' . $DB->sql_like('a.email', ':s3', false, false) . ')';
+                    $params += ['s1' => $like, 's2' => $like, 's3' => $like];
+                }
+                $order = self::case_order($family, $sort, $dir, ['a.lastname', 'a.firstname', 'a.id'])
+                    ?? 'a.lastname, a.firstname';
                 $count = $DB->count_records_sql("SELECT COUNT(1) $from", $params);
                 if ($countonly) {
                     return [$count, []];
                 }
                 $rows = $DB->get_records_sql(
-                    "SELECT $agentfields $from ORDER BY a.lastname, a.firstname",
+                    "SELECT $agentfields $from ORDER BY $order",
                     $params,
                     $limitfrom,
                     $limitnum
@@ -181,12 +225,19 @@ class controls {
                 $params += $base + ['pending' => proposals::STATE_PENDING];
                 $from = "FROM {ose_prefill_proposal} p JOIN {ose_agent} a ON a.id = p.agentid
                         WHERE p.campaignid = :campaignid AND p.state = :pending AND p.kind $kindsql AND a.included = 1 $agentsql";
+                if ($search !== '') {
+                    $from .= ' AND (' . $DB->sql_like('a.lastname', ':s1', false, false)
+                        . ' OR ' . $DB->sql_like('a.firstname', ':s2', false, false) . ')';
+                    $params += ['s1' => $like, 's2' => $like];
+                }
+                $order = self::case_order($family, $sort, $dir, ['a.lastname', 'a.firstname', 'p.id'])
+                    ?? 'a.lastname, a.firstname, p.id';
                 $count = $DB->count_records_sql("SELECT COUNT(1) $from", $params);
                 if ($countonly) {
                     return [$count, []];
                 }
                 $rows = $DB->get_records_sql(
-                    "SELECT p.*, a.lastname, a.firstname $from ORDER BY a.lastname, a.firstname, p.id",
+                    "SELECT p.*, a.lastname, a.firstname $from ORDER BY $order",
                     $params,
                     $limitfrom,
                     $limitnum
@@ -203,12 +254,20 @@ class controls {
                 $params = $base + ['flag' => '%' . $DB->sql_like_escape(self::FLAGS[$id]) . '%'];
                 $from = "FROM {ose_prefill_line} l JOIN {ose_agent} a ON a.id = l.agentid
                         WHERE l.campaignid = :campaignid AND a.included = 1 $agentsql AND " . $DB->sql_like('l.flags', ':flag');
+                if ($search !== '') {
+                    $from .= ' AND (' . $DB->sql_like('a.lastname', ':s1', false, false)
+                        . ' OR ' . $DB->sql_like('a.firstname', ':s2', false, false)
+                        . ' OR ' . $DB->sql_like('l.ref', ':s3', false, false) . ')';
+                    $params += ['s1' => $like, 's2' => $like, 's3' => $like];
+                }
+                $order = self::case_order($family, $sort, $dir, ['a.lastname', 'a.firstname', 'l.ref', 'l.id'])
+                    ?? 'a.lastname, a.firstname, l.ref';
                 $count = $DB->count_records_sql("SELECT COUNT(1) $from", $params);
                 if ($countonly) {
                     return [$count, []];
                 }
                 $rows = $DB->get_records_sql("SELECT l.id, l.ref, l.rubric, l.data, a.lastname, a.firstname, a.id AS agentid
-                        $from ORDER BY a.lastname, a.firstname, l.ref", $params, $limitfrom, $limitnum);
+                        $from ORDER BY $order", $params, $limitfrom, $limitnum);
                 return [$count, array_map(function (\stdClass $row): array {
                     $data = (array) json_decode((string) $row->data, true);
                     return ['agent' => trim($row->lastname . ' ' . $row->firstname), 'agentid' => (int) $row->agentid,
@@ -216,6 +275,46 @@ class controls {
                         'line' => self::line_summary($data)];
                 }, array_values($rows))];
         }
+    }
+
+    /**
+     * Famille d'un contrôle : les contrôles d'une même famille rendent les mêmes colonnes.
+     *
+     * @param string $id Contrôle.
+     * @return string unmatched, agents, proposals ou flags.
+     */
+    public static function case_family(string $id): string {
+        if ($id === 'unmatched') {
+            return 'unmatched';
+        }
+        if (in_array($id, ['nodept', 'noemail', 'nostatus', 'nopublication'], true)) {
+            return 'agents';
+        }
+        if (in_array($id, ['lowactivity', 'proposals'], true)) {
+            return 'proposals';
+        }
+        return 'flags';
+    }
+
+    /**
+     * Clause ORDER BY d'une liste de cas, sur une colonne permise.
+     *
+     * @param string $family Famille du contrôle.
+     * @param string $sort Colonne demandée.
+     * @param string $dir ASC ou DESC.
+     * @param string[] $tiebreak Expressions qui départagent les égalités, toujours en ordre croissant.
+     * @return string|null Clause, ou null si la colonne n'est pas permise (ordre par défaut).
+     */
+    private static function case_order(string $family, string $sort, string $dir, array $tiebreak): ?string {
+        if (!isset(self::CASE_SORTS[$family][$sort])) {
+            return null;
+        }
+        $dir = strtoupper($dir) === 'DESC' ? 'DESC' : 'ASC';
+        $order = [];
+        foreach (self::CASE_SORTS[$family][$sort] as $expression) {
+            $order[] = $expression . ' ' . $dir;
+        }
+        return implode(', ', array_merge($order, $tiebreak));
     }
 
     /**
@@ -314,18 +413,48 @@ class controls {
      *
      * @param int $limitfrom Début.
      * @param int $limitnum Nombre.
+     * @param string $search Texte cherché dans le nom, le prénom ou le matricule, sans casse ni accents.
+     * @param string $sort Colonne de tri, parmi les clés de SUMMARY_SORTS ; une autre valeur trie par nom.
+     * @param string $dir ASC ou DESC.
      * @return array [agents (\stdClass : id, name, rubrics [rubrique => [count, eqtd]], total, previous, diff, percent), total].
      */
-    public function summary(int $limitfrom = 0, int $limitnum = 0): array {
+    public function summary(
+        int $limitfrom = 0,
+        int $limitnum = 0,
+        string $search = '',
+        string $sort = 'name',
+        string $dir = 'ASC'
+    ): array {
         global $DB;
 
         $campaignid = (int) $this->campaign->id;
-        $total = $DB->count_records('ose_agent', ['campaignid' => $campaignid, 'included' => 1]);
-        $agents = $DB->get_records(
-            'ose_agent',
-            ['campaignid' => $campaignid, 'included' => 1],
-            'lastname, firstname, id',
-            'id, hrid, userid, lastname, firstname',
+        $where = 'a.campaignid = :campaignid AND a.included = 1';
+        $params = ['campaignid' => $campaignid, 'linecampaignid' => $campaignid];
+        if ($search !== '') {
+            $where .= ' AND (' . $DB->sql_like('a.lastname', ':s1', false, false)
+                . ' OR ' . $DB->sql_like('a.firstname', ':s2', false, false)
+                . ' OR ' . $DB->sql_like('a.hrid', ':s3', false, false) . ')';
+            $like = '%' . $DB->sql_like_escape($search) . '%';
+            $params += ['s1' => $like, 's2' => $like, 's3' => $like];
+        }
+        $dir = strtoupper($dir) === 'DESC' ? 'DESC' : 'ASC';
+        $order = [];
+        foreach (array_merge(self::SUMMARY_SORTS[$sort] ?? self::SUMMARY_SORTS['name'], ['a.id']) as $expression) {
+            $order[] = $expression . ' ' . $dir;
+        }
+        $total = $DB->count_records_sql("SELECT COUNT(1) FROM {ose_agent} a WHERE $where", $params);
+        // Le total prérempli est calculé en SQL pour que le tri porte sur toute la campagne, pas
+        // sur la seule page affichée ; un agent sans ligne vaut zéro, jamais NULL.
+        $agents = $DB->get_records_sql(
+            "SELECT a.id, a.hrid, a.userid, a.lastname, a.firstname
+               FROM {ose_agent} a
+          LEFT JOIN (SELECT agentid, SUM(eqtd) AS eqtd
+                       FROM {ose_prefill_line}
+                      WHERE campaignid = :linecampaignid
+                   GROUP BY agentid) s ON s.agentid = a.id
+              WHERE $where
+           ORDER BY " . implode(', ', $order),
+            $params,
             $limitfrom,
             $limitnum
         );

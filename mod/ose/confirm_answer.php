@@ -32,6 +32,7 @@ use mod_ose\local\verification\request_manager;
 use mod_ose\local\verification\verification_manager;
 use mod_ose\local\verification\verification_view;
 use mod_ose\local\verification\vocabulary;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -58,26 +59,43 @@ if (!$requestid) {
         echo $OUTPUT->footer();
         die();
     }
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable ose-my-requests';
-    $table->head = [get_string('verifagent', 'mod_ose'), get_string('verifref', 'mod_ose'),
-        get_string('verifquestion', 'mod_ose'), get_string('verifasked', 'mod_ose'), get_string('actions')];
+    $list = new data_list($listurl, [
+        'agent' => get_string('verifagent', 'mod_ose'),
+        'ref' => get_string('verifref', 'mod_ose'),
+        'question' => get_string('verifquestion', 'mod_ose'),
+        'asked' => get_string('verifasked', 'mod_ose'),
+        'actions' => ['label' => get_string('actions'), 'sortable' => false],
+    ], [
+        'class' => 'ose-my-requests',
+        'caption' => get_string('verifmyrequests', 'mod_ose'),
+        'search' => get_string('verifsearch', 'mod_ose'),
+    ]);
     foreach ($requests as $request) {
         $agent = $DB->get_record('ose_agent', ['id' => $request->agentid], 'id, lastname, firstname');
-        $ref = (string) $DB->get_field('ose_verif_line', 'ref', ['id' => $request->verifid]);
-        $table->data[] = [
-            $agent ? s(trim($agent->lastname . ' ' . $agent->firstname)) : '',
-            s($ref),
-            s($request->question),
-            userdate($request->timecreated),
-            html_writer::link(
-                new moodle_url($listurl, ['requestid' => $request->id]),
+        $request->agentname = $agent ? trim($agent->lastname . ' ' . $agent->firstname) : '';
+        $request->ref = (string) $DB->get_field('ose_verif_line', 'ref', ['id' => $request->verifid]);
+        $list->add($request, [
+            'agent' => $request->agentname,
+            'ref' => $request->ref,
+            'question' => (string) $request->question,
+            'asked' => (int) $request->timecreated,
+        ], implode(' ', [$request->agentname, $request->ref, $request->question]));
+    }
+    $listreturn = $list->returnurl();
+    $list->cells(static function ($request) use ($listurl, $listreturn): array {
+        return [
+            'agent' => s($request->agentname),
+            'ref' => s($request->ref),
+            'question' => s($request->question),
+            'asked' => userdate($request->timecreated),
+            'actions' => html_writer::link(
+                new moodle_url($listurl, ['requestid' => $request->id, 'returnurl' => $listreturn]),
                 get_string('verifanswerit', 'mod_ose'),
                 ['class' => 'btn btn-sm btn-primary']
             ),
         ];
-    }
-    echo html_writer::table($table);
+    });
+    echo $list->out($OUTPUT);
     echo $OUTPUT->footer();
     die();
 }
@@ -90,14 +108,15 @@ $row = $DB->get_record('ose_verif_line', ['id' => $request->verifid], '*', MUST_
 $agent = $DB->get_record('ose_agent', ['id' => $request->agentid], '*', MUST_EXIST);
 $tools = verification_manager::tools((int) $campaign->id);
 
-$form = new confirm_answer_form($pageurl);
+$returnurl = ose_get_returnurl($listurl);
+$form = new confirm_answer_form(new moodle_url($pageurl, ['returnurl' => $returnurl->out_as_local_url(false)]));
 $form->set_data(['requestid' => $request->id]);
 if ($form->is_cancelled()) {
-    redirect($listurl);
+    redirect($returnurl);
 }
 if ($request->state === vocabulary::REQUEST_OPEN && ($data = $form->get_data())) {
     request_manager::answer($campaign, (int) $request->id, (string) $data->answer, (string) $data->comment, (int) $USER->id);
-    redirect($listurl, get_string('verifanswered', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
+    redirect($returnurl, get_string('verifanswered', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
 }
 
 echo ose_page_header($cm, $context, get_string('verifanswertitle', 'mod_ose', s($row->ref)));

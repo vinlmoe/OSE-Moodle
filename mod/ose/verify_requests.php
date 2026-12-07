@@ -30,6 +30,7 @@ use mod_ose\local\verification\request_manager;
 use mod_ose\local\verification\verification_manager;
 use mod_ose\local\verification\verification_view;
 use mod_ose\local\verification\vocabulary;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -53,12 +54,14 @@ $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('verifrequests',
 $PAGE->set_heading(format_string($course->fullname));
 
 if ($remind && confirm_sesskey()) {
+    // Retour à la liste telle qu'elle était affichée : mêmes filtres, même tri, même page.
+    $returnurl = ose_get_returnurl($pageurl);
     try {
         request_manager::remind($campaign, $remind);
         \mod_ose\local\notification\mailer::send_pending((int) $campaign->id);
-        redirect($pageurl, get_string('verifreminded', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
+        redirect($returnurl, get_string('verifreminded', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
     } catch (moodle_exception $e) {
-        redirect($pageurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+        redirect($returnurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
     }
 }
 
@@ -134,25 +137,59 @@ if (!$requests) {
     die();
 }
 $writable = verification_manager::writable($campaign);
-$returnurl = $pageurl->out_as_local_url(false);
-$table = new html_table();
-$table->attributes['class'] = 'generaltable ose-verif-requests';
-$table->head = array_merge(array_values($columns), [get_string('actions')]);
+$recipients = [];
+foreach (vocabulary::RECIPIENTS as $value) {
+    $recipients[$value] = get_string('verifrecipient_' . $value, 'mod_ose');
+}
+// Ordre par défaut : celui de la requête (destinataire, puis date de la demande).
+$list = new data_list($pageurl, $columns + ['actions' => ['label' => get_string('actions'), 'sortable' => false]], [
+    'class' => 'ose-verif-requests',
+    'caption' => get_string('verifrequests', 'mod_ose'),
+    'search' => get_string('verifsearch', 'mod_ose'),
+    'selects' => [
+        'recipienttype' => ['label' => get_string('verifrecipienttype', 'mod_ose'),
+            'options' => ['' => get_string('all')] + $recipients],
+        'rubric' => ['label' => get_string('verifrubric', 'mod_ose'),
+            'options' => ['' => get_string('all')] + verification_view::rubric_menu($tools)],
+    ],
+]);
 foreach ($requests as $request) {
+    $values = $export($request);
+    $list->add($request, [
+        'recipient' => $values['recipient'],
+        'recipienttype' => $values['recipienttype'],
+        'agent' => $values['agent'],
+        'ref' => (string) $values['ref'],
+        'rubric' => $values['rubric'],
+        'question' => (string) $values['question'],
+        'state' => $values['state'],
+        'answer' => $values['answer'],
+        'comment' => (string) $values['comment'],
+        'asked' => (int) $request->timecreated,
+    ], implode(' ', [$values['recipient'], $values['agent'], $values['ref'], $values['question'], $values['comment']]), [
+        'recipienttype' => (string) $request->recipient,
+        'rubric' => (string) $request->rubric,
+    ]);
+}
+$listreturn = $list->returnurl();
+$list->cells(static function ($request) use ($export, $writable, $base, $pageurl, $listreturn): array {
+    global $OUTPUT;
+
     $values = array_map('s', $export($request));
     $actions = '';
     if ($writable && $request->state !== vocabulary::REQUEST_CLOSED) {
         $actions .= html_writer::link(new moodle_url('/mod/ose/verify_decide.php', $base + ['verifid' => $request->verifid,
-            'returnurl' => $returnurl]), get_string('verifdecide', 'mod_ose'), ['class' => 'btn btn-sm btn-primary mr-1 mb-1']);
+            'returnurl' => $listreturn]), get_string('verifdecide', 'mod_ose'), ['class' => 'btn btn-sm btn-primary mr-1 mb-1']);
     }
     if ($writable && $request->state === vocabulary::REQUEST_OPEN) {
         $actions .= $OUTPUT->single_button(
-            new moodle_url($pageurl, ['remind' => $request->id, 'sesskey' => sesskey()]),
+            new moodle_url($pageurl, ['remind' => $request->id, 'sesskey' => sesskey(), 'returnurl' => $listreturn]),
             get_string('verifremind', 'mod_ose'),
             'post'
         );
     }
-    $table->data[] = array_merge(array_values($values), [$actions]);
-}
-echo html_writer::table($table);
+    $values['actions'] = $actions;
+    return $values;
+});
+echo $list->out($OUTPUT);
 echo $OUTPUT->footer();

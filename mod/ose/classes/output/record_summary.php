@@ -50,8 +50,7 @@ class record_summary {
             unset($data[$datefield]);
             $values = array_filter(array_map('strval', $data), 'strlen');
             $badge = $manager::is_pending($record)
-                ? ' ' . $OUTPUT->render_from_template('mod_ose/status_badge', ['label' => get_string('recordpending', 'mod_ose'),
-                    'class' => 'badge-warning']) : '';
+                ? ' ' . $OUTPUT->render(new status_badge(get_string('recordpending', 'mod_ose'), 'badge-warning')) : '';
             $items[] = s($manager::period($record)) . ' · ' . s(implode(' · ', $values)) . $badge;
         }
         $html = \html_writer::tag('p', get_string('recordinyear', 'mod_ose', format_string($rubric['label'])));

@@ -27,6 +27,7 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\local\prefill\run_context;
 use mod_ose\local\prefill\settings;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -77,36 +78,52 @@ $byrubric = [];
 foreach ($lines as $line) {
     $byrubric[$line->rubric][] = $line;
 }
+// Une liste par rubrique, chacune avec ses paramètres de filtre et de tri (préfixe propre) ; sans
+// tri demandé, les lignes restent dans l'ordre de leur référence.
+$index = 0;
 foreach ($settings->rubrics() as $rubricid => $rubric) {
     if (empty($byrubric[$rubricid])) {
         continue;
     }
+    $index++;
     echo $OUTPUT->heading(format_string($rubric['label']) . ' (' . count($byrubric[$rubricid]) . ')', 4);
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable ose-prefill-lines';
-    $table->head = [get_string('prefillref', 'mod_ose')];
-    foreach ($rubric['fields'] as $field) {
-        $table->head[] = format_string($field['label']);
+    $columns = ['ref' => get_string('prefillref', 'mod_ose')];
+    foreach ($rubric['fields'] as $position => $field) {
+        $columns['f' . $position] = format_string($field['label']);
     }
-    $table->head = array_merge($table->head, [get_string('prefilleqtd', 'mod_ose'), get_string('prefillflags', 'mod_ose')]);
+    $columns['eqtd'] = get_string('prefilleqtd', 'mod_ose');
+    $columns['flags'] = ['label' => get_string('prefillflags', 'mod_ose'), 'sortable' => false];
+    $list = new data_list($pageurl, $columns, [
+        'prefix' => 'r' . $index,
+        'caption' => format_string($rubric['label']),
+        'class' => 'ose-prefill-lines',
+    ]);
     foreach ($byrubric[$rubricid] as $line) {
-        $data = (array) json_decode((string) $line->data, true);
-        $cells = [s($line->ref)];
-        foreach ($rubric['fields'] as $field) {
-            $cells[] = s((string) ($data[$field['id']] ?? ''));
+        $line->values = (array) json_decode((string) $line->data, true);
+        $sort = ['ref' => (string) $line->ref, 'eqtd' => $line->eqtd === null ? -INF : (float) $line->eqtd];
+        foreach ($rubric['fields'] as $position => $field) {
+            $value = $line->values[$field['id']] ?? '';
+            $sort['f' . $position] = is_int($value) || is_float($value) ? $value : (string) $value;
         }
-        $cells[] = $line->eqtd === null ? '–' : format_float((float) $line->eqtd, 2, true, true);
+        $list->add($line, $sort, implode(' ', array_filter($sort, 'is_string')));
+    }
+    $list->cells(static function ($line) use ($rubric): array {
+        $cells = ['ref' => s($line->ref)];
+        foreach ($rubric['fields'] as $position => $field) {
+            $cells['f' . $position] = s((string) ($line->values[$field['id']] ?? ''));
+        }
+        $cells['eqtd'] = $line->eqtd === null ? '–' : format_float((float) $line->eqtd, 2, true, true);
         $flags = [];
         foreach (run_context::split_flags($line->flags) as $flag) {
             $flags[] = ose_render_status_badge(get_string('prefillflag_' . $flag, 'mod_ose'), 'badge-warning');
         }
-        $info = array_filter(array_map('strval', (array) ($data['_info'] ?? [])), 'strlen');
+        $info = array_filter(array_map('strval', (array) ($line->values['_info'] ?? [])), 'strlen');
         if ($info) {
             $flags[] = html_writer::span(s(implode(' · ', $info)), 'small text-muted');
         }
-        $cells[] = implode(' ', $flags);
-        $table->data[] = $cells;
-    }
-    echo html_writer::div(html_writer::table($table), 'table-responsive');
+        $cells['flags'] = implode(' ', $flags);
+        return $cells;
+    });
+    echo html_writer::div($list->out($OUTPUT), 'table-responsive');
 }
 echo $OUTPUT->footer();

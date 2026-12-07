@@ -26,11 +26,15 @@ require(__DIR__ . '/../../config.php');
 require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\local\prefill\controls;
+use mod_ose\output\list_filters;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
 $control = required_param('control', PARAM_ALPHA);
 $page = optional_param('page', 0, PARAM_INT);
+$search = trim(optional_param('search', '', PARAM_TEXT));
+$sort = optional_param('tsort', '', PARAM_ALPHA);
+$dir = optional_param('tdir', 'ASC', PARAM_ALPHA);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -43,7 +47,13 @@ if (!in_array($control, controls::IDS, true)) {
     throw new moodle_exception('invalidparameter', 'debug');
 }
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$pageurl = new moodle_url('/mod/ose/prefill_cases.php', $params + ['control' => $control]);
+$baseurl = new moodle_url('/mod/ose/prefill_cases.php', $params + ['control' => $control]);
+// Tri sur les seules colonnes que controls sait trier en SQL ; sans tri, l'ordre par défaut du contrôle.
+$family = controls::case_family($control);
+$sort = isset(controls::CASE_SORTS[$family][$sort]) ? $sort : '';
+$dir = strtoupper($dir) === 'DESC' ? 'DESC' : 'ASC';
+$sorturl = new moodle_url($baseurl, $search !== '' ? ['search' => $search] : []);
+$pageurl = new moodle_url($sorturl, $sort !== '' ? ['tsort' => $sort, 'tdir' => $dir] : []);
 $PAGE->set_url($pageurl);
 $label = get_string('prefillcontrol:' . $control, 'mod_ose');
 $PAGE->set_title(format_string($ose->name) . ' - ' . $label);
@@ -62,17 +72,27 @@ if ($control === 'unmatched') {
 echo html_writer::div(ose_render_actions($links, 'btn btn-secondary mr-1 mb-1'), 'mb-3');
 echo html_writer::tag('p', get_string('prefillcontrol:' . $control . '_help', 'mod_ose'));
 
-[$count, $rows] = (new controls($campaign))->cases($control, null, $page * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE);
-if (!$count) {
+$checks = new controls($campaign);
+[$count, $rows] = $checks->cases($control, null, $page * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE, false, $search, $sort, $dir);
+if (!$count && $search === '') {
     echo $OUTPUT->notification(get_string('prefillnocase', 'mod_ose'), 'success');
+    echo $OUTPUT->footer();
+    die();
+}
+$filters = new list_filters($pageurl, [], $search, get_string('listsearch', 'mod_ose'));
+echo $OUTPUT->render($filters);
+if (!$count) {
+    echo $OUTPUT->notification(get_string('listnomatch', 'mod_ose'), 'info');
     echo $OUTPUT->footer();
     die();
 }
 $table = new html_table();
 $table->attributes['class'] = 'generaltable';
-$columns = array_values(array_diff(array_keys(reset($rows)), ['agentid']));
+$columns = controls::CASE_COLUMNS[$family];
 foreach ($columns as $column) {
-    $table->head[] = get_string('prefillcolumn_' . $column, 'mod_ose');
+    $label = get_string('prefillcolumn_' . $column, 'mod_ose');
+    $table->head[] = isset(controls::CASE_SORTS[$family][$column])
+        ? ose_sort_header($sorturl, $column, $label, $sort, $dir) : $label;
 }
 foreach ($rows as $row) {
     $cells = [];

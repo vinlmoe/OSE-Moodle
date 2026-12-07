@@ -102,7 +102,7 @@ Feature: The agent reads their validated individual OSE and a manager exports th
     When I follow "See the appeals"
     Then I should see "Bernard Luc"
     And I should see "Appeal pending"
-    When I follow "Decide"
+    When I click on "Decide" "link_exact"
     Then I should see "A mission is missing."
     When I set the field "Manager's answer" to "Mission added."
     And I set the field "Decision" to "Accept: reopen the verification"
