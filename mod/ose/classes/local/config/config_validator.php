@@ -33,6 +33,10 @@ use mod_ose\local\verification\vocabulary;
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class config_validator {
+    /** Variables dont la valeur est l'identifiant d'un circuit de validation. */
+    const CIRCUIT_VARIABLES = ['circuit_defaut', 'circuit_refus', 'circuit_tc_ete', 'circuit_surcharge', 'circuit_conge',
+        'circuit_fc'];
+
     /** Types de champ d'une rubrique. */
     const FIELD_TYPES = ['text', 'number', 'list', 'date', 'bool'];
 
@@ -191,6 +195,14 @@ class config_validator {
      */
     private function check_verification(array $content, array $rubricfields): void {
         $circuits = array_column($content['circuits'], 'id');
+        // Variables qui désignent un circuit : un nom faux ferait disparaître sans bruit les
+        // congés, le TC été ou les refus du bilan de paiement et de l'OSE individuel.
+        foreach ($content['variables'] as $variable) {
+            $value = trim((string) ($variable['value'] ?? ''));
+            if (in_array($variable['id'], self::CIRCUIT_VARIABLES, true) && $value !== '' && !in_array($value, $circuits, true)) {
+                $this->error('config:variablecircuit', (object) ['variable' => $variable['id'], 'circuit' => $value]);
+            }
+        }
         foreach ($content['circuits'] as $circuit) {
             if (!in_array($circuit['role'], vocabulary::ROLES, true)) {
                 $this->error('config:circuitrole', $circuit['id']);

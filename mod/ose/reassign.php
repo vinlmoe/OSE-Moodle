@@ -270,7 +270,7 @@ echo $OUTPUT->paging_bar($total, $page, line_reassigner::PERPAGE, $pageurl);
 $proposals = line_reassigner::proposals($context, $campaign, (int) $USER->id);
 if ($proposals) {
     echo $OUTPUT->heading(get_string('reassignproposals', 'mod_ose'), 3, null, 'ose-proposals');
-    $users = ose_user_menu($context);
+    $users = \mod_ose\local\responsibility::user_menu($context);
     $table = new html_table();
     $table->attributes['class'] = 'generaltable';
     $table->head = [get_string('date'), get_string('reassignproposer', 'mod_ose'), get_string('reassigntargets', 'mod_ose'),
@@ -284,7 +284,7 @@ if ($proposals) {
             userdate($proposal->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
             s($users[$proposal->proposerid] ?? fullname(core_user::get_user($proposal->proposerid))),
             s(implode(', ', array_map($agentname, line_reassigner::targets($proposal))))
-                . ($proposal->keepboth ? ' ' . html_writer::span(get_string('reassignshared', 'mod_ose'), 'badge badge-info') : ''),
+                . ($proposal->keepboth ? ' ' . ose_render_status_badge(get_string('reassignshared', 'mod_ose'), 'badge-info') : ''),
             (int) $proposal->linecount,
             s($proposal->reason),
             ose_render_status_badge(
@@ -306,7 +306,7 @@ if ($proposals) {
 $decisions = line_reassigner::decisions($context, $campaign, (int) $USER->id);
 if ($decisions) {
     echo $OUTPUT->heading(get_string('reassigndecisions', 'mod_ose'), 3);
-    $users ??= ose_user_menu($context);
+    $users ??= \mod_ose\local\responsibility::user_menu($context);
     $table = new html_table();
     $table->attributes['class'] = 'generaltable';
     $table->head = [get_string('date'), get_string('source', 'mod_ose'), get_string('reassignline', 'mod_ose'),

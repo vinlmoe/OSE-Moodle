@@ -62,7 +62,8 @@ if ($fromconnector) {
     $types = [$sourcedef->sourcetype => $sourcedef->sourcetype . ' - '
         . get_string('sourcetype:' . strtolower($sourcedef->sourcetype), 'mod_ose')];
 }
-$form = new sourcedef_form($pageurl, ['types' => $types, 'connector' => $fromconnector, 'users' => ose_user_menu($context),
+$users = \mod_ose\local\responsibility::user_menu($context);
+$form = new sourcedef_form($pageurl, ['types' => $types, 'connector' => $fromconnector, 'users' => $users,
     'depts' => department_manager::menu($campaign->id)]);
 if ($sourcedef) {
     $form->set_data(['sourcetype' => $sourcedef->sourcetype, 'title' => $sourcedef->title,

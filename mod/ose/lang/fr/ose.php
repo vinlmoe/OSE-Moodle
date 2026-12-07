@@ -662,6 +662,7 @@ $string['config:rulefallback'] = 'Règle « {$a} » : repli inconnu.';
 $string['config:ruletolerance'] = 'Règle « {$a} » : la tolérance doit être un nombre positif ou nul.';
 $string['config:rulegroupby'] = 'Règle « {$a} » : un champ de regroupement n\'est pas un champ de la rubrique.';
 $string['config:rulecircuit'] = 'Règle « {$a} » : le circuit attribué n\'existe pas.';
+$string['config:variablecircuit'] = 'Variable « {$a->variable} » : le circuit « {$a->circuit} » n\'existe pas.';
 $string['config:formulaerror'] = '{$a->owner} : {$a->message}';
 $string['config:circular'] = 'Référence circulaire : {$a}.';
 $string['formula:atposition'] = ' (caractère {$a})';

@@ -84,7 +84,7 @@ echo html_writer::div(ose_render_actions([
 if (!$sourcedefs) {
     echo $OUTPUT->notification(get_string('sourcenone', 'mod_ose'), 'info');
 } else {
-    $users = ose_user_menu($context);
+    $users = \mod_ose\local\responsibility::user_menu($context);
     $depts = department_manager::menu($campaign->id);
     $table = new html_table();
     $table->attributes['class'] = 'generaltable';

@@ -86,7 +86,7 @@ $agents = $DB->get_records_menu('ose_agent', ['campaignid' => $campaign->id], ''
     ['lastname', 'firstname']
 ));
 $name = static fn(int $agentid): string => $agents[$agentid] ?? '–';
-$users = ose_user_menu($context);
+$users = \mod_ose\local\responsibility::user_menu($context);
 $username = static fn(int $userid): string => $userid
     ? ($users[$userid] ?? fullname(core_user::get_user($userid))) : '–';
 
@@ -102,7 +102,7 @@ $facts = [
     get_string('reassignproposer', 'mod_ose') => s($username((int) $proposal->proposerid)) . ', '
         . userdate($proposal->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
     get_string('reassigntargets', 'mod_ose') => s(implode(', ', array_map($name, line_reassigner::targets($proposal))))
-        . ($proposal->keepboth ? ' ' . html_writer::span(get_string('reassignshared', 'mod_ose'), 'badge badge-info') : ''),
+        . ($proposal->keepboth ? ' ' . ose_render_status_badge(get_string('reassignshared', 'mod_ose'), 'badge-info') : ''),
     get_string('reassignreason', 'mod_ose') => s($proposal->reason),
     get_string('state', 'mod_ose') => ose_render_status_badge(
         get_string('reassignstate_' . $proposal->state, 'mod_ose'),

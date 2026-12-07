@@ -252,7 +252,7 @@ if (!$rules->counts_for_service($rubricid)) {
 $permanent = \mod_ose\local\record\record_manager::is_permanent($settings, $rubricid);
 if ($permanent) {
     // Dossier permanent : les entrées de l'année, déclarées à tout moment et gardées d'une année sur l'autre.
-    echo ose_record_summary($cm, $campaign, $access, $rubricid);
+    echo \mod_ose\output\record_summary::html($cm, $campaign, $access, $rubricid);
 }
 if ($mode === declaration_manager::MODE_FORECAST && !$permanent) {
     echo $OUTPUT->notification(get_string('declarationforecastonly', 'mod_ose'), 'info', false);

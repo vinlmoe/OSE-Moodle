@@ -78,7 +78,7 @@ echo html_writer::div(ose_render_actions([get_string('deptadd', 'mod_ose') => $e
 if (!$depts) {
     echo $OUTPUT->notification(get_string('deptnone', 'mod_ose'), 'info');
 } else {
-    $users = ose_user_menu($context);
+    $users = \mod_ose\local\responsibility::user_menu($context);
     $table = new html_table();
     $table->attributes['class'] = 'generaltable';
     $table->head = [get_string('department', 'mod_ose'), get_string('campus', 'mod_ose'), get_string('deptheads', 'mod_ose'),

@@ -48,10 +48,7 @@ $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
 
 // Réponses déjà données, par instance : deux assistants ouverts sur deux activités ne se mêlent pas.
-if (!isset($SESSION->mod_ose_newcampaign)) {
-    $SESSION->mod_ose_newcampaign = [];
-}
-$answers = $SESSION->mod_ose_newcampaign[$cm->id] ?? [];
+$answers = \mod_ose\local\campaign_wizard::answers((int) $cm->id);
 
 // On n'arrive pas à une étape sans avoir répondu à la première.
 if ($step > 1 && empty($answers['label'])) {
@@ -81,16 +78,16 @@ $form = new campaign_wizard_form(null, ['step' => $step, 'oseid' => $ose->id, 'p
 $form->set_data(['id' => $cm->id, 'step' => $step] + $answers);
 
 if ($form->is_cancelled()) {
-    unset($SESSION->mod_ose_newcampaign[$cm->id]);
+    \mod_ose\local\campaign_wizard::forget((int) $cm->id);
     redirect($campaignurl);
 }
 if ($form->no_submit_button_pressed()) {
     // Retour à l'étape précédente : ce qui a été saisi ici est gardé tel quel, sans contrôle.
-    ose_wizard_keep($cm->id, $answers, $form->get_submitted_data());
+    \mod_ose\local\campaign_wizard::keep((int) $cm->id, $answers, $form->get_submitted_data());
     redirect(new moodle_url('/mod/ose/campaign_new.php', ['id' => $cm->id, 'step' => $step - 1]));
 }
 if ($data = $form->get_data()) {
-    $answers = ose_wizard_keep($cm->id, $answers, $data);
+    $answers = \mod_ose\local\campaign_wizard::keep((int) $cm->id, $answers, $data);
     if ($step < campaign_wizard_form::STEPS) {
         redirect(new moodle_url('/mod/ose/campaign_new.php', ['id' => $cm->id, 'step' => $step + 1]));
     }
@@ -104,7 +101,7 @@ if ($data = $form->get_data()) {
         }
     }
     $campaign = campaign_manager::create($ose, (object) $answers, $selected);
-    unset($SESSION->mod_ose_newcampaign[$cm->id]);
+    \mod_ose\local\campaign_wizard::forget((int) $cm->id);
     redirect(
         new moodle_url($campaignurl, ['campaignid' => $campaign->id]),
         get_string('campaigncreated', 'mod_ose', format_string($campaign->label)),

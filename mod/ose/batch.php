@@ -63,7 +63,7 @@ $PAGE->set_context($context);
 
 echo ose_page_header($cm, $context, $title);
 
-$users = ose_user_menu($context);
+$users = \mod_ose\local\responsibility::user_menu($context);
 $depositor = $users[$batch->userid] ?? fullname(core_user::get_user($batch->userid));
 echo html_writer::tag('p', ose_source_status_badge($batch->state) . ' ' . get_string('batchdepositedby', 'mod_ose', (object) [
     'user' => s($depositor),

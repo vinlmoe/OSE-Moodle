@@ -50,7 +50,7 @@ $PAGE->set_context($context);
 
 campaign_manager::require_not_closed($campaign);
 
-$form = new department_form(null, ['users' => ose_user_menu($context)]);
+$form = new department_form(null, ['users' => \mod_ose\local\responsibility::user_menu($context)]);
 $heads = $dept ? department_manager::heads($dept->id) : [];
 $form->set_data([
     'id' => $cm->id,

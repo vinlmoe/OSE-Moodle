@@ -317,26 +317,6 @@ function ose_campaign_transition_buttons(array $allowed, string $machine, string
 }
 
 /**
- * Garde en session les réponses d'une étape.
- *
- * @param int $cmid Module de cours.
- * @param array $answers Réponses déjà gardées.
- * @param stdClass|null $data Données de l'étape.
- * @return array Réponses à jour.
- */
-function ose_wizard_keep(int $cmid, array $answers, ?stdClass $data): array {
-    global $SESSION;
-
-    foreach ((array) $data as $name => $value) {
-        if (!in_array($name, ['id', 'step', 'submitbutton', 'previousstep', 'sesskey'], true) && strpos($name, '_qf__') !== 0) {
-            $answers[$name] = $value;
-        }
-    }
-    $SESSION->mod_ose_newcampaign[$cmid] = $answers;
-    return $answers;
-}
-
-/**
  * Campagne sur laquelle une page de l'administration travaille. Sans campagne, la page renvoie
  * au suivi des campagnes, où l'on peut en créer une.
  *
@@ -356,21 +336,6 @@ function ose_require_campaign(stdClass $ose, stdClass $cm, int $campaignid = 0):
         );
     }
     return $campaign;
-}
-
-/**
- * Personnes inscrites à l'activité, pour une liste déroulante.
- *
- * @param context $context Contexte de l'activité.
- * @return string[] Identifiant d'utilisateur => nom complet.
- */
-function ose_user_menu(context $context): array {
-    $fields = \core_user\fields::for_name()->get_sql('u', false, '', '', false)->selects;
-    $menu = [];
-    foreach (get_enrolled_users($context, 'mod/ose:view', 0, 'u.id, ' . $fields, 'u.lastname, u.firstname') as $user) {
-        $menu[$user->id] = fullname($user);
-    }
-    return $menu;
 }
 
 /**
@@ -558,52 +523,4 @@ function ose_cneca_template(array $table, string $caption = ''): array {
     }
     return ['caption' => $caption, 'activity' => get_string('cnecaactivity', 'mod_ose'), 'columns' => $columns,
         'rows' => $rows];
-}
-
-/**
- * Encadré du dossier permanent dans l'onglet d'une rubrique de la déclaration : les entrées de
- * l'année et le lien pour en déclarer, à tout moment.
- *
- * @param stdClass $cm Module de cours.
- * @param stdClass $campaign Campagne.
- * @param stdClass $access Résultat de declaration_view::access().
- * @param string $rubricid Rubrique.
- * @return string HTML
- */
-function ose_record_summary(stdClass $cm, stdClass $campaign, stdClass $access, string $rubricid): string {
-    global $OUTPUT;
-
-    $manager = \mod_ose\local\record\record_manager::class;
-    $settings = $access->settings;
-    $rubric = $settings->rubric($rubricid);
-    $datefield = $manager::date_field($settings, $rubricid);
-    $items = [];
-    foreach ($manager::for_person((int) $campaign->oseid, $access->agent) as $record) {
-        if ($record->rubric !== $rubricid || !$manager::overlaps($record, $campaign)) {
-            continue;
-        }
-        $data = (array) json_decode((string) $record->data, true);
-        unset($data[$datefield]);
-        $values = array_filter(array_map('strval', $data), 'strlen');
-        $badge = $manager::is_pending($record)
-            ? ' ' . ose_render_status_badge(get_string('recordpending', 'mod_ose'), 'badge-warning') : '';
-        $items[] = s($manager::period($record)) . ' · ' . s(implode(' · ', $values)) . $badge;
-    }
-    $html = html_writer::tag('p', get_string('recordinyear', 'mod_ose', format_string($rubric['label'])));
-    $html .= $items ? html_writer::alist($items) : html_writer::tag(
-        'p',
-        get_string('recordnone', 'mod_ose'),
-        ['class' => 'text-muted']
-    );
-    $params = ['id' => $cm->id, 'campaignid' => $campaign->id] + ($access->own ? [] : ['agentid' => $access->agent->id]);
-    $links = [];
-    if ($access->own) {
-        $links[get_string('recordadd', 'mod_ose')] = new moodle_url('/mod/ose/record_edit.php', $params + ['rubric' => $rubricid]);
-    }
-    $context = context_module::instance($cm->id);
-    if ($access->own || has_capability('mod/ose:managerecords', $context)) {
-        $links[get_string('recordsopen', 'mod_ose')] = new moodle_url('/mod/ose/record.php', $params);
-    }
-    $html .= ose_render_actions($links, 'btn btn-sm btn-secondary mr-1 mb-1', '');
-    return $OUTPUT->box($html, 'generalbox ose-record-summary');
 }

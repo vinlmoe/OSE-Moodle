@@ -160,13 +160,13 @@ class proof {
      */
     public static function html(\context $context, settings $settings, \stdClass $line, array $withfiles): string {
         if (self::deposited($line)) {
-            return \html_writer::span(get_string('proofdeposited', 'mod_ose'), 'badge badge-success');
+            return self::badge('proofdeposited', 'badge-success');
         }
         if (!self::expected($settings, $line)) {
             return '';
         }
         if (empty($withfiles[(int) $line->id])) {
-            return \html_writer::span(get_string('proofmissing', 'mod_ose'), 'badge badge-warning');
+            return self::badge('proofmissing', 'badge-warning');
         }
         $links = [];
         foreach (self::files($context->id, (int) $line->id) as $file) {
@@ -181,6 +181,20 @@ class proof {
             );
             $links[] = \html_writer::link($url, s($file->get_filename()));
         }
-        return \html_writer::span(get_string('proofgiven', 'mod_ose'), 'badge badge-success') . ' ' . implode(', ', $links);
+        return self::badge('proofgiven', 'badge-success') . ' ' . implode(', ', $links);
+    }
+
+    /**
+     * Badge d'état de la preuve, par le gabarit commun des badges.
+     *
+     * @param string $identifier Chaîne du libellé.
+     * @param string $class Classe Bootstrap du badge.
+     * @return string HTML.
+     */
+    private static function badge(string $identifier, string $class): string {
+        global $OUTPUT;
+
+        return $OUTPUT->render_from_template('mod_ose/status_badge', ['label' => get_string($identifier, 'mod_ose'),
+            'class' => $class]);
     }
 }

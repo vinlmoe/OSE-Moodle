@@ -662,6 +662,7 @@ $string['config:rulefallback'] = 'Rule "{$a}": unknown fallback.';
 $string['config:ruletolerance'] = 'Rule "{$a}": the tolerance must be a number, zero or more.';
 $string['config:rulegroupby'] = 'Rule "{$a}": a grouping field is not a field of the rubric.';
 $string['config:rulecircuit'] = 'Rule "{$a}": the assigned circuit does not exist.';
+$string['config:variablecircuit'] = 'Variable "{$a->variable}": the circuit "{$a->circuit}" does not exist.';
 $string['config:formulaerror'] = '{$a->owner}: {$a->message}';
 $string['config:circular'] = 'Circular reference: {$a}.';
 $string['formula:atposition'] = ' (character {$a})';

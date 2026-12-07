@@ -140,7 +140,7 @@ uasort($sourcedefs, static function (stdClass $a, stdClass $b) use ($statuses, $
         <=> [$priority[$statuses[$b->id]] ?? 9, $b->duedate ? 0 : 1, $b->duedate, $b->sortorder, $b->id];
 });
 
-$users = ose_user_menu($context);
+$users = \mod_ose\local\responsibility::user_menu($context);
 $table = new html_table();
 $table->attributes['class'] = 'generaltable';
 $table->head = [get_string('source', 'mod_ose'), get_string('sourcedepositors', 'mod_ose'),
