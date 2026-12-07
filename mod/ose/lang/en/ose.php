@@ -805,6 +805,10 @@ $string['sourcereminded'] = '{$a} reminder(s) sent.';
 $string['sourceremindnone'] = 'No source to remind: a reminder is only possible during the collection, for a source with no current deposit.';
 $string['pendingactions'] = 'Pending actions';
 $string['pendingbatches'] = 'Check {$a} deposit(s)';
+$string['pendingclaims'] = 'Handle {$a} appeal(s)';
+$string['pendingarbitrations'] = 'Arbitrate {$a} reassignment(s)';
+$string['pendingnames'] = 'Match {$a} name(s)';
+$string['pendingrecalc'] = 'Confirm {$a} recalculation(s)';
 $string['countsourcestocheck'] = 'Deposits to check';
 
 // Source collection: deposit.

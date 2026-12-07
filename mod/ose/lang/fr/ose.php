@@ -805,6 +805,10 @@ $string['sourcereminded'] = '{$a} relance(s) envoyée(s).';
 $string['sourceremindnone'] = 'Aucune source à relancer : la relance n\'est possible que pendant la collecte, pour une source sans dépôt en cours.';
 $string['pendingactions'] = 'Actions en attente';
 $string['pendingbatches'] = 'Contrôler {$a} dépôt(s)';
+$string['pendingclaims'] = 'Traiter {$a} appel(s)';
+$string['pendingarbitrations'] = 'Arbitrer {$a} réattribution(s)';
+$string['pendingnames'] = 'Rapprocher {$a} nom(s)';
+$string['pendingrecalc'] = 'Confirmer {$a} recalcul(s)';
 $string['countsourcestocheck'] = 'Dépôts à contrôler';
 
 // Source collection: deposit.
