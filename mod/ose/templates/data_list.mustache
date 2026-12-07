@@ -1,0 +1,96 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_ose/data_list
+
+    Liste d'un écran : filtres en GET (mod_ose/list_filters), tableau aux en-têtes triables,
+    nombre d'éléments, barre de pagination. Sans élément, un message dit si la liste est vide ou
+    si les filtres n'en retiennent aucun. Le sens du tri est dit en clair aux lecteurs d'écran.
+
+    Context variables required for this template:
+    * hasfilters - Vrai si le formulaire de filtres est affiché.
+    * filters - Contexte de mod_ose/list_filters.
+    * caption - Légende du tableau (lue par les lecteurs d'écran), facultative.
+    * class - Classes du tableau.
+    * headers - Liste de {label, class, sortable, url, current, ascending, ariasort, sortlabel}.
+    * hasrows - Vrai si la page compte au moins une ligne.
+    * rows - Liste de {cells}, cells étant une liste de {html, class}.
+    * hasfooter - Vrai si le tableau a des lignes de pied.
+    * footer - Lignes de pied, même forme que rows.
+    * empty - Message quand aucune ligne n'est affichée.
+    * count - Nombre d'éléments retenus, en clair.
+    * pagingbar - HTML de la barre de pagination.
+
+    Example context (json):
+    {
+        "hasfilters": true,
+        "filters": {"formurl": "https://example.com/mod/ose/claims.php", "hidden": [{"name": "id", "value": "3"}],
+            "searchname": "search", "search": "", "searchplaceholder": "Search", "selects": [],
+            "submitlabel": "Search", "resetlabel": "Reset filters", "reseturl": "https://example.com/mod/ose/claims.php?id=3"},
+        "caption": "Appeals",
+        "class": "generaltable",
+        "headers": [
+            {"label": "Staff member", "class": "", "sortable": true, "url": "https://example.com/mod/ose/claims.php?id=3&tsort=agent&tdir=DESC",
+                "current": true, "ascending": true, "ariasort": "ascending", "sortlabel": "ascending"},
+            {"label": "Actions", "class": "", "sortable": false}
+        ],
+        "hasrows": true,
+        "rows": [{"cells": [{"html": "Doe Jane", "class": ""}, {"html": "–", "class": ""}]}],
+        "hasfooter": false,
+        "footer": [],
+        "empty": "Nothing to show.",
+        "count": "1 item(s)",
+        "pagingbar": ""
+    }
+}}
+{{#hasfilters}}{{#filters}}{{> mod_ose/list_filters }}{{/filters}}{{/hasfilters}}
+{{#hasrows}}
+<table class="{{class}}">
+    {{#caption}}<caption class="sr-only">{{caption}}</caption>{{/caption}}
+    <thead>
+        <tr>
+            {{#headers}}
+            <th scope="col" class="{{class}}"{{#ariasort}} aria-sort="{{ariasort}}"{{/ariasort}}>
+                {{#sortable}}<a href="{{url}}">{{label}}</a>{{#current}} <span class="sr-only">{{sortlabel}}</span><span aria-hidden="true">{{#ascending}}▲{{/ascending}}{{^ascending}}▼{{/ascending}}</span>{{/current}}{{/sortable}}
+                {{^sortable}}{{label}}{{/sortable}}
+            </th>
+            {{/headers}}
+        </tr>
+    </thead>
+    <tbody>
+        {{#rows}}
+        <tr>
+            {{#cells}}<td class="{{class}}">{{{html}}}</td>{{/cells}}
+        </tr>
+        {{/rows}}
+    </tbody>
+    {{#hasfooter}}
+    <tfoot>
+        {{#footer}}
+        <tr>
+            {{#cells}}<td class="{{class}}">{{{html}}}</td>{{/cells}}
+        </tr>
+        {{/footer}}
+    </tfoot>
+    {{/hasfooter}}
+</table>
+<p class="text-muted small">{{count}}</p>
+{{{pagingbar}}}
+{{/hasrows}}
+{{^hasrows}}
+<div class="alert alert-info">{{empty}}</div>
+{{/hasrows}}

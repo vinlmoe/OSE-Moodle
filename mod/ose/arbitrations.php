@@ -31,6 +31,7 @@ use mod_ose\form\verif_reason_form;
 use mod_ose\local\verification\arbitration_manager;
 use mod_ose\local\verification\verification_manager;
 use mod_ose\local\verification\verification_view;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -47,6 +48,7 @@ $tools = verification_manager::tools((int) $campaign->id);
 $base = ['id' => $cm->id, 'campaignid' => $campaign->id];
 $pageurl = new moodle_url('/mod/ose/arbitrations.php', $base);
 $PAGE->set_url($pageurl);
+$returnurl = ose_get_returnurl($pageurl);
 $PAGE->set_context($context);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('arbitrations', 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
@@ -59,15 +61,16 @@ if ($revoke) {
         '*',
         MUST_EXIST
     );
-    $form = new verif_reason_form(new moodle_url($pageurl, ['revoke' => $revoke]), ['required' => true,
+    $form = new verif_reason_form(new moodle_url($pageurl, ['revoke' => $revoke,
+        'returnurl' => $returnurl->out_as_local_url(false)]), ['required' => true,
         'submit' => get_string('arbitrationrevoke', 'mod_ose')]);
     if ($form->is_cancelled()) {
-        redirect($pageurl);
+        redirect($returnurl);
     }
     if ($data = $form->get_data()) {
         arbitration_manager::revoke($campaign, (int) $arbitration->id, (string) $data->reason, (int) $USER->id);
         redirect(
-            $pageurl,
+            $returnurl,
             get_string('arbitrationrevoked', 'mod_ose', s($arbitration->ref)),
             null,
             \core\output\notification::NOTIFY_SUCCESS
@@ -136,10 +139,44 @@ echo $OUTPUT->download_dataformat_selector(get_string('arbitrationsexport', 'mod
     '/mod/ose/arbitrations.php'
 ), 'download', $base);
 $writable = verification_manager::writable($campaign);
-$table = new html_table();
-$table->attributes['class'] = 'generaltable ose-arbitrations';
-$table->head = array_merge(array_values($columns), [get_string('actions')]);
+$types = [];
 foreach ($register as $row) {
+    $types[$row->type] = get_string('arbitrationtype_' . $row->type, 'mod_ose');
+}
+$list = new data_list($pageurl, $columns + ['actions' => ['label' => get_string('actions'), 'sortable' => false]], [
+    'sort' => 'date',
+    'dir' => 'DESC',
+    'caption' => get_string('arbitrations', 'mod_ose'),
+    'selects' => [
+        'type' => ['label' => get_string('arbitrationtype', 'mod_ose'),
+            'options' => ['' => get_string('arbitrationtypeall', 'mod_ose')] + $types],
+        'state' => ['label' => get_string('arbitrationstate', 'mod_ose'), 'options' => [
+            '' => get_string('arbitrationstateall', 'mod_ose'),
+            'active' => get_string('arbitrationactive', 'mod_ose'),
+            'revoked' => get_string('verifrevoked', 'mod_ose')]],
+    ],
+]);
+foreach ($register as $row) {
+    $values = $export($row);
+    $list->add($row, [
+        'agent' => $values['agent'],
+        'ref' => $row->ref,
+        'type' => $values['type'],
+        'module' => (string) $row->module,
+        'title' => (string) $row->title,
+        'eqtd' => $row->eqtd !== null ? (float) $row->eqtd : -INF,
+        'circuit' => $values['circuit'],
+        'reason' => (string) $row->reason,
+        'author' => $values['author'],
+        'date' => (int) $row->timecreated,
+        'state' => $values['state'],
+    ], implode(' ', [$values['agent'], $row->ref, $row->module, $row->title, $row->reason]), [
+        'type' => $row->type,
+        'state' => $row->revoked ? 'revoked' : 'active',
+    ]);
+}
+$listreturn = $list->returnurl();
+$list->cells(static function ($row) use ($export, $base, $writable, $pageurl, $listreturn): array {
     $values = array_map('s', $export($row));
     $values['agent'] = html_writer::link(
         new moodle_url('/mod/ose/verify_agent.php', $base + ['agentid' => $row->agentid]),
@@ -147,9 +184,10 @@ foreach ($register as $row) {
     );
     $actions = $writable && !$row->revoked ? [get_string('arbitrationrevoke', 'mod_ose') => new moodle_url(
         $pageurl,
-        ['revoke' => $row->id]
+        ['revoke' => $row->id, 'returnurl' => $listreturn]
     )] : [];
-    $table->data[] = array_merge(array_values($values), [ose_render_actions($actions)]);
-}
-echo html_writer::table($table);
+    $values['actions'] = ose_render_actions($actions);
+    return $values;
+});
+echo $list->out($OUTPUT);
 echo $OUTPUT->footer();

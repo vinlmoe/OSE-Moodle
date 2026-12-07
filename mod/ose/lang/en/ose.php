@@ -58,6 +58,10 @@ $string['navdashboard'] = 'Dashboards';
 $string['navexports'] = 'Exports';
 $string['navadministration'] = 'Administration';
 $string['resetfilters'] = 'Reset filters';
+$string['listcount'] = '{$a} item(s)';
+$string['listempty'] = 'Nothing to show.';
+$string['listnomatch'] = 'No item matches the filters.';
+$string['listsearch'] = 'Search';
 
 // Campaign states.
 $string['state_preparation'] = 'Preparation';
@@ -2337,6 +2341,8 @@ $string['arbitrationmodule'] = 'Module';
 $string['arbitrationtitle'] = 'Title';
 $string['arbitrationstate'] = 'State';
 $string['arbitrationactive'] = 'In force';
+$string['arbitrationstateall'] = 'All states';
+$string['arbitrationtypeall'] = 'All types';
 $string['arbitrationrevoke'] = 'Revoke the arbitration';
 $string['arbitrationrevokeof'] = 'Revoke the arbitration {$a}';
 $string['arbitrationrevoked'] = 'Arbitration {$a} revoked.';

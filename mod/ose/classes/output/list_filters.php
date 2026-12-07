@@ -43,6 +43,9 @@ class list_filters implements renderable, templatable {
     /** @var array nom => ['label' => libellé, 'options' => [valeur => libellé], 'selected' => valeur courante]. */
     private $selects;
 
+    /** @var string Préfixe des paramètres, pour deux listes sur une même page. */
+    private $prefix;
+
     /**
      * Prépare le formulaire à partir de l'URL de la liste et de ses filtres courants.
      *
@@ -52,19 +55,22 @@ class list_filters implements renderable, templatable {
      * @param string $search Recherche courante.
      * @param string $placeholder Texte d'aide du champ de recherche.
      * @param array $selects Listes déroulantes : nom => ['label', 'options', 'selected'].
+     * @param string $prefix Préfixe des paramètres de recherche et de page.
      */
     public function __construct(
         moodle_url $listurl,
         array $filterparams,
         string $search,
         string $placeholder,
-        array $selects = []
+        array $selects = [],
+        string $prefix = ''
     ) {
         $this->formurl = new moodle_url($listurl);
-        $this->formurl->remove_params(array_merge($filterparams, ['search', 'page']));
+        $this->formurl->remove_params(array_merge($filterparams, [$prefix . 'search', $prefix . 'page']));
         $this->search = $search;
         $this->placeholder = $placeholder;
         $this->selects = $selects;
+        $this->prefix = $prefix;
     }
 
     /**
@@ -80,6 +86,7 @@ class list_filters implements renderable, templatable {
         foreach ($this->formurl->params() as $name => $value) {
             $data->hidden[] = ['name' => $name, 'value' => $value];
         }
+        $data->searchname = $this->prefix . 'search';
         $data->search = $this->search;
         $data->searchplaceholder = $this->placeholder;
         $data->selects = [];
