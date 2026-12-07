@@ -73,7 +73,7 @@ class annual_extract {
             $sensitive = !$userid || \mod_ose\local\agent_manager::can_view_sensitive($context, $agent, $userid);
             $view = individual_view::build($campaign, $agent, $sensitive);
         }
-        return $OUTPUT->render_from_template('mod_ose/annual_extract', self::context($view, $userid));
+        return $OUTPUT->render(new \mod_ose\output\annual_extract($view, $userid));
     }
 
     /**
@@ -392,14 +392,16 @@ class annual_extract {
         }
         $svg = cneca_svg::render($campaign, $name, $department, $table, $edition, $logo, $institution, $watermark);
         $file = pathinfo(cneca::filename($campaign, $agent), PATHINFO_FILENAME);
-        return [
-            'id' => 'cneca-' . (int) $campaign->id,
+        $image = new \mod_ose\output\annual_extract_cneca_image(
+            'cneca-' . (int) $campaign->id,
+            $svg,
+            $file,
+            get_string('extractcnecaalt', 'mod_ose', format_string($campaign->label)),
+            $edition !== null
+        );
+        return $image->export_for_template() + [
             'columns' => $columns,
             'rows' => $rows,
-            'image' => cneca_svg::data_uri($svg),
-            'imagefile' => $file,
-            'imagealt' => get_string('extractcnecaalt', 'mod_ose', format_string($campaign->label)),
-            'conform' => $edition !== null,
             'code' => $edition ? get_string('cnecacheckcode', 'mod_ose', (object) ['code' => $edition->token,
                 'url' => cneca::check_url($edition)->out(false)]) : '',
         ];
@@ -461,27 +463,9 @@ class annual_extract {
             'declaredpubs' => $declaredrows,
             'haldocs' => $halrows,
             'mandatory' => $mandatory,
-            'trainings' => self::table($view->trainings),
-            'expertises' => self::table($view->expertises),
+            'trainings' => (new \mod_ose\output\annual_extract_table($view->trainings))->export_for_template(),
+            'expertises' => (new \mod_ose\output\annual_extract_table($view->expertises))->export_for_template(),
         ];
-    }
-
-    /**
-     * Tableau libre (en-têtes et lignes de textes) pour le gabarit.
-     *
-     * @param array $table head, rows.
-     * @return array head, rows (cells), empty.
-     */
-    private static function table(array $table): array {
-        $rows = [];
-        foreach ($table['rows'] as $row) {
-            $rows[] = ['cells' => array_map(static function ($cell): array {
-                return ['value' => (string) $cell];
-            }, array_values($row))];
-        }
-        return ['head' => array_map(static function ($label): array {
-            return ['label' => (string) $label];
-        }, array_values($table['head'])), 'rows' => $rows, 'empty' => !$rows];
     }
 
     /**

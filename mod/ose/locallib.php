@@ -105,11 +105,7 @@ function ose_format_date(int $timestamp): string {
 function ose_render_actions(array $links, string $class = 'btn btn-sm btn-secondary mr-1 mb-1', string $empty = '–'): string {
     global $OUTPUT;
 
-    $actions = [];
-    foreach ($links as $label => $url) {
-        $actions[] = ['label' => $label, 'url' => (new moodle_url($url))->out(false), 'class' => $class];
-    }
-    return $OUTPUT->render_from_template('mod_ose/actions', ['actions' => $actions, 'empty' => $empty]);
+    return $OUTPUT->render(new \mod_ose\output\actions($links, $class, $empty));
 }
 
 /**
@@ -139,7 +135,7 @@ function ose_reassign_state_class(string $state): string {
 function ose_render_status_badge(string $label, string $class = 'badge-secondary'): string {
     global $OUTPUT;
 
-    return $OUTPUT->render_from_template('mod_ose/status_badge', ['label' => $label, 'class' => $class]);
+    return $OUTPUT->render(new \mod_ose\output\status_badge($label, $class));
 }
 
 /**
@@ -399,73 +395,6 @@ function ose_parameter_tabs(stdClass $cm, stdClass $campaign, string $current, i
 }
 
 /**
- * Aide à la saisie d'une formule : ce qu'elle peut lire (gabarit mod_ose/formula_help).
- *
- * @param array $available Groupes rendus par item_codec::available().
- * @return string HTML
- */
-function ose_render_formula_help(array $available): string {
-    global $OUTPUT;
-
-    $groups = [];
-    foreach ($available as $key => $names) {
-        if ($names) {
-            $groups[] = ['title' => get_string('formulahelp_' . $key, 'mod_ose'), 'names' => implode(', ', $names)];
-        }
-    }
-    return $OUTPUT->render_from_template('mod_ose/formula_help', ['groups' => $groups]);
-}
-
-/**
- * Détail d'un calcul (gabarit mod_ose/calc_trace).
- *
- * @param \mod_ose\local\calc\trace $trace Trace rendue par l'interpréteur.
- * @return string HTML
- */
-function ose_render_calc_trace(\mod_ose\local\calc\trace $trace): string {
-    global $OUTPUT;
-
-    $format = static function ($value): string {
-        if ($value === null) {
-            return get_string('calcempty', 'mod_ose');
-        }
-        if (is_bool($value)) {
-            return get_string($value ? 'yes' : 'no');
-        }
-        if ($value instanceof \mod_ose\local\calc\decimal || is_float($value) || is_int($value)) {
-            return \mod_ose\local\calc\decimal::format($value, 4);
-        }
-        return (string) $value;
-    };
-    $substitutions = [];
-    foreach ($trace->substitutions as $name => $value) {
-        $substitutions[] = ['name' => $name, 'value' => $format($value)];
-    }
-    $lookups = [];
-    foreach ($trace->lookups as $lookup) {
-        $lookups[] = ['table' => $lookup['table'], 'keys' => implode(' ; ', $lookup['keys']), 'found' => $lookup['found'],
-            'value' => $format($lookup['value'])];
-    }
-    $aggregates = [];
-    foreach ($trace->aggregates as $aggregate) {
-        $aggregates[] = ['function' => $aggregate['function'], 'field' => $aggregate['field'],
-            'criteria' => $aggregate['criteria'], 'count' => $aggregate['count'],
-            'value' => \mod_ose\local\calc\decimal::format($aggregate['value'], 4)];
-    }
-    return $OUTPUT->render_from_template('mod_ose/calc_trace', [
-        'label' => $trace->label !== '' ? format_string($trace->label) : '',
-        'formula' => $trace->formula,
-        'hasresult' => !$trace->error,
-        'result' => $format($trace->exact ?? $trace->value),
-        'error' => $trace->error ? $trace->error->get_message() : '',
-        'substitutions' => $substitutions,
-        'lookups' => $lookups,
-        'aggregates' => $aggregates,
-        'version' => $trace->version,
-    ]);
-}
-
-/**
  * Badge de l'état d'une source attendue ou d'un lot de dépôt.
  *
  * @param string $status « missing », « late » ou un état de lot.
@@ -494,33 +423,37 @@ function ose_batch_file_links(context $context, int $batchid, string $area): arr
     }
     return $links;
 }
+/**
+ * Aide à la saisie d'une formule (classe mod_ose\output\formula_help).
+ *
+ * @param array $available Groupes rendus par item_codec::available().
+ * @return string HTML
+ */
+function ose_render_formula_help(array $available): string {
+    global $OUTPUT;
+
+    return $OUTPUT->render(new \mod_ose\output\formula_help($available));
+}
 
 /**
- * Données du gabarit mod_ose/cneca_table : en-têtes, lignes (sous-totaux en gras), valeurs à une
- * décimale, « – » pour zéro ; la ligne « Non classé » est masquée si elle est nulle.
+ * Détail d'un calcul (classe mod_ose\output\calc_trace).
+ *
+ * @param \mod_ose\local\calc\trace $trace Trace rendue par l'interpréteur.
+ * @return string HTML
+ */
+function ose_render_calc_trace(\mod_ose\local\calc\trace $trace): string {
+    global $OUTPUT;
+
+    return $OUTPUT->render(new \mod_ose\output\calc_trace($trace));
+}
+
+/**
+ * Données du gabarit mod_ose/cneca_table (classe mod_ose\output\cneca_table).
  *
  * @param array $table Tableau (\mod_ose\local\output\cneca::table()).
  * @param string $caption Légende.
  * @return array
  */
 function ose_cneca_template(array $table, string $caption = ''): array {
-    $vocabulary = \mod_ose\local\output\vocabulary::class;
-    $columns = [];
-    foreach ($table['columns'] as $label) {
-        $columns[] = ['label' => $label];
-    }
-    $rows = [];
-    foreach ($table['rows'] as $row => [$label, $axis]) {
-        if ($row === $vocabulary::CNECA_UNCLASSIFIED && $table['cells'][$row][$vocabulary::CNECA_TOTAL]->is_zero()) {
-            continue;
-        }
-        $cells = [];
-        foreach (array_keys($table['columns']) as $column) {
-            $cells[] = ['value' => \mod_ose\local\output\cneca::format($table['cells'][$row][$column]),
-                'key' => $row . '|' . $column];
-        }
-        $rows[] = ['label' => $label, 'subtotal' => $axis === $vocabulary::AXIS_SUBTOTAL, 'cells' => $cells];
-    }
-    return ['caption' => $caption, 'activity' => get_string('cnecaactivity', 'mod_ose'), 'columns' => $columns,
-        'rows' => $rows];
+    return (new \mod_ose\output\cneca_table($table, $caption))->export_for_template();
 }

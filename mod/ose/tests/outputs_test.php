@@ -891,7 +891,7 @@ final class outputs_test extends \advanced_testcase {
 
         require_once($CFG->dirroot . '/mod/ose/locallib.php');
         $values = [];
-        foreach (ose_cneca_template($table)['rows'] as $row) {
+        foreach ((new \mod_ose\output\cneca_table($table))->export_for_template()['rows'] as $row) {
             foreach ($row['cells'] as $cell) {
                 $values[$cell['key']] = $cell['value'];
             }

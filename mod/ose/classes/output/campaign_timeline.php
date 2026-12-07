@@ -65,8 +65,7 @@ class campaign_timeline implements renderable, templatable {
                 'number' => $index + 1,
                 'label' => get_string('state_' . $state, 'mod_ose'),
                 'description' => get_string('state_' . $state . '_desc', 'mod_ose'),
-                'statuslabel' => get_string($status, 'mod_ose'),
-                'badgeclass' => $class,
+                'badge' => (new status_badge(get_string($status, 'mod_ose'), $class))->export_for_template($output),
                 'current' => $index === $current,
             ];
         }
