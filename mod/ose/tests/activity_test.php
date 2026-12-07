@@ -25,6 +25,7 @@ use mod_ose\local\campaign_manager;
 use mod_ose\local\config\config_manager;
 use mod_ose\local\config\config_validator;
 use mod_ose\local\calc\formula_evaluator;
+use mod_ose\local\connector\activity_connector;
 use mod_ose\local\connector\stage_connector;
 use mod_ose\local\connector\sync_manager;
 use mod_ose\local\connector\these_connector;
@@ -62,6 +63,23 @@ final class activity_test extends \advanced_testcase {
 
     /** @var \stdClass Cours. */
     private $course;
+
+    /** @var \xmldb_table[] Tables temporaires d'un faux module lu par un connecteur. */
+    private $temptables = [];
+
+    /**
+     * Tables temporaires d'un faux module, supprimées en fin de test : Moodle refuse de clore
+     * la connexion tant qu'il en reste.
+     */
+    protected function tearDown(): void {
+        global $DB;
+
+        foreach ($this->temptables as $table) {
+            $DB->get_manager()->drop_table($table);
+        }
+        $this->temptables = [];
+        parent::tearDown();
+    }
 
     /**
      * Campagne en collecte, avec le paramétrage livré.
@@ -392,6 +410,36 @@ final class activity_test extends \advanced_testcase {
     }
 
     /**
+     * Rend le module d'activité lu par un connecteur disponible : le vrai s'il est installé,
+     * sinon un faux module, déclaré à Moodle le temps du test, dont les tables sont créées en
+     * tables temporaires d'après tests/fixtures/fakeplugins. Le connecteur ne lit que ces tables :
+     * le test porte donc sur lui, et non sur le module lu.
+     *
+     * @param activity_connector $connector Connecteur.
+     */
+    private function activity_module(activity_connector $connector): void {
+        global $CFG, $DB;
+
+        if ($connector->is_configured()) {
+            return;
+        }
+        $name = substr($connector->component(), 4);
+        $path = $CFG->dirroot . '/mod/ose/tests/fixtures/fakeplugins/' . $name;
+        // La liste des modules est lue d'abord : sinon, lue après coup, elle effacerait le faux.
+        \core_component::get_plugin_list('mod');
+        $this->add_mocked_plugin('mod', $name, $path);
+        $this->assertSame($path, \core_component::get_component_directory('mod_' . $name));
+        $xmldb = new \xmldb_file($path . '/db/install.xml');
+        $this->assertTrue($xmldb->loadXMLStructure(), implode(' ; ', (array) $xmldb->getStructure()->getAllErrors()));
+        $dbman = $DB->get_manager();
+        foreach ($xmldb->getStructure()->getTables() as $table) {
+            $dbman->create_temp_table($table);
+            $this->temptables[] = $table;
+        }
+        $this->assertTrue($connector->is_configured());
+    }
+
+    /**
      * Activité mod_stage et ses référents.
      *
      * @param string $name Nom (promotion).
@@ -413,13 +461,15 @@ final class activity_test extends \advanced_testcase {
     /**
      * Référents : un instantané sur deux activités donne une ligne par couple ; rejoué sans
      * changement, aucun nouveau lot ; un enseignant sans fiche est signalé.
+     *
+     * Processus séparé : le faux mod_stage déclaré à Moodle ne doit pas survivre au test.
+     *
+     * @runInSeparateProcess
      */
     public function test_stage_connector(): void {
         global $DB;
 
-        if (!(new stage_connector())->is_configured()) {
-            $this->markTestSkipped('mod_stage n\'est pas installé sur ce site de test.');
-        }
+        $this->activity_module(new stage_connector());
         [$agent, $teacher] = $this->agent_with_user('Martin');
         $outsider = $this->getDataGenerator()->create_user(['lastname' => 'Externe', 'firstname' => 'Zoé']);
         $s1 = $this->getDataGenerator()->create_user(['lastname' => 'Élève', 'firstname' => 'Un']);
@@ -516,13 +566,15 @@ final class activity_test extends \advanced_testcase {
     /**
      * Thèses : seules les soutenances de la période et de l'état minimal sont retenues ; un titre
      * confidentiel n'est pas copié ; les membres sans compte sont comptés.
+     *
+     * Processus séparé : le faux mod_these déclaré à Moodle ne doit pas survivre au test.
+     *
+     * @runInSeparateProcess
      */
     public function test_these_connector(): void {
         global $DB;
 
-        if (!(new these_connector())->is_configured()) {
-            $this->markTestSkipped('mod_these n\'est pas installé sur ce site de test.');
-        }
+        $this->activity_module(new these_connector());
         [$agent, $teacher] = $this->agent_with_user('Directeur');
         [, $president] = $this->agent_with_user('President');
         $theseid = $DB->insert_record('these', (object) ['course' => $this->course->id, 'name' => 'Thèses',
