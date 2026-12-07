@@ -820,7 +820,7 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
-     * Référentiels d'activités : mission et affectation, instantanés des référents et des rôles
+     * Référentiels d'activités : mission et affectation, conseil et membre, instantanés des référents et des rôles
      * de thèse, preuve de formation versée sur une ligne.
      *
      * @param \stdClass $ose Instance.
@@ -837,6 +837,17 @@ final class backup_restore_test extends \advanced_testcase {
         $mission = \mod_ose\local\activity\mission_manager::save_mission($campaign, ['label' => 'Tutorat', 'eqtd' => '4',
             'c2points' => '10', 'c2group' => 'G2'], 2);
         \mod_ose\local\activity\mission_manager::assign($campaign, $mission, (int) $agent->id, '', 'Note', 2, '50', '7');
+        $council = \mod_ose\local\activity\council_manager::save_council($campaign, ['name' => 'CA', 'aliases' => 'Conseil'], 2);
+        \mod_ose\local\activity\council_manager::save_member(
+            $campaign,
+            $council,
+            (int) $agent->id,
+            'Membre du GT',
+            make_timestamp(2025, 9, 1),
+            0,
+            'Suppléant',
+            2
+        );
         $now = time();
         $DB->insert_record('ose_referent', (object) ['campaignid' => $campaign->id, 'stageid' => 7, 'stagename' => 'A1',
             'studentid' => 2, 'studentname' => 'Étudiant', 'teacherid' => $agentuser->id, 'teachername' => 'Enseignant',
@@ -872,6 +883,11 @@ final class backup_restore_test extends \advanced_testcase {
         $assignment = $DB->get_record('ose_mission_agent', ['campaignid' => $campaign->id], '*', MUST_EXIST);
         $this->assertEquals([$mission->id, $agent->id], [$assignment->missionid, $assignment->agentid]);
         $this->assertEquals([50, 7], [$assignment->share, $assignment->c2points]);
+        $council = $DB->get_record('ose_council', ['campaignid' => $campaign->id], '*', MUST_EXIST);
+        $this->assertSame(['CA', 'Conseil'], [$council->name, $council->aliases]);
+        $member = $DB->get_record('ose_council_member', ['campaignid' => $campaign->id], '*', MUST_EXIST);
+        $this->assertEquals([$council->id, $agent->id, 'Membre du GT', make_timestamp(2025, 9, 1)], [$member->councilid,
+            $member->agentid, $member->meetingstatus, $member->mandatestart]);
         foreach (['ose_referent', 'ose_thesis_role'] as $table) {
             $row = $DB->get_record($table, ['campaignid' => $campaign->id], '*', MUST_EXIST);
             $this->assertEquals($agent->id, $row->agentid, $table);
@@ -897,7 +913,8 @@ final class backup_restore_test extends \advanced_testcase {
 
         $copy = $DB->get_record('ose', ['course' => $newcourseid], '*', MUST_EXIST);
         $campaign = $DB->get_record('ose_campaign', ['oseid' => $copy->id, 'label' => '2025-2026'], '*', MUST_EXIST);
-        foreach (['ose_mission', 'ose_mission_agent', 'ose_referent', 'ose_thesis_role'] as $table) {
+        $tables = ['ose_mission', 'ose_mission_agent', 'ose_council', 'ose_council_member', 'ose_referent', 'ose_thesis_role'];
+        foreach ($tables as $table) {
             $this->assertSame(0, $DB->count_records($table, ['campaignid' => $campaign->id]), $table);
         }
     }
@@ -922,7 +939,11 @@ final class backup_restore_test extends \advanced_testcase {
         $run = \mod_ose\local\calc\recalc_manager::start((int) $original->id, (int) $agent->id, true);
         $DB->insert_record('ose_recalc_item', (object) ['runid' => $run->id, 'agentid' => $agent->id, 'lineid' => 0,
             'kind' => 'declared', 'mode' => 'realised', 'item' => 'x', 'oldvalue' => null, 'newvalue' => 1, 'payload' => '{}']);
-        $tables = ['ose', 'ose_campaign', 'ose_dept', 'ose_dept_head', 'ose_source_def', 'ose_reopening', 'ose_log', 'ose_agent',
+        $councilid = $DB->insert_record('ose_council', (object) ['campaignid' => $original->id, 'name' => 'CA']);
+        $DB->insert_record('ose_council_member', (object) ['campaignid' => $original->id, 'councilid' => $councilid,
+            'agentid' => $agent->id, 'meetingstatus' => 'Membre du GT']);
+        $tables = ['ose', 'ose_campaign', 'ose_council', 'ose_council_member', 'ose_dept', 'ose_dept_head', 'ose_source_def',
+            'ose_reopening', 'ose_log', 'ose_agent',
             'ose_alias', 'ose_unmatched', 'ose_config', 'ose_config_draft', 'ose_import', 'ose_import_map', 'ose_source_batch',
             'ose_source_line', 'ose_notification', 'ose_mail_template', 'ose_hp_rule', 'ose_connector_state', 'ose_line_reassign',
             'ose_reassign_proposal', ...self::PREFILL_TABLES, 'ose_result', 'ose_recalc_run', 'ose_recalc_item',

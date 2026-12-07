@@ -196,7 +196,7 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
         'record.php' => ['record_edit.php'],
         'plan_admin.php' => ['plan_settings.php'],
         'sources.php' => ['batch.php', 'batch_decide.php', 'source_definitions.php', 'sourcedef_edit.php', 'names.php',
-            'name_resolve.php', 'reassign.php', 'reassign_proposal.php', 'missions.php', 'connector_options.php',
+            'name_resolve.php', 'reassign.php', 'reassign_proposal.php', 'missions.php', 'councils.php', 'connector_options.php',
             'activity_tables.php', 'sources_self.php'],
         'prefill.php' => ['prefill_cases.php', 'prefill_proposals.php', 'prefill_publish.php', 'prefill_agent.php',
             'plan_compare.php'],

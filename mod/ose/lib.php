@@ -115,7 +115,8 @@ function ose_delete_instance($id) {
             'ose_prefill_proposal', 'ose_line', 'ose_line_initial', 'ose_publication', 'ose_line_history', 'ose_declaration',
             'ose_result', 'ose_recalc_run', 'ose_verif_decision', 'ose_verif_line', 'ose_verif_agent', 'ose_confirm_request',
             'ose_arbitration', 'ose_export', 'ose_individual', 'ose_cneca_edition', 'ose_cneca_fix', 'ose_mission_agent',
-            'ose_mission', 'ose_referent', 'ose_thesis_role', 'ose_plan_line', 'ose_plan', 'ose_line_change'];
+            'ose_mission', 'ose_council_member', 'ose_council', 'ose_referent', 'ose_thesis_role', 'ose_plan_line', 'ose_plan',
+            'ose_line_change'];
         $DB->delete_records_select('ose_claim_message', "claimid IN (SELECT id FROM {ose_claim} WHERE campaignid $insql)", $params);
         $DB->delete_records_select('ose_claim', "campaignid $insql", $params);
         foreach ($tables as $table) {

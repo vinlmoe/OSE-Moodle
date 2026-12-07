@@ -172,6 +172,12 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $missionagents = new backup_nested_element('missionagents');
         $missionagent = new backup_nested_element('missionagent', ['id'], ['missionid', 'agentid', 'eqtd', 'share', 'c2points',
             'comment', 'usermodified', 'timecreated', 'timemodified']);
+        $councils = new backup_nested_element('councils');
+        $council = new backup_nested_element('council', ['id'], ['name', 'aliases', 'description', 'sortorder', 'usermodified',
+            'timecreated', 'timemodified']);
+        $councilmembers = new backup_nested_element('councilmembers');
+        $councilmember = new backup_nested_element('councilmember', ['id'], ['councilid', 'agentid', 'meetingstatus',
+            'mandatestart', 'mandateend', 'comment', 'usermodified', 'timecreated', 'timemodified']);
         $plans = new backup_nested_element('plans');
         $plan = new backup_nested_element('plan', ['id'], ['agentid', 'state', 'timesubmitted', 'submittedby', 'timedecided',
             'decidedby', 'timecreated', 'timemodified']);
@@ -267,7 +273,8 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
                 [$verifagents, $verifagent], [$arbitrations, $arbitration], [$veriflines, $verifline],
                 [$verifdecisions, $verifdecision], [$confirmrequests, $confirmrequest], [$individuals, $individual],
                 [$claims, $claim], [$cnecaeditions, $cnecaedition], [$cnecafixes, $cnecafix], [$missions, $mission],
-                [$missionagents, $missionagent], [$referents, $referent], [$thesisroles, $thesisrole], [$plans, $plan],
+                [$missionagents, $missionagent], [$councils, $council], [$councilmembers, $councilmember],
+                [$referents, $referent], [$thesisroles, $thesisrole], [$plans, $plan],
                 [$planlines, $planline], [$linechanges, $linechange], [$results, $result],
                 [$connectorstates, $connectorstate]] as [$wrapper, $element]
         ) {
@@ -339,6 +346,8 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
             $cnecafix->set_source_table('ose_cneca_fix', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $mission->set_source_table('ose_mission', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $missionagent->set_source_table('ose_mission_agent', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $council->set_source_table('ose_council', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $councilmember->set_source_table('ose_council_member', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $referent->set_source_table('ose_referent', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $thesisrole->set_source_table('ose_thesis_role', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $plan->set_source_table('ose_plan', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
@@ -409,6 +418,8 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $cnecafix->annotate_ids('user', 'revokedby');
         $mission->annotate_ids('user', 'usermodified');
         $missionagent->annotate_ids('user', 'usermodified');
+        $council->annotate_ids('user', 'usermodified');
+        $councilmember->annotate_ids('user', 'usermodified');
         foreach ([$referent, $thesisrole] as $element) {
             $element->annotate_ids('user', 'studentid');
             $element->annotate_ids('user', 'teacherid');

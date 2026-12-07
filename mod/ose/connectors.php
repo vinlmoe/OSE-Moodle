@@ -92,6 +92,7 @@ $screens = [
     'stage' => ['options' => 'connector_options.php?connector=stage', 'referents' => 'activity_tables.php?table=referents'],
     'these' => ['options' => 'connector_options.php?connector=these', 'theses' => 'activity_tables.php?table=theses'],
     'missions' => ['missions' => 'missions.php'],
+    'councils' => ['councils' => 'councils.php'],
 ];
 $closed = $campaign->state === \mod_ose\local\campaign_manager::STATE_CLOTUREE;
 

@@ -10,6 +10,32 @@ sans bloquer la mise à jour des sites installés. Il ne date donc pas la versio
 
 ## Non publié
 
+## mod_ose 0.20.0 — 2026-12-07
+
+Version 2026122104, alpha.
+
+### Schéma
+
+- Tables `ose_council` (conseils et instances d'une campagne : intitulé, autres intitulés,
+  description, ordre) et `ose_council_member` (agent, statut en réunion, début et fin du mandat,
+  commentaire ; une inscription par agent et par conseil). Étape de mise à niveau 2026122104.
+
+### Ajouté
+
+- Conseils et élus (`councils.php`, *Administration → Conseils et élus*) : liste des instances
+  et de leurs membres, avec leur statut en réunion et leur mandat. Une réunion préremplie sans
+  statut (relevé de présences S8, groupe de travail S12, composition S7) reçoit celui du mandat
+  que l'agent détient dans l'instance à la date de la réunion ; le diviseur du décompte (B2) est
+  ainsi celui des élus pour les élus, sans qu'aucune règle soit écrite dans le code. Un statut
+  porté par la source l'emporte.
+- Connecteur interne `councils` et type de source C6 : « Verser au préremplissage » crée un lot
+  d'une ligne par membre, croisé avec le calendrier des instances (S6) pour donner une réunion
+  par séance du mandat. Un membre versé n'est plus lu dans la composition déposée (S7).
+- Reprise des conseils et des mandats en cours de la campagne précédente ; suppression d'un
+  conseil après confirmation, inscrite au journal.
+- Sauvegarde et restauration des conseils et de leurs membres ; export et effacement des
+  mandats d'un agent (API Privacy).
+
 ## mod_ose 0.19.0 — 2026-12-07
 
 Version 2026122103, alpha. Schéma inchangé.

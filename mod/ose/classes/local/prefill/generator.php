@@ -154,7 +154,7 @@ class generator {
                 // Le calendrier des instances n'est lu qu'avec leur composition.
                 continue;
             }
-            $stages[] = ['kind' => $type === 'S7' ? 'members' : 'source', 'sourcedefid' => (int) $sourcedefid,
+            $stages[] = ['kind' => in_array($type, ['S7', 'C6'], true) ? 'members' : 'source', 'sourcedefid' => (int) $sourcedefid,
                 'sourcetype' => $type, 'batchid' => (int) $batch->id];
         }
         // Le prévisionnel amont vient après les sources, qui l'emportent, et avant la reprise.
@@ -294,6 +294,13 @@ class generator {
             if ($stage['kind'] === 'members') {
                 $data = (array) json_decode((string) $line->data, true);
                 $instance = line_builder::normalise((string) ($data['instance'] ?? ''));
+                // Un membre que les conseils du module versent déjà n'est pas compté deux fois.
+                if (
+                    $stage['sourcetype'] === 'S7' && $context->has_councils()
+                        && $context->builder->council_member($instance, (int) $line->agentid)
+                ) {
+                    continue;
+                }
                 $items = $context->builder->from_membership($line, (int) $stage['sourcedefid'], $sessions[$instance] ?? [], $agent);
             } else {
                 $items = $context->builder->from_source($line, (int) $stage['sourcedefid'], $agent);

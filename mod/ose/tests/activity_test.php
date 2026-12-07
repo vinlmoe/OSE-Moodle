@@ -639,6 +639,17 @@ final class activity_test extends \advanced_testcase {
         $context = \context_module::instance($this->ose->cmid);
         $mission = mission_manager::save_mission($this->campaign, ['label' => 'Tutorat'], 2);
         mission_manager::assign($this->campaign, $mission, (int) $agent->id, '3', '', 2);
+        $council = \mod_ose\local\activity\council_manager::save_council($this->campaign, ['name' => 'CA'], 2);
+        \mod_ose\local\activity\council_manager::save_member(
+            $this->campaign,
+            $council,
+            (int) $agent->id,
+            'Membre du GT',
+            0,
+            0,
+            '',
+            2
+        );
         $DB->insert_record('ose_referent', (object) ['campaignid' => $this->campaign->id, 'stageid' => 1,
             'stagename' => 'A1', 'studentid' => 2, 'studentname' => 'Étudiant', 'teacherid' => $user->id,
             'teachername' => 'Privé Test', 'agentid' => $agent->id, 'timesnapshot' => time()]);
@@ -656,14 +667,17 @@ final class activity_test extends \advanced_testcase {
         $writer = \core_privacy\local\request\writer::with_context($context);
         $exported = $writer->get_data([get_string('privacy:path:activities', 'mod_ose')]);
         $this->assertCount(1, $exported->missions);
+        $this->assertSame('Membre du GT', $exported->councils[0]['status']);
         $this->assertCount(1, $exported->referents);
         $this->assertNotEmpty($writer->get_files([get_string('privacy:path:proofs', 'mod_ose'), (string) $line->id]));
 
         \mod_ose\privacy\provider::delete_data_for_user($contextlist);
         $this->assertSame(0, $DB->count_records('ose_mission_agent'));
+        $this->assertSame(0, $DB->count_records('ose_council_member'));
         $this->assertSame(0, $DB->count_records('ose_referent'));
         $this->assertSame([], proof::files($context->id, (int) $line->id));
         $this->assertSame(1, $DB->count_records('ose_mission'), 'Le catalogue reste.');
+        $this->assertSame(1, $DB->count_records('ose_council'), 'Le conseil reste.');
     }
 
     /**

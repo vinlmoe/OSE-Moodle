@@ -84,6 +84,7 @@ class behat_mod_ose extends behat_base {
             'exports' => 'exports.php',
             'claims' => 'claims.php',
             'missions' => 'missions.php',
+            'councils' => 'councils.php',
             'shared tables' => 'activity_tables.php',
             'permanent record' => 'record.php',
         ];

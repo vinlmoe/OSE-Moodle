@@ -514,7 +514,7 @@ Les colonnes en gras sont obligatoires.
 | S4 | Thèses et soutenances | **étudiant**, titre, **date**, directeur, président, membres du jury | Chaque rôle renseigné donne une ligne d'encadrement ; plusieurs membres séparés par une virgule |
 | S5 | Encadrements | **agent**, **type d'encadrement**, étudiant, intitulé, date, nombre | Le type est une valeur de la liste du paramétrage |
 | S6 | Calendrier des instances | **instance**, **date**, lieu, **durée** | Une ligne par séance |
-| S7 | Composition des instances et groupes de travail | **instance**, **agent**, statut en réunion, campus | Une ligne par membre |
+| S7 | Composition des instances et groupes de travail | **instance**, **agent**, statut en réunion, campus | Une ligne par membre ; un membre déjà inscrit dans les conseils du module (C6, section 18) n'y est plus lu |
 | S8 | Réunions de département ou de groupe de travail | **réunion**, date, lieu, durée, présents, convoqués, agent, période | Une ligne par réunion avec ses présents ou ses convoqués, ou une ligne par agent avec un cumul sans date |
 | S9 | Offre de formation (coordination) | **module**, année, semestre, **heures étudiantes**, **responsables** | Plusieurs responsables séparés par une virgule |
 | S10 | Lettres de mission | **agent**, **mission**, **eqTD accordés** | — |
@@ -856,11 +856,11 @@ inchangées, elle produit les mêmes lignes.
 |---|---|---|
 | Heures d'enseignement | `COURS_` | séances de l'emploi du temps (C1) retenues et comptées, S1, S2 hors contextes FC |
 | Heures FC / CHELS | `COURS_` | S3 et cours dont le contexte ou le cursus relève de la liste `contextes_fc` |
-| Réunions | `REU_` | calendrier des instances × composition (S6 × S7), S8, S12 |
+| Réunions | `REU_` | calendrier des instances × composition (S6 × S7, S6 × C6), S8, S12 ; statut en réunion donné par les conseils du module quand la source n'en porte pas |
 | Encadrement | `ENC_` | S4, S5 |
 | Coordination | `MOD_` | S9 ; à défaut, coordinations de la campagne précédente absentes de S9 |
 | Organisation de visite | `VIS_` | S11 ; visites de la campagne précédente, « A confirmer » |
-| Missions | `MIS_` | S10 |
+| Missions | `MIS_` | S10, missions du module (C5) |
 | Publications | `PUB_` | connecteur des publications (C2) |
 | Formations, expertises | `FOR_`, `EXP_` | déclaration validée de la campagne précédente |
 
@@ -1612,7 +1612,7 @@ supprime aussi les exports.
 
 ## 18. Référentiels d'activités
 
-Quatre référentiels tenus dans le module alimentent le préremplissage par le même chemin que
+Cinq référentiels tenus dans le module alimentent le préremplissage par le même chemin que
 les autres sources (lot, contrôle, acceptation) ; aucun n'écrit dans une déclaration.
 
 ### Types de formation
@@ -1677,6 +1677,41 @@ total de points, plafond et montant de l'agent, remarques. Les points C2 n'entre
 service ni dans le bilan de paiement des heures. L'enveloppe du jeu 2025-2026 vaut 0 (à saisir)
 et la valeur fixe du point 100 €, marquées « [À CONFIRMER] ».
 
+### Conseils et élus
+
+Le diviseur du décompte d'une réunion dépend du **statut en réunion** de l'agent (barème B2 du
+jeu livré : 2,1 pour un élu ou un membre de groupe de travail, 4,1 sinon). Un relevé de présences
+(S8) ou une liste de groupe de travail (S12) ne dit pas qui est élu : sans liste des élus, ces
+réunions tombaient toutes au diviseur par défaut. La page `councils.php`
+(`mod/ose:managesources`, *Administration → Conseils et élus*) tient cette liste pour la
+campagne :
+
+- **conseils** : intitulé, autres intitulés reconnus (un par ligne ou séparés par des
+  points-virgules, par exemple « CA » pour « Conseil d'administration »), description. Deux
+  conseils ne peuvent porter le même intitulé, casse, accents et espaces ignorés. Supprimer un
+  conseil passe par une page de confirmation qui dit combien de membres partent avec lui ; la
+  suppression est inscrite au journal (`council_deleted`) ;
+- **membres** : agent, statut en réunion (valeur de la liste `statuts_reunion` du paramétrage,
+  contrôlée côté serveur), début et fin du mandat (facultatifs, bornes comprises), commentaire.
+  Un agent n'a qu'une inscription par conseil ; un statut retiré depuis du paramétrage est
+  signalé par un badge.
+
+Au préremplissage, une réunion sans statut (S8, S12, ou composition S7 sans statut) reçoit celui
+du mandat que l'agent détient dans l'instance **à la date de la réunion** (intitulé ou autre
+intitulé du conseil, casse et accents ignorés ; sans date, tout mandat convient). Un statut porté
+par la source l'emporte toujours. Le calcul de l'eqTD reste celui du paramétrage : le module ne
+fait que remplir la valeur de base de la ligne, que l'agent voit et que le validateur peut
+corriger.
+
+« Verser au préremplissage » lance le connecteur interne `councils` (type C6) : un lot avec une
+ligne par membre (instance, statut, dates du mandat), attribuée à l'agent sans rapprochement de
+nom. Comme la composition déposée (S7), il est croisé avec le calendrier des instances (S6) :
+une réunion par séance comprise dans le mandat. Quand un lot C6 est accepté, un membre que la
+composition S7 désigne aussi n'y est plus lu, pour ne pas compter deux fois ses séances.
+« Reprendre la campagne précédente » copie les conseils et les mandats qui courent encore à
+l'ouverture de la campagne, pour les agents retrouvés par leur identité ; les autres sont
+comptés.
+
 ### Référents de stage et thèses
 
 Les connecteurs `stage` (type C3) et `these` (type C4) lisent les tables de StageCompagnon
@@ -1718,9 +1753,9 @@ Les autres modules les lisent :
 ### Sauvegarde et confidentialité des référentiels d'activités
 
 Avec les données utilisateur, la sauvegarde emporte le catalogue des missions et leurs
-affectations (quotes-parts et points RIPEC C2 compris), les instantanés des référents et des thèses et les preuves jointes aux lignes ;
+affectations (quotes-parts et points RIPEC C2 compris), les conseils et leurs membres, les instantanés des référents et des thèses et les preuves jointes aux lignes ;
 les types de formation suivent avec le paramétrage. L'export des données personnelles d'un
-agent comprend ses affectations, ses lignes d'instantané et ses preuves ; leur effacement les
+agent comprend ses affectations, ses mandats de conseil, ses lignes d'instantané et ses preuves ; leur effacement les
 supprime, et l'auteur d'une modification est dissocié.
 
 ## 19. Tests de charge et de design
@@ -1798,7 +1833,7 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/navigation_test.php` | Barre de navigation par rôle et par responsabilité, page courante mise en évidence ; frise des états ; filtres de liste ; boutons d'action et badges |
 | `tests/data_list_test.php` | Listes : tri par défaut, inversé, numérique et ordre naturel des textes, colonne inconnue ou non triable ignorée ; recherche sans casse ni accents, listes déroulantes, valeur inconnue ignorée ; pagination et page au-delà de la dernière ; URL de retour avec filtres, tri et page ; préfixe de deux listes et paramètres de l'autre liste conservés ; rendu des en-têtes triables, messages vide et sans résultat |
 | `tests/output_test.php` | Une classe de rendu par gabarit ; badge et boutons échappés, tiret sans action ; compteurs, aide aux formules, tableau libre de l'extrait ; détail d'un calcul ; carte d'un connecteur et badges de la recherche de réattribution |
-| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions, règles de classement, préremplissage, publications, instantanés, historique des lignes, états des déclarations et vérification (lignes, décisions, demandes, arbitrages), sorties (OSE mis à disposition, réclamations, tableaux CNECA édités) et référentiels d'activités (missions, affectations, instantanés des référents et des thèses, preuves) compris ; campagne clôturée restaurée avec ses résultats et l'état de ses connecteurs, sans cache ; suppression de l'instance |
+| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions, règles de classement, préremplissage, publications, instantanés, historique des lignes, états des déclarations et vérification (lignes, décisions, demandes, arbitrages), sorties (OSE mis à disposition, réclamations, tableaux CNECA édités) et référentiels d'activités (missions, affectations, conseils et membres, instantanés des référents et des thèses, preuves) compris ; campagne clôturée restaurée avec ses résultats et l'état de ses connecteurs, sans cache ; suppression de l'instance |
 | `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant ; auteur d'une règle de classement ; réattributions d'un agent et de leur auteur ; propositions et réponses d'un agent exportées puis dissociées ; déclaration, historique des lignes et résultats d'un agent exportés puis effacés ; vérification d'un agent exportée puis effacée, validateur dissocié ; sorties d'un agent exportées puis effacées avec les PDF édités, auteur d'un export dissocié |
 | `tests/name_matcher_test.php` | Normalisation ; accents, noms composés, particules, ordre inversé, civilités ; nom d'usage court ; nom de famille seul, ambigu ou non ; alias ; co-intervention ; file et propositions ; décision du gestionnaire ; reprise des alias |
 | `tests/calc_interpreter_test.php` | Interpréteur sans règle métier : priorités, virgule décimale, fonctions, tables et défaut, agrégats filtrés et listes ; erreurs non bloquantes (valeurs manquantes, clé absente, division par zéro) et leur position ; trace ; analyse statique (identifiants, types, listes, attributs, agrégats interdits) ; ordre de calcul et référence circulaire ; tentatives d'injection ; profondeur, longueur et nombre d'étapes bornés ; décimaux exacts identiques par entiers et par BCMath ; affichage |
@@ -1843,7 +1878,9 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/annual_extract_test.php` | Extrait annuel HTML autonome (aucune ressource extérieure, contenu déclaré échappé), chiffres identiques à ceux de l'OSE individuel ; logo de l'extrait puis des PDF, SVG admis, fichier non image ignoré ; tableau CNECA en image conforme filigranée au logo, aperçu sans édition avant la mise à disposition, une seule édition par version des chiffres ; archive des enseignants-chercheurs et export « extraits » ; graphiques SVG |
 | `tests/outputs_test.php` | Ventilation CNECA d'un agent fictif couvrant chaque ligne et chaque colonne, sous-totaux, totaux, congés exclus ; « Non classé » et corrections tracées ; édition, code unique, page de vérification muette pour un code inconnu et « modifié » après changement ; PDF CNECA et OSE individuel fidèles à la page ; accès de l'agent à son seul OSE et à son seul tableau, par les pages et par l'adresse des fichiers ; mise à disposition et notifications une fois par version, appel accepté qui rouvre l'agent et retient la clôture ; délai d'appel de 60 jours, appel déposé par le gestionnaire pour le compte de l'agent, rejet, un seul appel par mise à disposition, prolongation motivée, OSE définitif à l'échéance (ni appel, ni prolongation, ni réouverture de la vérification ou de la déclaration, ni republication), clôture refusée puis permise ; fin du délai en jours, en mois à défaut, situation de chaque cas ; extrait et archive CNECA ; export du bilan de 300 agents en tâche ad hoc dans la mémoire par défaut ; tableaux de bord ; charges enregistrées avec le bilan identiques au calcul de chaque agent ; responsable de département : OSE lu après sa mise à disposition, sans congés ni motifs d'arbitrage, pas d'édition conforme, pas de charge « congés » ; une édition conforme par version des chiffres ; export resté en cours au-delà du délai affiché en échec ; mise à disposition en tâche de fond |
 | `tests/behat/outputs.feature` | Un agent ne voit son OSE qu'une fois mis à disposition, le lit et télécharge son PDF ; un gestionnaire consulte le bilan et l'exporte |
+| `tests/council_test.php` | Conseils et membres : intitulé en double (alias, casse) refusé, renommage, statut hors liste et mandat inversé refusés, réinscription sans doublon, suppression journalisée avec ses membres, campagne close ; statut selon l'intitulé ou l'alias et la date, bornes du mandat comprises ; reprise des seuls mandats en cours, rejouée sans doublon ; versement C6 rejoué sans nouveau lot ; préremplissage : réunion S8 sans statut au diviseur des élus dans le mandat et au diviseur par défaut après, membre C6 limité aux séances de son mandat et non compté deux fois avec S7 |
 | `tests/activity_test.php` | Formation obligatoire réalisée dans l'OSE individuel ; preuve de l'agent manquante puis versée ; lot S13 en lignes de formation à preuve versée ; deux affectations de mission en deux lignes préremplies avec leurs eqTD ; quotes-parts (eqTD et points C2 au prorata, valeur saisie prioritaire, quote-part refusée hors de ]0 ; 100], somme au-delà de 100 %), RIPEC C2 (plafond le plus élevé des groupes de l'agent, montant plafonné, enveloppe répartie au prorata des points avec report de ce que les plafonds retiennent, reliquat), export RH, quote-part dans la ligne préremplie ; reprise des missions ; instantané des référents sur deux activités `mod_stage` (faux module de cours et tables temporaires, `tests/fixtures/fakeplugins`), rejoué sans nouveau lot, enseignant sans fiche signalé ; thèses filtrées par période et état minimal, titre confidentiel non copié ; confidentialité ; services web refusés à un tiers |
+| `tests/behat/councils.feature` | Un gestionnaire crée un conseil avec ses autres intitulés, se voit refuser un intitulé en double, inscrit un élu avec son mandat, se voit refuser un mandat inversé, verse au préremplissage ; la suppression d'un conseil passe par une confirmation, annulable, et emporte ses membres |
 | `tests/behat/activities.feature` | Un gestionnaire constitue le catalogue des missions, affecte deux agents (eqTD par défaut et accordé), verse au préremplissage puis rejoue sans nouveau lot ; une mission partagée à 60/40 donne eqTD, points C2 et montant par quote-part, un montant au-delà du plafond G1 est ramené à 18 000 € ; tableaux partagés vides puis onglet des thèses ; un agent ne voit que ses lignes et n'atteint pas les missions |
 
 Les scénarios Behat n'utilisent pas JavaScript, sauf celui marqué `@javascript` dans

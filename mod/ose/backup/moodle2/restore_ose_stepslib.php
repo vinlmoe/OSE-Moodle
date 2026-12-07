@@ -82,6 +82,8 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
                 'ose_cneca_fix' => 'cnecafixes/cnecafix',
                 'ose_mission' => 'missions/mission',
                 'ose_mission_agent' => 'missionagents/missionagent',
+                'ose_council' => 'councils/council',
+                'ose_council_member' => 'councilmembers/councilmember',
                 'ose_referent' => 'referents/referent',
                 'ose_thesis_role' => 'thesisroles/thesisrole',
                 'ose_plan' => 'plans/plan',
@@ -1004,6 +1006,39 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $data->usermodified = $this->mapped_user($data->usermodified);
         if ($data->missionid && $data->agentid) {
             $DB->insert_record('ose_mission_agent', $data);
+        }
+    }
+
+    /**
+     * Conseil ou instance.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_council($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->usermodified = $this->mapped_user($data->usermodified);
+        $this->set_mapping('ose_council', $oldid, $DB->insert_record('ose_council', $data));
+    }
+
+    /**
+     * Membre d'un conseil.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_council_member($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->councilid = (int) $this->get_mappingid('ose_council', $data->councilid, 0);
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->usermodified = $this->mapped_user($data->usermodified);
+        if ($data->councilid && $data->agentid) {
+            $DB->insert_record('ose_council_member', $data);
         }
     }
 

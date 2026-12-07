@@ -47,6 +47,7 @@ class sync_manager {
         'stage' => stage_connector::class,
         'these' => these_connector::class,
         'missions' => missions_connector::class,
+        'councils' => councils_connector::class,
     ];
 
     /** @var connector[] Connecteurs de remplacement, pour les tests. */

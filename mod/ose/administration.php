@@ -54,6 +54,7 @@ $screens = [
     'adminsourcedefs' => ['source_definitions.php', 'mod/ose:managesources'],
     'adminconnectors' => ['connectors.php', 'mod/ose:managesources'],
     'adminmissions' => ['missions.php', 'mod/ose:managesources'],
+    'admincouncils' => ['councils.php', 'mod/ose:managesources'],
     'adminactivitytables' => ['activity_tables.php', 'mod/ose:managesources'],
     'adminemails' => ['notifications.php', 'mod/ose:managecampaign'],
     'journal' => ['journal.php', 'mod/ose:managecampaign'],

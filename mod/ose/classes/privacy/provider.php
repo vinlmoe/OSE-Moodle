@@ -91,6 +91,8 @@ class provider implements
             'ose_cneca_fix' => ['agentid', 'rowid', 'colid', 'reason', 'userid', 'revokedby'],
             'ose_mission' => ['usermodified', 'timemodified'],
             'ose_mission_agent' => ['agentid', 'eqtd', 'share', 'c2points', 'comment', 'usermodified'],
+            'ose_council' => ['usermodified', 'timemodified'],
+            'ose_council_member' => ['agentid', 'meetingstatus', 'mandatestart', 'mandateend', 'comment', 'usermodified'],
             'ose_referent' => ['studentid', 'studentname', 'teacherid', 'teachername', 'agentid', 'timesnapshot'],
             'ose_plan' => ['agentid', 'state', 'timesubmitted', 'submittedby', 'decidedby'],
             'ose_plan_line' => ['agentid', 'data', 'origdata', 'reason', 'decidedby', 'usermodified'],
@@ -190,6 +192,8 @@ class provider implements
             "SELECT c.oseid, t.revokedby AS userid FROM {ose_cneca_fix} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.usermodified AS userid FROM {ose_mission} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.usermodified AS userid FROM {ose_mission_agent} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.usermodified AS userid FROM {ose_council} t JOIN {ose_campaign} c ON c.id = t.campaignid",
+            "SELECT c.oseid, t.usermodified AS userid FROM {ose_council_member} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.studentid AS userid FROM {ose_referent} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.teacherid AS userid FROM {ose_referent} t JOIN {ose_campaign} c ON c.id = t.campaignid",
             "SELECT c.oseid, t.studentid AS userid FROM {ose_thesis_role} t JOIN {ose_campaign} c ON c.id = t.campaignid",
@@ -614,7 +618,7 @@ class provider implements
     }
 
     /**
-     * Ses missions, ses référents de stage et ses rôles de thèse (comme enseignant ou comme
+     * Ses missions, ses conseils, ses référents de stage et ses rôles de thèse (comme enseignant ou comme
      * étudiant).
      *
      * @param int $oseid Instance.
@@ -636,6 +640,20 @@ class provider implements
         foreach ($DB->get_records_sql($sql, $params) as $row) {
             $activities['missions'][] = ['campaign' => $row->label, 'mission' => $row->mission, 'eqtd' => $row->eqtd,
                 'share' => $row->share, 'c2points' => $row->c2points, 'comment' => $row->comment];
+        }
+        // Les conseils où il siège, avec son statut et son mandat.
+        $sql = "SELECT t.*, m.name AS council, c.label
+                  FROM {ose_council_member} t
+                  JOIN {ose_council} m ON m.id = t.councilid
+                  JOIN {ose_agent} a ON a.id = t.agentid
+                  JOIN {ose_campaign} c ON c.id = t.campaignid
+                 WHERE c.oseid = :oseid AND a.userid = :userid
+              ORDER BY t.id";
+        foreach ($DB->get_records_sql($sql, $params) as $row) {
+            $activities['councils'][] = ['campaign' => $row->label, 'council' => $row->council,
+                'status' => $row->meetingstatus,
+                'start' => $row->mandatestart ? transform::date($row->mandatestart) : '',
+                'end' => $row->mandateend ? transform::date($row->mandateend) : '', 'comment' => $row->comment];
         }
         // Son prévisionnel amont, ligne à ligne, avec les décisions de la direction.
         $sql = "SELECT t.*, c.label
@@ -857,7 +875,8 @@ class provider implements
             "agentid IN (SELECT a.id FROM {ose_agent} a WHERE a.$agentsql)",
             $campparams + $userparams
         );
-        // Ses preuves de formation partent avec ses lignes ; ses affectations de mission avec sa fiche.
+        // Ses preuves de formation partent avec ses lignes ; ses affectations de mission et
+        // ses mandats de conseil avec sa fiche.
         $context = self::module_context($oseid);
         if ($context) {
             $lineids = $DB->get_fieldset_select(
@@ -875,11 +894,13 @@ class provider implements
                 );
             }
         }
-        $DB->delete_records_select(
-            'ose_mission_agent',
-            "agentid IN (SELECT a.id FROM {ose_agent} a WHERE a.$agentsql)",
-            $campparams + $userparams
-        );
+        foreach (['ose_mission_agent', 'ose_council_member'] as $table) {
+            $DB->delete_records_select(
+                $table,
+                "agentid IN (SELECT a.id FROM {ose_agent} a WHERE a.$agentsql)",
+                $campparams + $userparams
+            );
+        }
         // Les instantanés qui le nomment, comme enseignant ou comme étudiant : effacés.
         foreach (['ose_referent', 'ose_thesis_role'] as $table) {
             foreach (['studentid', 'teacherid'] as $field) {
@@ -927,7 +948,8 @@ class provider implements
 
         // Ce qu'il a fait comme gestionnaire : dissocié.
         [$modsql, $modparams] = $who('usermodified');
-        foreach (['ose_agent', 'ose_alias', 'ose_config', 'ose_mission', 'ose_mission_agent'] as $table) {
+        $tables = ['ose_agent', 'ose_alias', 'ose_config', 'ose_mission', 'ose_mission_agent', 'ose_council', 'ose_council_member'];
+        foreach ($tables as $table) {
             $DB->set_field_select($table, 'usermodified', 0, "campaignid $campsql AND $modsql", $campparams + $modparams);
         }
         $DB->set_field_select('ose_line', 'usermodified', 0, "campaignid $campsql AND $modsql", $campparams + $modparams);
