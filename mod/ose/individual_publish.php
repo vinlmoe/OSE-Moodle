@@ -57,6 +57,18 @@ if (!in_array($campaign->state, individual::STATES, true)) {
 }
 $agents = individual::publishable((int) $campaign->id, $deptid);
 if ($confirm && confirm_sesskey()) {
+    // Au-delà du seuil des traitements différés, le calcul de chaque agent dépasserait la durée
+    // d'une requête : la mise à disposition est confiée à une tâche.
+    $threshold = (int) ((new \mod_ose\local\prefill\settings((int) $campaign->id))->number('seuil_export_differe') ?? 0);
+    if ($threshold > 0 && count($agents) > $threshold) {
+        \mod_ose\task\publish_individuals::queue($campaign, $deptid, (int) $USER->id);
+        redirect(
+            $returnurl,
+            get_string('individualpublishqueued', 'mod_ose', count($agents)),
+            null,
+            \core\output\notification::NOTIFY_INFO
+        );
+    }
     $count = individual::publish($campaign, $agents, (int) $USER->id);
     \mod_ose\local\notification\mailer::send_pending((int) $campaign->id);
     redirect($returnurl, get_string('individualpublished', 'mod_ose', $count), null, \core\output\notification::NOTIFY_SUCCESS);

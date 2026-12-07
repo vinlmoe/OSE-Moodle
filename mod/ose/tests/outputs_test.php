@@ -51,6 +51,7 @@ use mod_ose\local\verification\verification_manager;
  * @covers    \mod_ose\local\output\dashboard
  * @covers    \mod_ose\pdf\ose_pdf
  * @covers    \mod_ose\pdf\cneca_pdf
+ * @covers    \mod_ose\task\publish_individuals
  */
 final class outputs_test extends \advanced_testcase {
     /** @var \mod_ose_generator Générateur. */
@@ -645,6 +646,45 @@ final class outputs_test extends \advanced_testcase {
         $campaign->state = campaign_manager::STATE_VERIFICATION;
         $this->expectException(\moodle_exception::class);
         individual::publish($campaign, [$agent], 2);
+    }
+
+    /**
+     * Mise à disposition en tâche de fond : une seule tâche pour deux demandes identiques ; la
+     * tâche relancée ne republie rien ; une campagne clôturée entre-temps n'est pas touchée.
+     */
+    public function test_publish_in_background(): void {
+        global $DB;
+
+        $this->redirectMessages();
+        $user = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        [$agent] = $this->cneca_agent(['userid' => $user->id]);
+        \mod_ose\task\publish_individuals::queue($this->campaign, 0, 2);
+        \mod_ose\task\publish_individuals::queue($this->campaign, 0, 2);
+        $this->assertSame(1, $DB->count_records('task_adhoc', ['classname' => '\\mod_ose\\task\\publish_individuals']));
+
+        ob_start();
+        $this->runAdhocTasks(\mod_ose\task\publish_individuals::class);
+        ob_end_clean();
+        $this->assertNotNull(individual::published((int) $this->campaign->id, (int) $agent->id));
+        $this->assertSame(1, $DB->count_records('ose_individual', ['agentid' => $agent->id]));
+        $this->assertSame(1, $DB->count_records('ose_notification', ['type' => 'individual', 'userid' => $user->id]));
+
+        // Reprise après une panne : la même tâche ne refait rien.
+        \mod_ose\task\publish_individuals::queue($this->campaign, 0, 2);
+        ob_start();
+        $this->runAdhocTasks(\mod_ose\task\publish_individuals::class);
+        ob_end_clean();
+        $this->assertSame(1, $DB->count_records('ose_individual', ['agentid' => $agent->id]));
+
+        // Campagne clôturée avant le passage de la tâche : rien n'est publié, rien n'échoue.
+        [$other] = $this->cneca_agent();
+        \mod_ose\task\publish_individuals::queue($this->campaign, 0, 2);
+        $DB->set_field('ose_campaign', 'state', campaign_manager::STATE_CLOTUREE, ['id' => $this->campaign->id]);
+        ob_start();
+        $this->runAdhocTasks(\mod_ose\task\publish_individuals::class);
+        ob_end_clean();
+        $this->assertNull(individual::published((int) $this->campaign->id, (int) $other->id));
+        $this->assertSame(0, $DB->count_records('task_adhoc', ['classname' => '\\mod_ose\\task\\publish_individuals']));
     }
 
     /**
