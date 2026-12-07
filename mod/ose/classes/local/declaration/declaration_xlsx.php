@@ -60,6 +60,15 @@ class declaration_xlsx {
     }
 
     /**
+     * Nom de la feuille des paramètres lus par les formules d'eqTD.
+     *
+     * @return string
+     */
+    public static function parameters_title(): string {
+        return \core_text::substr(get_string('xlsxparameters', 'mod_ose'), 0, self::SHEET_TITLE_MAX);
+    }
+
+    /**
      * Intitulés des colonnes calculées.
      *
      * @return string[]
@@ -84,9 +93,19 @@ class declaration_xlsx {
         $statuses = [line_rules::STATUS_OK => get_string('linestatus_ok', 'mod_ose'),
             line_rules::STATUS_TOCONFIRM => get_string('linestatus_toconfirm', 'mod_ose'),
             line_rules::STATUS_INCOMPLETE => get_string('linestatus_incomplete', 'mod_ose')];
+        $formulas = new \mod_ose\local\calc\excel_formula($settings, self::parameters_title());
         foreach ($settings->rubrics() as $rubricid => $rubric) {
             if (in_array($rubricid, $hidden, true)) {
                 continue;
+            }
+            // Colonne de chaque champ : l'eqTD est une formule qui les lit.
+            $letters = [];
+            $numeric = [];
+            foreach (array_values($rubric['fields']) as $index => $field) {
+                $letters[$field['id']] = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($index + 2);
+                if ($field['type'] === 'number') {
+                    $numeric[] = $field['id'];
+                }
             }
             $sheet = $workbook->createSheet();
             $sheet->setTitle(self::sheet_title($rubric));
@@ -104,14 +123,21 @@ class declaration_xlsx {
                 $sheet->setCellValueExplicit([$col++, $row], $line->ref, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
                 foreach ($rubric['fields'] as $field) {
                     $value = $data[$field['id']];
-                    if ($field['type'] === 'number' && is_numeric($value)) {
-                        $sheet->setCellValue([$col++, $row], (float) $value);
+                    $number = $field['type'] === 'number' ? \mod_ose\local\config\config_manager::scalar($value) : null;
+                    if (is_int($number) || is_float($number)) {
+                        // Un nombre, même enregistré avec une virgule : la formule d'eqTD le lit.
+                        $sheet->setCellValue([$col++, $row], (float) $number);
                     } else {
                         // Tout le reste en texte : une date reste « AAAA-MM-JJ », un code reste un code.
                         $sheet->setCellValueExplicit([$col++, $row], $value, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
                     }
                 }
-                $sheet->setCellValue([$col++, $row], $line->eqtd === null ? '' : round((float) $line->eqtd, 4));
+                $formula = $formulas->line($rubricid, $data, $agent, $letters, $numeric, $row, $line->eqtd);
+                if ($formula !== null) {
+                    $sheet->setCellValueExplicit([$col++, $row], $formula, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_FORMULA);
+                } else {
+                    $sheet->setCellValue([$col++, $row], $line->eqtd === null ? '' : round((float) $line->eqtd, 4));
+                }
                 $sheet->setCellValue([$col, $row], $statuses[$line->status] ?? $line->status);
                 $row++;
             }
@@ -120,8 +146,26 @@ class declaration_xlsx {
                 $sheet->getColumnDimensionByColumn($col)->setAutoSize(true);
             }
         }
-        if ($workbook->getSheetCount() === 0) {
-            $workbook->createSheet();
+        // Paramètres lus par les formules, en dernière feuille : changer un coefficient y
+        // recalcule le classeur.
+        $sheet = $workbook->createSheet();
+        $sheet->setTitle(self::parameters_title());
+        foreach ($formulas->parameter_rows() as $index => $cells) {
+            foreach (array_values($cells) as $col => $value) {
+                if (is_string($value)) {
+                    $sheet->setCellValueExplicit(
+                        [$col + 1, $index + 1],
+                        $value,
+                        \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING
+                    );
+                } else if ($value !== null) {
+                    $sheet->setCellValue([$col + 1, $index + 1], $value);
+                }
+            }
+        }
+        $sheet->getStyle('1:1')->getFont()->setBold(true);
+        foreach (range(1, 3) as $col) {
+            $sheet->getColumnDimensionByColumn($col)->setAutoSize(true);
         }
         $workbook->setActiveSheetIndex(0);
         return $workbook;
@@ -195,6 +239,10 @@ class declaration_xlsx {
                 continue;
             }
             $rubricid = $bytitle[\core_text::strtolower(trim($title))] ?? null;
+            if ($rubricid === null && \core_text::strtolower(trim($title)) === \core_text::strtolower(self::parameters_title())) {
+                // Feuille des paramètres des formules : rien à importer.
+                continue;
+            }
             if ($rubricid === null) {
                 $result['errors'][] = get_string('xlsxunknownsheet', 'mod_ose', s($title));
                 continue;
@@ -290,8 +338,9 @@ class declaration_xlsx {
         $current = $settings->fields($rubricid, (array) json_decode((string) $line->data, true));
         $diffs = [];
         foreach ($values as $fieldid => $value) {
-            $normalised = $this->rules->normalise($settings->field($rubricid, $fieldid), $value)[0];
-            if ($normalised !== $current[$fieldid]) {
+            $field = $settings->field($rubricid, $fieldid);
+            // Une valeur enregistrée sous une autre écriture (« 2,1 » pour 2.1) n'est pas un écart.
+            if ($this->rules->normalise($field, $value)[0] !== $this->rules->normalise($field, (string) $current[$fieldid])[0]) {
                 $diffs[$fieldid] = [$current[$fieldid], $value];
             }
         }

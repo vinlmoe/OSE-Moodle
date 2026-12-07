@@ -18,6 +18,8 @@ namespace mod_ose\local\output;
 
 use mod_ose\local\calc\campaign_calculator;
 use mod_ose\local\calc\decimal;
+use mod_ose\local\calc\excel_formula;
+use mod_ose\local\declaration\declaration_xlsx;
 use mod_ose\local\prefill\settings;
 use mod_ose\local\verification\vocabulary as verif;
 
@@ -51,6 +53,12 @@ class bilan_xlsx {
 
     /** @var bool Le demandeur a droit aux congés et aux motifs d'arbitrage. */
     private $sensitive;
+
+    /** @var excel_formula Formules d'eqTD des feuilles de détail. */
+    private $formulas;
+
+    /** @var int[] Dernière ligne écrite de chaque feuille de détail (en-tête en ligne 1). */
+    private $sheetrows = [];
 
     /**
      * Constructeur.
@@ -132,8 +140,10 @@ class bilan_xlsx {
             'outside' => [get_string('bilansheet_outside', 'mod_ose'), $this->detail_header($identity)],
         ];
         $files = [];
+        $this->formulas = new excel_formula($this->settings, declaration_xlsx::parameters_title());
         foreach (array_keys($sheets) as $key) {
             $files[$key] = fopen('php://temp/maxmemory:1048576', 'w+');
+            $this->sheetrows[$key] = 1;
         }
         foreach ($this->rows as $row) {
             $output = agent_output::compute($this->calculator, $row->agent);
@@ -147,6 +157,13 @@ class bilan_xlsx {
                 $xlsx->row((array) json_decode($line, true));
             }
             fclose($files[$key]);
+        }
+
+        // Paramètres lus par les formules d'eqTD du détail.
+        $parameters = $this->formulas->parameter_rows();
+        $xlsx->sheet($this->formulas->sheet(), array_shift($parameters));
+        foreach ($parameters as $values) {
+            $xlsx->row($values);
         }
         $xlsx->close();
     }
@@ -181,9 +198,10 @@ class bilan_xlsx {
      * @param \stdClass $line Ligne.
      * @param decimal|null $eqtd eqTD montré.
      * @param string $validation Validation.
+     * @param int $row Ligne de la feuille où elle sera écrite.
      * @return array
      */
-    private function detail_row(agent_output $output, \stdClass $line, ?decimal $eqtd, string $validation): array {
+    private function detail_row(agent_output $output, \stdClass $line, ?decimal $eqtd, string $validation, int $row): array {
         $settings = $this->settings;
         $field = static function (string $variable) use ($settings, $line): string {
             $id = $settings->text($variable);
@@ -194,9 +212,31 @@ class bilan_xlsx {
         if ($line->reason !== '') {
             $comment = trim($comment . ($comment !== '' ? ' — ' : '') . $line->reason);
         }
+        // L'eqTD est la formule de la rubrique quand elle redonne la valeur montrée : elle lit les
+        // colonnes du cursus au nombre d'heures déclarées, les autres champs y sont des valeurs.
+        $columns = [];
+        $letters = ['champ_cursus' => 'G', 'champ_module' => 'H', 'champ_intitule' => 'I', 'champ_type_heure' => 'J'];
+        foreach ($letters as $variable => $letter) {
+            if ($settings->text($variable) !== '') {
+                $columns[$settings->text($variable)] = $letter;
+            }
+        }
+        if ($base !== '') {
+            $columns[$base] = 'K';
+        }
+        $formula = $eqtd !== null ? $this->formulas->line(
+            (string) $line->rubric,
+            (array) $line->data,
+            $output->agent,
+            $columns,
+            $base !== '' ? [$base] : [],
+            $row,
+            $eqtd
+        ) : null;
         return array_merge($this->identity($output->agent), [$line->ref, $line->rubric, $field('champ_cursus'),
             $field('champ_module'), $field('champ_intitule'), $field('champ_type_heure'),
-            $base !== '' ? self::number($line->data[$base] ?? null) : null, $eqtd, $validation, $comment]);
+            $base !== '' ? self::number($line->data[$base] ?? null) : null, $formula !== null ? ['formula' => $formula] : $eqtd,
+            $validation, $comment]);
     }
 
     /**
@@ -206,18 +246,19 @@ class bilan_xlsx {
      * @param resource[] $files Feuille => fichier temporaire (une ligne JSON par ligne).
      */
     private function agent_sheets(agent_output $output, array $files): void {
-        $put = static function ($file, array $values): void {
+        $put = function (string $key, array $values) use ($files): void {
             $values = array_map(static function ($value) {
                 return $value instanceof decimal ? round($value->to_float(), 4) : $value;
             }, $values);
-            fwrite($file, json_encode($values, JSON_UNESCAPED_UNICODE) . "\n");
+            fwrite($files[$key], json_encode($values, JSON_UNESCAPED_UNICODE) . "\n");
+            $this->sheetrows[$key]++;
         };
         $typefield = $this->settings->text('champ_type_heure');
         $hours = [];
         $categories = [];
         foreach ($output->retained() as $line) {
             [$label] = $output->status_label($line);
-            $put($files['detail'], $this->detail_row($output, $line, $line->eqtd, $label));
+            $put('detail', $this->detail_row($output, $line, $line->eqtd, $label, $this->sheetrows['detail'] + 1));
             $type = $typefield !== '' ? (string) ($line->data[$typefield] ?? '') : '';
             $base = (string) ($this->settings->rubric($line->rubric)['base'] ?? '');
             if ($type !== '') {
@@ -228,33 +269,35 @@ class bilan_xlsx {
             $category = $line->category !== '' ? $line->category : verif::CATEGORY_SSP;
             $categories[$category] = ($categories[$category] ?? decimal::zero())->add($line->eqtd);
             if ($line->category === verif::CATEGORY_OUTSIDE) {
-                $put($files['outside'], $this->detail_row($output, $line, $line->eqtd, $label));
+                $put('outside', $this->detail_row($output, $line, $line->eqtd, $label, $this->sheetrows['outside'] + 1));
             }
         }
         foreach ($output->not_counted() as $line) {
             if (in_array($line->status, verif::PENDING, true) || $line->excluded) {
-                $put($files['pending'], $this->detail_row(
+                $put('pending', $this->detail_row(
                     $output,
                     $line,
                     $line->lineeqtd ?? $line->declaredeqtd,
-                    $output->not_counted_reason($line)
+                    $output->not_counted_reason($line),
+                    $this->sheetrows['pending'] + 1
                 ));
             }
             if ($line->category === verif::CATEGORY_OUTSIDE) {
-                $put($files['outside'], $this->detail_row(
+                $put('outside', $this->detail_row(
                     $output,
                     $line,
                     $line->lineeqtd ?? $line->declaredeqtd,
-                    $output->not_counted_reason($line)
+                    $output->not_counted_reason($line),
+                    $this->sheetrows['outside'] + 1
                 ));
             }
         }
         ksort($hours);
         foreach ($hours as $type => [$sum, $eqtd]) {
-            $put($files['hours'], array_merge($this->identity($output->agent), [$type, $sum, $eqtd]));
+            $put('hours', array_merge($this->identity($output->agent), [$type, $sum, $eqtd]));
         }
         foreach ($categories as $category => $eqtd) {
-            $put($files['category'], array_merge(
+            $put('category', array_merge(
                 $this->identity($output->agent),
                 [get_string('verifcategory_' . $category, 'mod_ose'), $eqtd]
             ));
