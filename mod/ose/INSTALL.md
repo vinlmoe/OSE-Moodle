@@ -1860,7 +1860,7 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/pending_actions_test.php` | Actions en attente du gestionnaire dans l'ordre de priorité, bornées par ses capabilities |
 | `tests/behat/record.feature` | Un agent déclare une expertise, le gestionnaire la valide après confirmation, l'agent ne peut plus la modifier, le gestionnaire la supprime puis la rétablit |
 | `tests/spreadsheet_text_test.php` | Textes libres des exports : préfixés d'une apostrophe dans les exports dataformat, écrits comme texte dans les classeurs xlsx en flux ; nombres inchangés |
-| `tests/lang_test.php` | Chaînes françaises et anglaises : mêmes clés, même ordre, mêmes variables ; chaque état a ses libellés |
+| `tests/lang_test.php` | Chaînes françaises et anglaises : mêmes clés, même ordre, mêmes variables ; chaque état a ses libellés ; chaque action écrite au journal a son libellé |
 | `tests/behat/campaign.feature` | Un gestionnaire crée une campagne, l'ouvre en collecte puis la ramène en préparation ; chaque rôle arrive sur sa page et ne voit que ce qui le concerne |
 | `tests/behat/parameters.feature` | Un gestionnaire modifie un coefficient et une formule (une formule fautive est refusée), utilise le banc d'essai, lance la simulation, enregistre ; la version précédente reste consultable ; chargement du jeu livré et import JSON ; un agent voit sa situation et pas le paramétrage |
 | `tests/behat/referentials.feature` | Département et affectation d'un agent ; import du SLE et rapprochement ; correspondance des colonnes saisie puis mémorisée ; rapprochement d'un nom et alias ; import sans fichier refusé ; le responsable d'un département lit ses collègues et eux seuls |

@@ -1,0 +1,784 @@
+% Guide du paramétrage et de la conduite d'une campagne : gestionnaire, RH, administrateurs.
+% Compilation : latexmk -pdf guide-parametrage.tex (ou pdflatex deux fois).
+\documentclass[11pt,a4paper]{article}
+\newcommand{\titreguide}{Guide du paramétrage et de la campagne}
+\newcommand{\versionguide}{1.0}
+\newcommand{\dateguide}{8 décembre 2026}
+\newcommand{\versionose}{0.20.1}
+\usepackage{guide-commun}
+
+\begin{document}
+
+\pagedegarde{Pour les gestionnaires, la RH et les administrateurs du module}{par-01-campagne.jpg}
+
+\section*{Historique des versions}
+\begin{tabularx}{\linewidth}{@{}llX@{}}
+  \toprule
+  Version & Date & Modifications \\
+  \midrule
+  1.0 & 8 décembre 2026 & Première version, pour \texttt{mod\_ose} 0.20.1. \\
+  \bottomrule
+\end{tabularx}
+
+\tableofcontents
+\newpage
+
+\section{À qui s'adresse ce guide}
+
+Ce guide s'adresse au gestionnaire (directeur de l'enseignement, validateur), à la RH et aux
+administrateurs de Moodle. Il suit une campagne de bout en bout : mise en place, référentiels,
+paramétrage des calculs, collecte des sources, préremplissage et publication, vérification et
+arbitrages, sorties, clôture, nouvelle campagne.
+
+La procédure technique (installation, capacités, tâches planifiées, sauvegarde) est décrite dans
+\texttt{mod/ose/INSTALL.md}. Les agents ont leur propre guide, les déposants et responsables de
+département aussi.
+
+\begin{astuce}
+Les captures de ce guide viennent d'un site de démonstration. Les noms, les départements et les
+chiffres sont fictifs.
+\end{astuce}
+
+\section{Mise en place}
+
+\subsection{Le cours et l'activité}
+
+\begin{enumerate}
+  \item Créez un cours réservé aux OSE, invisible des étudiants.
+  \item Ajoutez-y une seule activité \chemin{OSE}. Elle contiendra toutes les campagnes
+  successives : ne créez pas une activité par année.
+  \item Inscrivez les personnes avec les rôles du tableau ci-dessous.
+\end{enumerate}
+
+\subsection{Les rôles}
+
+Le module n'utilise que les rôles standard de Moodle.
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}llX@{}}
+  \toprule
+  Rôle Moodle & Rôle fonctionnel & Droits dans l'activité \\
+  \midrule
+  Étudiant & Agent & Sa déclaration ; ses dépôts ; son département s'il en est
+  responsable. \\
+  Enseignant non éditeur & Direction & Tableaux de bord, lecture des déclarations,
+  exports. \\
+  Enseignant & Gestionnaire, validateur, RH & Campagnes, paramétrage, sources,
+  préremplissage, vérification, données RH, exports. \\
+  Manager & Administration & Tous les droits sur l'activité. \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+
+Déposer une source et suivre un département ne sont pas des rôles : ce sont des
+responsabilités que vous donnez dans l'administration du module (sources attendues,
+départements), sans toucher aux rôles Moodle.
+
+\begin{attention}
+Si la RH ne doit pas avoir tous les droits du gestionnaire, réglez-le par une dérogation de
+permissions sur l'activité, comme l'explique \texttt{INSTALL.md}.
+\end{attention}
+
+\subsection{Le fuseau horaire}
+
+Les dates d'une campagne sont des jours. Imposez le fuseau horaire du site
+(réglage \chemin{Imposer un fuseau horaire} de l'administration du site, \texttt{forcetimezone}) : sinon,
+une échéance peut tomber la veille pour un utilisateur d'un autre fuseau.
+
+\section{Suivre une campagne}
+
+\begin{enumerate}
+  \item Ouvrez l'activité.
+\end{enumerate}
+
+Vous arrivez sur \chemin{Suivi de la campagne} (figure~\ref{fig:par-01-campagne.jpg}). La page
+montre :
+\begin{itemize}
+  \item la frise des sept étapes, avec l'étape en cours ;
+  \item les boutons de passage à l'étape suivante ou de retour ;
+  \item les échéances ;
+  \item vos actions en attente, la plus pressante d'abord ;
+  \item les compteurs : sources attendues et reçues, déclarations publiées, soumises,
+  validées ;
+  \item l'état du prévisionnel ;
+  \item la liste de toutes les campagnes.
+\end{itemize}
+
+\capture{par-01-campagne.jpg}{Le suivi de la campagne, pendant la collecte des sources.}
+
+\subsection{Changer d'étape}
+
+\begin{enumerate}
+  \item Cliquez sur \bouton{Passer à l'étape « \dots »}.
+  \item Lisez la page de confirmation : elle dit ce que le passage déclenche.
+  \item Cliquez sur \bouton{Confirmer le changement d'état}.
+\end{enumerate}
+
+Un retour en arrière exige un motif, consigné au journal.
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lXl@{}}
+  \toprule
+  Étape & Ce qui s'y passe & Retour vers \\
+  \midrule
+  \statut{Préparation} & Référentiels et barèmes en cours de réglage & -- \\
+  \statut{Collecte des sources} & Dépôts ouverts, synchronisations actives & Préparation \\
+  \statut{Contrôle} & Collecte fermée ; préremplissage généré et relu & Collecte \\
+  \statut{Déclaration} & Les agents corrigent et soumettent & Contrôle \\
+  \statut{Vérification} & Vous vérifiez et décidez & Déclaration \\
+  \statut{Validée} & OSE individuels et bilan de paiement & Vérification \\
+  \statut{Clôturée} & Lecture seule définitive & aucun \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{attention}
+Une seule campagne peut se trouver entre la collecte et la vérification à un instant donné. Le
+retour de \statut{Déclaration} à \statut{Contrôle} n'est possible que tant qu'aucune
+déclaration n'est soumise.
+\end{attention}
+
+\subsection{L'administration}
+
+\begin{enumerate}
+  \item Cliquez sur \bouton{Administration}, le dernier bouton de la barre.
+\end{enumerate}
+
+La page sommaire mène à tous les écrans de réglage (figure~\ref{fig:par-02-administration.jpg}).
+
+\capture{par-02-administration.jpg}{La page sommaire de l'administration.}
+
+\section{Créer une campagne}\label{sec:nouvelle}
+
+\begin{enumerate}
+  \item Dans \chemin{Administration}, cliquez sur \bouton{Nouvelle campagne}.
+  \item Étape 1, \emph{Libellé et dates} : saisissez le libellé (par exemple
+  \og 2026-2027 \fg{}) et les bornes de l'année universitaire (figure~\ref{fig:par-03-nouvelle-campagne.jpg}).
+  \item Étape 2, \emph{Barèmes et listes} : choisissez la campagne à reprendre ; ses barèmes et
+  ses listes de valeurs sont copiés.
+  \item Étape 3, \emph{Référentiels} : cochez les référentiels à reprendre.
+  \item Étape 4, \emph{Données d'amorçage} : cochez les données de l'année précédente à
+  reprendre ; elles seront toutes marquées \og A confirmer \fg{}.
+  \item Terminez l'assistant.
+\end{enumerate}
+
+\capture{par-03-nouvelle-campagne.jpg}{L'assistant de création d'une campagne, étape 1.}
+
+Fixez ensuite les échéances (sources, déclarations, vérification) par \bouton{Modifier le
+libellé et les dates}, sur la page de suivi.
+
+\begin{astuce}
+Pour une première campagne, il n'y a rien à reprendre. La page \chemin{Paramétrage des calculs}
+proposera alors de charger le jeu de paramètres livré \og 2025-2026 \fg{}.
+\end{astuce}
+
+\section{Les référentiels}
+
+\subsection{Les agents}
+
+\begin{enumerate}
+  \item Dans \chemin{Administration}, cliquez sur \bouton{Agents}.
+  \item Cliquez sur \bouton{Importer la liste des enseignants}, puis sur \bouton{Importer le
+  SLE}.
+  \item Pour chaque import, téléchargez le gabarit, remplissez-le, déposez-le.
+  \item Lisez l'aperçu, ligne par ligne, puis confirmez.
+  \item Ouvrez \bouton{Rapprochement liste des enseignants $\leftrightarrow$ SLE} et traitez les écarts.
+\end{enumerate}
+
+La liste donne, pour chaque agent, son statut, son campus, son département, sa quotité et ses
+congés (figure~\ref{fig:par-04-agents.jpg}). \bouton{Modifier} ouvre sa fiche.
+
+\capture{par-04-agents.jpg}{La liste des agents de la campagne.}
+
+\begin{attention}
+Les dates de congé et d'arrêt maladie sont des données sensibles. Elles ne sont montrées ni aux
+responsables de département ni à la direction.
+\end{attention}
+
+\subsection{Les départements}
+
+\begin{enumerate}
+  \item Cliquez sur \bouton{Départements}.
+  \item Cliquez sur \bouton{Ajouter un département}, ou sur \bouton{Modifier} pour un
+  département existant.
+  \item Saisissez son nom et son campus.
+  \item Désignez ses responsables.
+  \item Enregistrez.
+\end{enumerate}
+
+Un responsable lit les déclarations de son département, et d'elles seules
+(figure~\ref{fig:par-05-departements.jpg}).
+
+\capture{par-05-departements.jpg}{Les départements et leurs responsables.}
+
+\subsection{Missions, conseils et élus}
+
+Deux référentiels alimentent directement le préremplissage :
+\begin{itemize}
+  \item \chemin{Missions} : le catalogue des missions, leur eqTD, et le tableau missions ×
+  agents avec la quote-part de chacun (figure~\ref{fig:par-16-missions.jpg}) ;
+  \item \chemin{Conseils et élus} : les instances, leurs membres, le statut en réunion et les
+  dates du mandat (figure~\ref{fig:par-17-conseils.jpg}).
+\end{itemize}
+
+\capture{par-16-missions.jpg}{Le catalogue des missions et le tableau missions × agents.}
+
+\capture{par-17-conseils.jpg}{Les conseils et leurs membres.}
+
+Le statut en réunion fixe le diviseur du décompte d'une réunion (règle B2). Une réunion
+préremplie sans statut reçoit celui du mandat que l'agent détient dans l'instance à la date de
+la réunion. Pour l'un et l'autre :
+\begin{enumerate}
+  \item Saisissez ou mettez à jour les lignes.
+  \item Cliquez sur \bouton{Verser au préremplissage}.
+\end{enumerate}
+\bouton{Reprendre la campagne précédente} recopie le référentiel de l'année d'avant.
+
+\section{Le paramétrage des calculs}
+
+\begin{attention}
+Aucune règle de calcul n'est écrite dans le code du module. Coefficients, forfaits, plafonds,
+seuils et formules sont des paramètres de la campagne. Les changer n'exige ni développement ni
+nouvelle version du module.
+\end{attention}
+
+\begin{enumerate}
+  \item Dans \chemin{Administration}, cliquez sur \bouton{Paramétrage des calculs}.
+\end{enumerate}
+
+La page compte un onglet par section :
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+  \toprule
+  Section & Contenu \\
+  \midrule
+  Listes de valeurs & Les listes déroulantes de la déclaration et les valeurs comptées comme
+  réalisées. \\
+  Types de formation & Les formations et leur contexte de décompte. \\
+  Variables & Les nombres nommés : diviseurs, seuils, coefficients. \\
+  Tables & Les correspondances : coefficient par type d'heure, forfait par type
+  d'encadrement, base de service par statut. \\
+  Rubriques & Les champs de chaque rubrique et la formule de l'eqTD d'une ligne. \\
+  Synthèse de l'agent & Les indicateurs : obligation, plafond, totaux. \\
+  Circuits de validation & Les circuits de financement et leur colonne au bilan. \\
+  Règles de validation & Ce que la vérification valide d'office. \\
+  Paiement & La suite d'indicateurs qui mène aux heures à payer. \\
+  Tableau CNECA & Les lignes et colonnes du tableau. \\
+  Repères d'arbitrage & Les repères affichés au validateur (P1, P2). \\
+  Versions & Les versions enregistrées, l'import et l'export JSON. \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+
+\capture{par-06-listes.jpg}{Les listes de valeurs.}
+
+\subsection{Les rubriques et la synthèse}
+
+Chaque rubrique porte la formule de l'eqTD d'une ligne (figure~\ref{fig:par-07-rubriques.jpg}).
+Par exemple, la règle B1 des cours s'écrit :
+
+\begin{center}
+\texttt{heures * TABLE(coef\_type\_heure; type\_heure) + heures\_deplacement / div\_deplacement}
+\end{center}
+
+\capture{par-07-rubriques.jpg}{Les rubriques et la formule de l'eqTD de leurs lignes.}
+
+La synthèse calcule les indicateurs de l'agent, dans l'ordre de la liste ; chacun peut utiliser
+ceux qui le précèdent (figure~\ref{fig:par-08-synthese.jpg}).
+
+\capture{par-08-synthese.jpg}{Les indicateurs de la synthèse de l'agent.}
+
+\subsection{Le langage de formules}
+
+Une formule utilise les identifiants listés sous son formulaire : variables, tables, listes,
+champs de la rubrique, données de l'agent, indicateurs déjà calculés.
+
+\begin{itemize}
+  \item Nombres : \texttt{0,75} ou \texttt{0.75}. Textes entre guillemets droits :
+  \texttt{"TD"}. Booléens : \texttt{VRAI}, \texttt{FAUX}.
+  \item Opérateurs, du moins au plus prioritaire : \texttt{OU}, \texttt{ET},
+  \texttt{NON(\dots)}, comparaisons \texttt{= <> < <= > >=}, \texttt{+ -}, \texttt{* /}.
+  \item Les arguments d'une fonction sont séparés par des points-virgules.
+\end{itemize}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+  \toprule
+  Fonction & Résultat \\
+  \midrule
+  \texttt{SI(condition; alors; sinon)} & \texttt{alors} si la condition est vraie, sinon
+  \texttt{sinon}. \\
+  \texttt{MIN(a; b; \dots)}, \texttt{MAX(\dots)} & Plus petite, plus grande valeur. \\
+  \texttt{ABS(a)} & Valeur absolue. \\
+  \texttt{ARRONDI(a; décimales)} & Arrondi au plus proche. \\
+  \texttt{PLAFOND(a; plafond)} & \texttt{a}, sans dépasser le plafond. \\
+  \texttt{VIDE(a)} & Vrai si la valeur est absente. \\
+  \texttt{DANS(a; choix1; \dots)} & Vrai si \texttt{a} vaut l'un des choix. \\
+  \texttt{TABLE(table; clé1; \dots)} & Valeur de la table pour ces clés ; \texttt{*} convient à
+  tout. \\
+  \texttt{LISTE("id")} & Valeurs d'une liste, pour \texttt{DANS} et les agrégats. \\
+  \texttt{SOMME("champ")} & Somme d'un champ sur les lignes de l'agent. \\
+  \texttt{SOMME\_SI("champ"; "attribut"; valeur; \dots)} & Somme sur les lignes qui remplissent
+  les critères. \\
+  \texttt{NOMBRE("attribut"; valeur; \dots)} & Nombre de lignes qui remplissent les
+  critères. \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+
+Les agrégats (\texttt{SOMME}, \texttt{SOMME\_SI}, \texttt{NOMBRE}) ne s'emploient que dans les
+indicateurs de synthèse et les repères.
+
+\subsection{Essayer une formule}
+
+\begin{enumerate}
+  \item Cliquez sur \bouton{Banc d'essai d'une formule}.
+  \item Saisissez la formule.
+  \item Saisissez des valeurs d'exemple, une par ligne : \texttt{identifiant = valeur}.
+  \item Cliquez sur le bouton de calcul.
+\end{enumerate}
+
+La page affiche le résultat et le détail : valeurs utilisées, lectures de tables
+(figure~\ref{fig:par-09-banc-essai.jpg}). Rien n'est enregistré.
+
+\capture{par-09-banc-essai.jpg}{Le banc d'essai : 2 h de CM et 4,2 h de déplacement donnent 4 eqTD.}
+
+\subsection{Enregistrer une version}
+
+\begin{enumerate}
+  \item Modifiez un élément : la modification va dans votre brouillon, elle ne s'applique à
+  personne.
+  \item Cliquez sur \bouton{Simuler et enregistrer} : la page montre les différences et les
+  agents dont le résultat changerait.
+  \item Saisissez le motif.
+  \item Cliquez sur \bouton{Enregistrer cette version}.
+\end{enumerate}
+
+\begin{attention}
+À partir de l'étape \statut{Déclaration}, un motif est obligatoire et l'enregistrement relance
+le recalcul de la campagne. Si deux gestionnaires partent de la même version, le premier
+enregistrement l'emporte ; le second est refusé sans rien écraser. Une campagne clôturée ne se
+modifie plus, barèmes compris.
+\end{attention}
+
+\section{Les sources attendues}
+
+\subsection{Dire qui dépose quoi}
+
+\begin{enumerate}
+  \item Dans \chemin{Administration}, cliquez sur \bouton{Sources attendues}.
+  \item Cliquez sur \bouton{Ajouter une source attendue}, ou sur \bouton{Modifier}.
+  \item Choisissez le type de source (S1 à S13, C1).
+  \item Saisissez l'intitulé.
+  \item Désignez le déposant : une personne, ou les responsables d'un département.
+  \item Fixez l'échéance et dites si la source est obligatoire.
+  \item Enregistrez.
+\end{enumerate}
+
+\capture{par-10-sources-attendues.jpg}{Les sources attendues de la campagne.}
+
+\capture{par-11-source-attendue.jpg}{Le formulaire d'une source attendue.}
+
+\subsection{Les connecteurs}
+
+\begin{enumerate}
+  \item Dans \chemin{Administration}, cliquez sur \bouton{Connecteurs}.
+\end{enumerate}
+
+Un connecteur va chercher une source auprès d'un service : emploi du temps, publications,
+annuaire, référents de stage (figure~\ref{fig:par-15-connecteurs.jpg}). Chaque synchronisation
+crée un lot, contrôlé puis accepté ou rejeté comme un dépôt. Faute de service web, l'emploi du
+temps se dépose aussi par fichier (\bouton{Déposer le fichier « Extraction HP »}).
+
+\capture{par-15-connecteurs.jpg}{Les connecteurs et leur état.}
+
+\section{La collecte des sources}
+
+\subsection{Ouvrir la collecte}
+
+\begin{enumerate}
+  \item Sur \chemin{Suivi de la campagne}, cliquez sur \bouton{Passer à l'étape « Collecte des
+  sources »}.
+  \item Confirmez.
+\end{enumerate}
+
+Chaque déposant reçoit le courriel d'ouverture, avec la liste de ses sources.
+
+\subsection{Suivre les dépôts}
+
+\begin{enumerate}
+  \item Cliquez sur \bouton{Sources}.
+\end{enumerate}
+
+La page liste les sources, leur déposant, leur échéance, leur état et les anomalies
+(figure~\ref{fig:par-12-collecte.jpg}). \bouton{Relancer} envoie le rappel à un déposant ;
+\bouton{Relancer les sources en attente} les envoie tous.
+
+\capture{par-12-collecte.jpg}{Le suivi de la collecte des sources.}
+
+\subsection{Contrôler un dépôt}
+
+\begin{enumerate}
+  \item Sur une source \statut{À contrôler}, cliquez sur \bouton{Contrôler}.
+  \item Lisez les compteurs et les lignes à examiner (figure~\ref{fig:par-13-controle-depot.jpg}).
+  \item Traitez les noms à rapprocher, puis cliquez sur \bouton{Refaire l'analyse}.
+  \item Cliquez sur \bouton{Accepter le dépôt}.
+  \item Ou cliquez sur \bouton{Rejeter le dépôt} et saisissez le motif : le déposant le
+  recevra.
+\end{enumerate}
+
+\capture{par-13-controle-depot.jpg}{Le contrôle d'un dépôt.}
+
+\subsection{Rapprocher les noms}
+
+Les sources écrivent les noms en texte libre. Un nom non reconnu attend dans la file des noms à
+rapprocher (figure~\ref{fig:par-14-noms.jpg}).
+\begin{enumerate}
+  \item Dans \chemin{Administration}, cliquez sur \bouton{Noms à rapprocher}.
+  \item Sur la ligne du nom, cliquez sur \bouton{Rapprocher un nom}.
+  \item Choisissez l'agent proposé, ou un autre.
+  \item Enregistrez : le nom devient un alias, retenu pour les dépôts suivants.
+\end{enumerate}
+
+\capture{par-14-noms.jpg}{La file des noms à rapprocher.}
+
+\section{Le préremplissage et la publication}
+
+\subsection{Générer}
+
+\begin{enumerate}
+  \item Passez la campagne à l'étape \statut{Contrôle}.
+  \item Cliquez sur \bouton{Préremplissage}.
+  \item Cliquez sur \bouton{Générer le préremplissage}.
+\end{enumerate}
+
+La génération tourne en tâche de fond : le cron de Moodle doit fonctionner. La page affiche son
+avancement, puis le nombre de lignes produites (figure~\ref{fig:par-19-preremplissage.jpg}).
+
+\capture{par-19-preremplissage.jpg}{Le contrôle du préremplissage.}
+
+\subsection{Lever les contrôles}
+
+La page liste les contrôles avant publication, les bloquants en tête : noms non rapprochés,
+agents sans département, sans courriel ou sans compte, séances qui se chevauchent\dots
+\begin{enumerate}
+  \item Cliquez sur \bouton{Afficher} pour voir les cas d'un contrôle.
+  \item Corrigez chaque cas à sa source (fiche de l'agent, nom à rapprocher, dépôt).
+  \item Revenez à la page : le contrôle passe à \statut{Sans objet}.
+\end{enumerate}
+
+\subsection{Arbitrer les propositions}
+
+La génération n'applique aucune règle particulière. Elle vous présente des propositions :
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+  \toprule
+  Règle & Proposition \\
+  \midrule
+  P1 · Congé & Un repère d'eqTD pour un agent en congé. \\
+  P2 · Surcharge RH & Les heures de service clinique au-delà de la moyenne. \\
+  P3 · TC d'été & Les travaux d'été non encore classés. \\
+  P4 · Séances signalées & Les séances non comptées et signalées (soutenances). \\
+  P5 · Faible activité & L'exclusion d'un agent dont le total est sous le seuil. \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{enumerate}
+  \item Ouvrez les propositions d'arbitrage.
+  \item Acceptez ou écartez chaque proposition, seule ou en lot.
+  \item Saisissez le motif sur la page de confirmation.
+\end{enumerate}
+
+\subsection{Publier}
+
+\begin{enumerate}
+  \item Cliquez sur \bouton{Publier}. Le bouton n'apparaît que si les contrôles bloquants sont
+  levés.
+  \item Choisissez le périmètre : un agent pour un essai, un département, ou tous.
+  \item Lisez la page de confirmation : nombre d'agents et de lignes, courriel tel qu'il
+  partira.
+  \item Confirmez.
+\end{enumerate}
+
+\begin{attention}
+La publication fige l'\emph{initiale} de chaque agent : elle ne sera plus jamais modifiée.
+Toute modification ultérieure est une nouvelle version tracée. Publiez d'abord pour un compte de
+test.
+\end{attention}
+
+Une source acceptée après la publication relance la génération ; les lignes nouvelles sont
+ajoutées aux déclarations publiées, sans toucher aux corrections des agents, et l'agent en est
+prévenu.
+
+\section{Les déclarations}
+
+Passez la campagne à l'étape \statut{Déclaration} : les agents corrigent et soumettent.
+\begin{enumerate}
+  \item Cliquez sur \bouton{Déclarations} depuis la page de suivi.
+\end{enumerate}
+
+La liste montre l'état de chaque déclaration et ce qui reste à confirmer
+(figure~\ref{fig:par-20-declarations.jpg}). Les rappels partent automatiquement avant l'échéance,
+avec une copie aux responsables de département.
+
+\capture{par-20-declarations.jpg}{Les déclarations pendant l'étape « Déclaration ».}
+
+Après l'échéance, une déclaration non soumise est \statut{Non déposée}. Pour la faire entrer en
+vérification :
+\begin{enumerate}
+  \item Sur sa ligne, cliquez sur \bouton{Traiter sur la base de l'initiale}.
+  \item Confirmez.
+\end{enumerate}
+
+\section{La vérification}
+
+\subsection{La page de vérification}
+
+\begin{enumerate}
+  \item Passez la campagne à l'étape \statut{Vérification}.
+  \item Cliquez sur \bouton{Vérification}.
+\end{enumerate}
+
+La validation d'office compare chaque déclaration à son initiale et valide ce qui ne pose pas
+question, selon les \emph{règles de validation} du paramétrage. La page liste vos actions en
+attente, par priorité : agents au-delà du seuil d'alerte, réponses reçues, lignes à vérifier,
+lignes incomplètes, agents prêts à valider (figure~\ref{fig:par-21-verification.jpg}).
+
+\capture{par-21-verification.jpg}{La page de vérification et ses actions en attente.}
+
+\subsection{La file de travail}
+
+\begin{enumerate}
+  \item Cliquez sur \bouton{File de travail}.
+  \item Filtrez par département, rubrique, nature de l'écart ou état.
+  \item Cochez des lignes pour une décision en lot, ou ouvrez un agent.
+\end{enumerate}
+
+\capture{par-22-file-verification.jpg}{La file de travail du validateur.}
+
+\subsection{Vérifier un agent}
+
+La page d'un agent montre ses totaux initial, déclaré et validé, puis ses lignes par rubrique,
+initiale et déclarée côte à côte (figure~\ref{fig:par-23-verifier-agent.jpg}).
+
+\capture{par-23-verifier-agent.jpg}{La vérification d'un agent.}
+
+Sur une ligne, une sélection ou une rubrique entière :
+\begin{itemize}
+  \item \emph{Valider dans un circuit} (SSP, TC été, FC\dots) ;
+  \item \emph{Initiale} : valider avec les heures et le type de l'initiale ;
+  \item corriger la valeur de base ou le type : l'eqTD est recalculé ;
+  \item \emph{En attente de confirmation} : poser une question à l'agent, au responsable de
+  formation ou au responsable de département ;
+  \item \emph{Refuser} (NonValid).
+\end{itemize}
+
+Le motif est obligatoire, sauf pour une validation simple. Une décision de ligne l'emporte sur
+une décision de groupe, qui l'emporte sur la validation d'office.
+
+\begin{attention}
+Si quelqu'un a décidé de la même ligne entre votre affichage et votre envoi, votre décision est
+refusée pour cette ligne, avec le nom de l'auteur concurrent. Rien n'est écrasé.
+\end{attention}
+
+\subsection{Les demandes de confirmation}
+
+\bouton{Demandes de confirmation} liste les questions envoyées et leurs réponses
+(figure~\ref{fig:par-24-demandes.jpg}). Une réponse revient à vous ; elle ne vaut jamais
+décision. Le destinataire reçoit ce courriel :
+
+\begin{courriel}{\var{campaign} : une ligne de la déclaration de \var{agent} à confirmer}
+Bonjour \var{firstname},\par\medskip
+Le validateur vous demande de confirmer une ligne de la déclaration de \var{agent} pour
+\var{campaign} :\par
+\var{question}\par\medskip
+Répondez dans Moodle (Confirmé, Refusé ou À modifier) :\par
+\var{url}\par\medskip
+Cordialement
+\end{courriel}
+
+\capture{par-24-demandes.jpg}{Les demandes de confirmation.}
+
+\subsection{Les arbitrages manuels}
+
+Les règles particulières (congé, surcharge RH, TC d'été, décomptes propres à un statut,
+exclusion) ne sont jamais appliquées seules. Vous les arbitrez :
+\begin{enumerate}
+  \item Sur la page de l'agent, cliquez sur \bouton{Arbitrage manuel}.
+  \item Choisissez le type : ligne manuelle, eqTD de congé (P1), heures de surcharge RH (P2),
+  TC $\leftrightarrow$ TC été (P3), plafonnement, reclassement, ajustement, forçage.
+  \item Lisez les repères affichés : ils aident, ils ne s'appliquent pas.
+  \item Saisissez la valeur et le motif.
+  \item Enregistrez.
+\end{enumerate}
+
+Chaque arbitrage figure au registre \chemin{Arbitrages manuels}, exportable
+(figure~\ref{fig:par-25-arbitrages.jpg}). Il s'annule avec un motif tant que la campagne n'est
+pas clôturée.
+
+\capture{par-25-arbitrages.jpg}{Le registre des arbitrages manuels.}
+
+\subsection{Valider un agent}
+
+\begin{enumerate}
+  \item Sur la page de l'agent, cliquez sur \bouton{Valider l'agent}.
+  \item Confirmez.
+\end{enumerate}
+
+Un agent est prêt à valider quand aucune ligne n'est en attente. Vous pouvez le valider malgré
+des lignes en attente : elles sont alors exclues du paiement. \bouton{Valider} sur la page de
+vérification valide en lot les agents prêts.
+
+\section{Les sorties}
+
+Passez la campagne à l'étape \statut{Validée}.
+
+\subsection{Le bilan de paiement}
+
+\begin{enumerate}
+  \item Cliquez sur \bouton{Bilan et sorties}.
+  \item Filtrez par département ou par statut ; \og Seulement les écarts à regarder \fg{} isole
+  les agents dont un total s'écarte de l'année précédente.
+  \item Cliquez sur \bouton{Exporter le bilan (xlsx)}.
+\end{enumerate}
+
+\capture{par-26-bilan.jpg}{Le bilan de paiement de la campagne.}
+
+Les colonnes viennent des circuits de validation et de la section \og Paiement \fg{} du
+paramétrage. L'export garde les formules de l'eqTD : chaque cellule se recalcule dans le
+tableur.
+
+\subsection{Les OSE individuels}
+
+\begin{enumerate}
+  \item Sur la page du bilan, cliquez sur \bouton{Mettre à disposition les OSE individuels}.
+  \item Confirmez.
+\end{enumerate}
+
+Chaque agent reçoit son OSE, et chaque responsable de département une copie :
+
+\begin{courriel}{\var{campaign} : votre OSE individuel validé}
+Bonjour \var{firstname},\par\medskip
+Votre OSE individuel de la campagne \var{campaign} est validé et consultable :\par
+\var{url}\par\medskip
+\var{retained} eqTD retenues pour une obligation de \var{obligation}, soit \var{topay} heqTD à
+payer.\par\medskip
+Vous pouvez faire appel dans Moodle jusqu'au \var{claimdue} ; au-delà, l'OSE est définitif.
+\end{courriel}
+
+\subsection{Le tableau CNECA}
+
+Le tableau CNECA d'un enseignant-chercheur s'ouvre depuis son OSE individuel
+(figure~\ref{fig:par-27-cneca.jpg}). \bouton{Éditer le tableau conforme (PDF)} produit une
+édition portant un code de vérification.
+
+\capture{par-27-cneca.jpg}{Le tableau CNECA d'un agent.}
+
+\subsection{Les exports}
+
+\begin{enumerate}
+  \item Cliquez sur \bouton{Exports}.
+  \item Choisissez l'export : bilan de paiement, extrait CNECA, archive des tableaux CNECA,
+  extraits annuels HTML.
+  \item Choisissez le périmètre : établissement ou département.
+  \item Lancez l'export, puis téléchargez-le dans la liste.
+\end{enumerate}
+
+\capture{par-28-exports.jpg}{Les exports de la campagne.}
+
+Les exports volumineux sont produits en tâche de fond ; la liste dit quand ils sont prêts.
+
+\subsection{Les appels}
+
+\begin{enumerate}
+  \item Cliquez sur \bouton{Appels}.
+\end{enumerate}
+
+La page compte les OSE en délai d'appel, les appels en cours, les appels acceptés à remettre à
+disposition et les OSE définitifs (figure~\ref{fig:par-29-appels.jpg}).
+\begin{itemize}
+  \item Pour décider d'un appel, ouvrez-le, répondez dans le fil, puis acceptez ou rejetez.
+  Accepter rouvre la vérification de l'agent.
+  \item \bouton{Déposer pour l'agent} enregistre un appel reçu par courrier ou par courriel.
+  \item \bouton{Prolonger le délai} repousse la fin d'un délai encore ouvert, avec un motif.
+\end{itemize}
+
+\capture{par-29-appels.jpg}{Les appels et les délais d'appel.}
+
+\subsection{Les tableaux de bord}
+
+La direction (rôle Enseignant non éditeur) lit les tableaux de bord : par département, pour la
+direction générale, pour la direction de la recherche (figure~\ref{fig:par-30-tableaux-de-bord.jpg}).
+Chaque graphique est doublé du tableau de ses valeurs.
+
+\capture{par-30-tableaux-de-bord.jpg}{Les tableaux de bord, vus par la direction.}
+
+\section{Clôturer la campagne}
+
+\begin{enumerate}
+  \item Vérifiez sur \chemin{Appels} qu'aucun délai ne court et qu'aucun appel n'attend.
+  \item Sur \chemin{Suivi de la campagne}, cliquez sur \bouton{Passer à l'étape « Clôturée »}.
+  \item Confirmez.
+\end{enumerate}
+
+\begin{attention}
+La clôture est définitive. La campagne passe en lecture seule, barèmes compris. Elle est
+refusée tant qu'un délai d'appel court, qu'un appel attend sa décision ou qu'un OSE rouvert n'a
+pas été remis à disposition.
+\end{attention}
+
+L'historique reste consultable. Pour l'année suivante, créez une nouvelle campagne en reprenant
+celle-ci (section~\ref{sec:nouvelle}).
+
+\section{Les courriels}
+
+\begin{enumerate}
+  \item Dans \chemin{Administration}, cliquez sur \bouton{Courriels}.
+  \item Sur la ligne d'un courriel, cliquez sur \bouton{Modifier}.
+  \item Modifiez l'objet et le corps, en gardant les variables utiles.
+  \item Enregistrez.
+\end{enumerate}
+
+\capture{par-18-courriels.jpg}{La page « Courriels ».}
+
+Un texte personnalisé remplace le texte par défaut pour toute l'activité, dans toutes les
+langues. Le statut passe de \statut{Par défaut} à \statut{Personnalisé} ; vous pouvez revenir au
+texte par défaut à tout moment.
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+  \toprule
+  Variable & Remplacée par \\
+  \midrule
+  \var{firstname} & Le prénom du destinataire. \\
+  \var{campaign} & Le libellé de la campagne. \\
+  \var{source} & L'intitulé de la source attendue. \\
+  \var{sources} & La liste des sources d'un déposant. \\
+  \var{duedate} & L'échéance concernée. \\
+  \var{reason} & Le motif d'un rejet. \\
+  \var{agent} & Le nom de l'agent concerné. \\
+  \var{count} & Le nombre de lignes. \\
+  \var{question} & La question du validateur. \\
+  \var{url} & Le lien vers la page à ouvrir. \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+
+La page de modification de chaque courriel liste les variables qu'il accepte.
+
+\section{Le journal}
+
+\begin{enumerate}
+  \item Dans \chemin{Administration}, cliquez sur \bouton{Journal}.
+\end{enumerate}
+
+Le journal répond à \og qui a fait quoi, et quand \fg{} : changements d'état, publications,
+décisions, arbitrages, appels (figure~\ref{fig:par-31-journal.jpg}). Chaque étape déclenche
+aussi un événement Moodle, lisible dans les journaux standard du site.
+
+\capture{par-31-journal.jpg}{Le journal de l'activité.}
+
+\end{document}

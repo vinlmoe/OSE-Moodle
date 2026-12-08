@@ -124,6 +124,20 @@ demande de fusion :
   ne sort tant que les réglages des connecteurs sont vides (`INSTALL.md` §7).
 - Le module est en version alpha : il ne permet pas encore de mener une campagne jusqu'au bout.
 
+## Guides
+
+Trois guides par public, en LaTeX, avec leur PDF à côté, dans [`docs/guides/`](docs/guides/) :
+
+| Guide | Public | Contenu |
+|---|---|---|
+| [Paramétrage et campagne](docs/guides/guide-parametrage.pdf) | Gestionnaire, RH, administrateurs | Mise en place et rôles, campagnes, référentiels, paramétrage des calculs et langage de formules, sources attendues, connecteurs, collecte, préremplissage et publication, vérification et arbitrages, sorties, appels, clôture, courriels, journal |
+| [Agent](docs/guides/guide-agent.pdf) | Enseignants soumis aux OSE | Lire sa déclaration, corriger, ajouter, prévisionnel, dossier permanent, soumettre, répondre à une demande de confirmation, lire son OSE validé et son tableau CNECA, faire appel |
+| [Chef de service](docs/guides/guide-chef-de-service.pdf) | Déposants de sources, responsables de département | Déposer une source, saisir en ligne, lire le rapport d'analyse, corriger un dépôt rejeté, suivre son département |
+
+Les captures d'écran sont produites par un site de démonstration fictif et un navigateur piloté
+([`docs/guides/captures/`](docs/guides/captures/README.md)) : quand l'interface change, on relance
+les outils et on recompile.
+
 ## Développement
 
 - Identifiants en anglais, commentaires et blocs de documentation en français.

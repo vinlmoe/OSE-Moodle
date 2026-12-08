@@ -10,6 +10,27 @@ sans bloquer la mise à jour des sites installés. Il ne date donc pas la versio
 
 ## Non publié
 
+## mod_ose 0.20.1 — 2026-12-08
+
+Version 2026122105, alpha. Aucun changement de schéma.
+
+### Ajouté
+
+- Guides par public, en LaTeX, avec leur PDF (`docs/guides/`) : paramétrage et conduite de la
+  campagne (gestionnaire, RH, administrateurs), agent, chef de service (déposants et
+  responsables de département). Page de garde, historique des versions, une capture par étape
+  importante, textes des courriels.
+- Outils rejouables des captures (`docs/guides/captures/`) : `demo_data.php` peuple un Moodle
+  vide d'un établissement fictif en quatre étapes (collecte, déclaration, vérification,
+  validée) ; `plan.json` liste les captures ; `shot.js` les prend avec Chromium.
+
+### Corrigé
+
+- Journal : quatorze actions s'affichaient sous leur identifiant technique
+  (`verif_agent_validated`, `initials_published`, `prefill_generated`…) faute de libellé. Elles
+  ont désormais le leur, en français et en anglais ; un test vérifie que toute action écrite au
+  journal a son libellé.
+
 ## mod_ose 0.20.0 — 2026-12-07
 
 Version 2026122104, alpha.

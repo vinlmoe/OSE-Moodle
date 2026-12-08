@@ -3308,6 +3308,20 @@ $string['error:appealspending'] = 'Cannot close while some OSEs are not final: {
 $string['action_appeal_opened'] = 'Appeal filed';
 $string['action_appeal_decided'] = 'Appeal decided';
 $string['action_appeal_extended'] = 'Appeal period extended';
+$string['action_cneca_fixed'] = 'CNECA breakdown corrected';
+$string['action_complement_added'] = 'Lines added to a published declaration';
+$string['action_prefill_queued'] = 'Prefilling queued';
+$string['action_prefill_generated'] = 'Prefilling generated';
+$string['action_initials_published'] = 'Prefilled declarations published';
+$string['action_verif_line_decided'] = 'Line decided';
+$string['action_verif_group_decided'] = 'Group of lines decided';
+$string['action_verif_decision_revoked'] = 'Decision revoked';
+$string['action_verif_request_sent'] = 'Confirmation request sent';
+$string['action_verif_request_answered'] = 'Confirmation request answered';
+$string['action_verif_arbitration'] = 'Arbitration recorded';
+$string['action_verif_arbitration_revoked'] = 'Arbitration revoked';
+$string['action_verif_agent_validated'] = 'Declaration validated';
+$string['action_verif_agent_reopened'] = 'Declaration reopened for verification';
 $string['privacy:metadata:ose_claim:filedby'] = 'Manager who filed the appeal on behalf of the agent.';
 
 // Conseils et élus : composition des instances, statut en réunion et mandats.

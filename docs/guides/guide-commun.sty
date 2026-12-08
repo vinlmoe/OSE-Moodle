@@ -8,6 +8,7 @@
 \RequirePackage[utf8]{inputenc}
 \RequirePackage{lmodern}
 \RequirePackage[french]{babel}
+\frenchsetup{SmallCapsFigTabCaptions=false}% « Figure » en gras, sans petites capitales absentes de lmodern.
 \RequirePackage[margin=2.2cm,headheight=14pt]{geometry}
 \RequirePackage{microtype}
 \RequirePackage{amssymb}
@@ -69,11 +70,12 @@
 \newtcolorbox{courriel}[1]{colback=black!3, colframe=black!40, boxrule=0.4pt, arc=1pt,
   fonttitle=\small\sffamily, coltitle=black, colbacktitle=black!10, title={Sujet : #1},
   fontupper=\small\sffamily, left=6pt, right=6pt}
-% Variable de courriel : \var{agent} donne {{agent}}
-\newcommand{\var}[1]{\texttt{\{\{#1\}\}}}
+% Variable de courriel, écrite comme dans la page « Courriels » du module : \var{agent} donne {agent}
+\newcommand{\var}[1]{\texttt{\{#1\}}}
 
 % Page de titre : \pagedegarde{public visé}{image de couverture}
 \newcommand{\pagedegarde}[2]{%
+  \pagenumbering{Alph}% La page de garde a sa propre ancre : pas de « page.1 » en double.
   \begin{titlepage}
     \centering
     \vspace*{3cm}
@@ -84,12 +86,13 @@
     {\large #1\par}
     \vspace{1.5cm}
     \setlength{\fboxsep}{0pt}
-    \fcolorbox{cadre}{white}{\includegraphics[width=0.85\linewidth]{images/#2}}
+    \fcolorbox{cadre}{white}{\includegraphics[width=0.85\linewidth,height=0.42\textheight,keepaspectratio]{images/#2}}
     \vfill
     {\large Sébastien Lefebvre\par}
     \vspace{0.3cm}
     {\large Version \versionguide{} -- \dateguide\par}
     {\small Module couvert : \texttt{mod\_ose} \versionose\par}
-  \end{titlepage}}
+  \end{titlepage}
+  \pagenumbering{arabic}}
 
 \endinput

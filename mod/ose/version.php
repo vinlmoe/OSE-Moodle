@@ -25,7 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'mod_ose';
-$plugin->version   = 2026122104;
+$plugin->version   = 2026122105;
 $plugin->requires  = 2024100700; // Moodle 4.5+.
 $plugin->maturity  = MATURITY_ALPHA;
-$plugin->release   = '0.20.0';
+$plugin->release   = '0.20.1';

@@ -3308,6 +3308,20 @@ $string['error:appealspending'] = 'Clôture impossible tant que tous les OSE ne 
 $string['action_appeal_opened'] = 'Appel déposé';
 $string['action_appeal_decided'] = 'Appel décidé';
 $string['action_appeal_extended'] = 'Délai d\'appel prolongé';
+$string['action_cneca_fixed'] = 'Ventilation CNECA corrigée';
+$string['action_complement_added'] = 'Lignes ajoutées à une déclaration publiée';
+$string['action_prefill_queued'] = 'Préremplissage mis en file';
+$string['action_prefill_generated'] = 'Préremplissage généré';
+$string['action_initials_published'] = 'Déclarations préremplies publiées';
+$string['action_verif_line_decided'] = 'Décision sur une ligne';
+$string['action_verif_group_decided'] = 'Décision sur un groupe de lignes';
+$string['action_verif_decision_revoked'] = 'Décision révoquée';
+$string['action_verif_request_sent'] = 'Demande de confirmation envoyée';
+$string['action_verif_request_answered'] = 'Réponse à une demande de confirmation';
+$string['action_verif_arbitration'] = 'Arbitrage enregistré';
+$string['action_verif_arbitration_revoked'] = 'Arbitrage révoqué';
+$string['action_verif_agent_validated'] = 'Déclaration validée';
+$string['action_verif_agent_reopened'] = 'Déclaration rouverte en vérification';
 $string['privacy:metadata:ose_claim:filedby'] = 'Gestionnaire qui a déposé l\'appel pour le compte de l\'agent.';
 
 // Conseils et élus : composition des instances, statut en réunion et mandats.
