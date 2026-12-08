@@ -63,6 +63,13 @@ class export_manager {
     const STATE_FAILED = 'failed';
 
     /**
+     * Au-delà de ce délai, un export « en cours » est tenu pour interrompu : le processus qui le
+     * faisait est mort (mémoire, délai d'exécution) sans pouvoir noter son échec. Délai
+     * technique, sans lien avec le métier.
+     */
+    const STALE_AFTER = 6 * HOURSECS;
+
+    /**
      * Demande un export : il est fait aussitôt, ou confié à une tâche de fond au-delà du seuil.
      *
      * @param \stdClass $campaign Campagne.
@@ -115,7 +122,12 @@ class export_manager {
             $path = $dir . '/export.' . $extension;
             switch ($export->kind) {
                 case self::KIND_BILAN:
-                    $writer = new bilan_xlsx($campaign, (int) $export->deptid);
+                    $sensitive = has_any_capability(
+                        ['mod/ose:managehr', 'mod/ose:verify'],
+                        campaign_manager::context((int) $campaign->oseid),
+                        (int) $export->userid
+                    );
+                    $writer = new bilan_xlsx($campaign, (int) $export->deptid, $sensitive);
                     $writer->write($path);
                     $count = $writer->count();
                     break;
@@ -185,11 +197,32 @@ class export_manager {
     public static function list(int $campaignid, string $kind = ''): array {
         global $DB;
 
+        self::expire_stale($campaignid);
         $params = ['campaignid' => $campaignid];
         if ($kind !== '') {
             $params['kind'] = $kind;
         }
         return $DB->get_records('ose_export', $params, 'timecreated DESC, id DESC');
+    }
+
+    /**
+     * Note l'échec des exports restés « en cours » au-delà du délai : sans cela, ils restent
+     * affichés en préparation pour toujours. Une tâche de fond qui reprend l'export le mène tout
+     * de même à son terme.
+     *
+     * @param int $campaignid Campagne.
+     * @param int|null $now Instant de référence.
+     */
+    public static function expire_stale(int $campaignid, ?int $now = null): void {
+        global $DB;
+
+        $now = $now ?? time();
+        $DB->execute(
+            'UPDATE {ose_export} SET state = :failed, error = :error, timefinished = :now
+              WHERE campaignid = :campaignid AND state = :running AND timecreated < :limit',
+            ['failed' => self::STATE_FAILED, 'error' => get_string('exportstale', 'mod_ose'), 'now' => $now,
+                'campaignid' => $campaignid, 'running' => self::STATE_RUNNING, 'limit' => $now - self::STALE_AFTER]
+        );
     }
 
     /**

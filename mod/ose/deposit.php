@@ -58,8 +58,10 @@ if (!$manages && !\mod_ose\local\responsibility::can_deposit($context, $sourcede
 }
 
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$pageurl = new moodle_url('/mod/ose/deposit.php', $params + ['sourcedefid' => $sourcedef->id]);
-$listurl = new moodle_url($manages ? '/mod/ose/sources.php' : '/mod/ose/deposits.php', $params);
+// La page appelante suit chaque étape du dépôt : on y revient après une annulation.
+$listurl = ose_get_returnurl(new moodle_url($manages ? '/mod/ose/sources.php' : '/mod/ose/deposits.php', $params));
+$back = ['returnurl' => $listurl->out_as_local_url(false)];
+$pageurl = new moodle_url('/mod/ose/deposit.php', $params + ['sourcedefid' => $sourcedef->id] + $back);
 $title = get_string('depositof', 'mod_ose', format_string($sourcedef->title));
 $PAGE->set_url(new moodle_url($pageurl, $batchid ? ['batchid' => $batchid, 'importid' => $importid] : []));
 $PAGE->set_title(format_string($ose->name) . ' - ' . $title);
@@ -68,7 +70,7 @@ $PAGE->set_context($context);
 
 if (sourcedef_manager::is_self($sourcedef)) {
     // Saisie par l'enseignant : seulement dans la grille, où l'agent est rempli d'office.
-    redirect(new moodle_url('/mod/ose/deposit_grid.php', $params + ['sourcedefid' => $sourcedef->id]));
+    redirect(new moodle_url('/mod/ose/deposit_grid.php', $params + ['sourcedefid' => $sourcedef->id] + $back));
 }
 
 $importer = new source_importer($sourcedef);
@@ -143,7 +145,7 @@ if (!$batchid) {
     echo html_writer::div(ose_render_actions([
         get_string('importtemplate', 'mod_ose') => new moodle_url($pageurl, ['template' => 1]),
         get_string('depositgrid', 'mod_ose') => new moodle_url('/mod/ose/deposit_grid.php', $params + [
-            'sourcedefid' => $sourcedef->id]),
+            'sourcedefid' => $sourcedef->id] + $back),
     ], 'btn btn-secondary mr-1 mb-1'), 'mb-3');
     $form->display();
     echo $OUTPUT->footer();
@@ -158,7 +160,7 @@ $batch = $DB->get_record(
     MUST_EXIST
 );
 $record = preview::load($importid, $campaign);
-$reporturl = new moodle_url('/mod/ose/batch.php', $params + ['batchid' => $batch->id]);
+$reporturl = new moodle_url('/mod/ose/batch.php', $params + ['batchid' => $batch->id] + $back);
 if (
     $batch->state !== batch_manager::STATE_DRAFT || $record->status !== preview::STATUS_UPLOADED
         || $record->importtype !== $importer->type()

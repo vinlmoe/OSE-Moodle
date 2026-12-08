@@ -32,6 +32,7 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 use mod_ose\local\campaign_manager;
 use mod_ose\local\config\config_manager;
 use mod_ose\local\verification\vocabulary;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -90,27 +91,29 @@ if ($discard && $isdraft) {
     die();
 }
 
-// Suppression d'un élément : elle va dans le brouillon, après contrôle de ce qui en dépend.
+// Suppression d'un élément : elle va dans le brouillon, après contrôle de ce qui en dépend. On
+// revient ensuite à la liste telle qu'elle était affichée (filtres, tri, page).
 if ($delete !== '' && !$readonly && config_manager::get_item($content, $section, $delete)) {
+    $returnurl = ose_get_returnurl($pageurl);
     if ($confirm && confirm_sesskey()) {
         $new = config_manager::delete_item($content, $section, $delete);
         $errors = (new \mod_ose\local\config\config_validator(new \mod_ose\local\calc\formula_evaluator()))->validate($new);
         if ($errors) {
             redirect(
-                $pageurl,
+                $returnurl,
                 get_string('error:configdeleteused', 'mod_ose', implode(' ', $errors)),
                 null,
                 \core\output\notification::NOTIFY_ERROR
             );
         }
         config_manager::save_draft($campaign, $USER->id, $new);
-        redirect($pageurl, get_string('configitemdeleted', 'mod_ose', $delete), null, \core\output\notification::NOTIFY_SUCCESS);
+        redirect($returnurl, get_string('configitemdeleted', 'mod_ose', $delete), null, \core\output\notification::NOTIFY_SUCCESS);
     }
     echo ose_page_header($cm, $context, $heading);
     echo $OUTPUT->confirm(
         get_string('configitemdeleteconfirm', 'mod_ose', $delete),
-        new moodle_url($pageurl, ['delete' => $delete, 'confirm' => 1]),
-        $pageurl
+        new moodle_url($pageurl, ['delete' => $delete, 'confirm' => 1, 'returnurl' => $returnurl->out_as_local_url(false)]),
+        $returnurl
     );
     echo $OUTPUT->footer();
     die();
@@ -130,7 +133,7 @@ if ($version) {
     echo $OUTPUT->notification(get_string('configdraftnotice', 'mod_ose', $changes), 'warning');
     echo html_writer::div(ose_render_actions([
         get_string('configsimulate', 'mod_ose') => new moodle_url('/mod/ose/parameters_save.php', ['id' => $cm->id,
-            'campaignid' => $campaign->id]),
+            'campaignid' => $campaign->id, 'returnurl' => $PAGE->url->out_as_local_url(false)]),
         get_string('configdraftdiscard', 'mod_ose') => new moodle_url($pageurl, ['discard' => 1]),
     ], 'btn btn-secondary mr-1 mb-1'), 'mb-3');
 } else if (!$current) {
@@ -153,8 +156,8 @@ $editurl = new moodle_url('/mod/ose/parameters_edit.php', $params);
 $testurl = new moodle_url('/mod/ose/parameters_test.php', $params);
 if (!$readonly) {
     echo html_writer::div(ose_render_actions([
-        get_string('configitemadd', 'mod_ose') => $editurl,
-        get_string('formulatest', 'mod_ose') => $testurl,
+        get_string('configitemadd', 'mod_ose') => new moodle_url($editurl, ['returnurl' => $PAGE->url->out_as_local_url(false)]),
+        get_string('formulatest', 'mod_ose') => new moodle_url($testurl, ['returnurl' => $PAGE->url->out_as_local_url(false)]),
     ], 'btn btn-secondary mr-1 mb-1'), 'mb-3');
 }
 
@@ -165,157 +168,151 @@ if (!$items) {
     $code = static function (string $text): string {
         return $text === '' ? '–' : html_writer::tag('code', s($text));
     };
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('configid', 'mod_ose'), get_string('configlabel', 'mod_ose')];
-    switch ($section) {
-        case 'lists':
-            array_push($table->head, get_string('configlistvalues', 'mod_ose'), get_string('configrealised', 'mod_ose'));
-            break;
-        case 'trainings':
-            array_push(
-                $table->head,
-                get_string('configtrainingcount', 'mod_ose'),
-                get_string('configtrainingproof', 'mod_ose'),
-                get_string('configdescription', 'mod_ose')
-            );
-            break;
-        case 'variables':
-            array_push(
-                $table->head,
-                get_string('configvalue', 'mod_ose'),
-                get_string('configunit', 'mod_ose'),
-                get_string('configdescription', 'mod_ose')
-            );
-            break;
-        case 'tables':
-            array_push($table->head, get_string('configkeys', 'mod_ose'), get_string('configrows', 'mod_ose'));
-            break;
-        case 'rubrics':
-            array_push(
-                $table->head,
-                get_string('configenabled', 'mod_ose'),
-                get_string('configformula', 'mod_ose'),
-                get_string('configfields', 'mod_ose')
-            );
-            break;
-        case 'circuits':
-            array_push(
-                $table->head,
-                get_string('configformula', 'mod_ose'),
-                get_string('configcolumn', 'mod_ose'),
-                get_string('configrole', 'mod_ose')
-            );
-            break;
-        case 'payment':
-            array_push(
-                $table->head,
-                get_string('configformula', 'mod_ose'),
-                get_string('configpayrole', 'mod_ose'),
-                get_string('configdescription', 'mod_ose')
-            );
-            break;
-        case 'cneca':
-            array_push(
-                $table->head,
-                get_string('configaxis', 'mod_ose'),
-                get_string('configformula', 'mod_ose'),
-                get_string('configdescription', 'mod_ose')
-            );
-            break;
-        case 'rules':
-            array_push(
-                $table->head,
-                get_string('configrulerubric', 'mod_ose'),
-                get_string('configrulecategory', 'mod_ose'),
-                get_string('configrulescope', 'mod_ose'),
-                get_string('configrulecircuit', 'mod_ose'),
-                get_string('configruleenabled', 'mod_ose')
-            );
-            break;
-        default:
-            array_push($table->head, get_string('configformula', 'mod_ose'), get_string('configdescription', 'mod_ose'));
+    $badge = static function (bool $on): string {
+        return $on ? ose_render_status_badge(get_string('configrubricon', 'mod_ose'), 'badge-success')
+            : ose_render_status_badge(get_string('configrubricoff', 'mod_ose'), 'badge-secondary');
+    };
+    // Colonnes propres à chaque section, après l'identifiant et le libellé communs à toutes.
+    $sectioncolumns = [
+        'lists' => ['values' => 'configlistvalues', 'realised' => 'configrealised'],
+        'trainings' => ['count' => 'configtrainingcount', 'proof' => 'configtrainingproof',
+            'description' => 'configdescription'],
+        'variables' => ['value' => 'configvalue', 'unit' => 'configunit', 'description' => 'configdescription'],
+        'tables' => ['keys' => 'configkeys', 'rows' => 'configrows'],
+        'rubrics' => ['enabled' => 'configenabled', 'formula' => 'configformula', 'fields' => 'configfields'],
+        'circuits' => ['formula' => 'configformula', 'column' => 'configcolumn', 'role' => 'configrole'],
+        'payment' => ['formula' => 'configformula', 'role' => 'configpayrole', 'description' => 'configdescription'],
+        'cneca' => ['axis' => 'configaxis', 'formula' => 'configformula', 'description' => 'configdescription'],
+        'rules' => ['rubric' => 'configrulerubric', 'category' => 'configrulecategory', 'scope' => 'configrulescope',
+            'circuit' => 'configrulecircuit', 'enabled' => 'configruleenabled'],
+    ];
+    $columns = ['id' => get_string('configid', 'mod_ose'), 'label' => get_string('configlabel', 'mod_ose')];
+    foreach ($sectioncolumns[$section] ?? ['formula' => 'configformula', 'description' => 'configdescription'] as $key => $string) {
+        $columns[$key] = get_string($string, 'mod_ose');
     }
-    $table->head[] = get_string('actions');
-    foreach ($items as $item) {
-        $row = [html_writer::tag('code', s($item['id'])), s($item['label'])];
+    // Le contenu d'une table de correspondance se lit, il ne se trie pas.
+    if ($section === 'tables') {
+        $columns['rows'] = ['label' => $columns['rows'], 'sortable' => false];
+    }
+    $columns['actions'] = ['label' => get_string('actions'), 'sortable' => false];
+
+    // Chaque élément : cellules affichées (HTML) et valeurs de tri (texte brut). Sans tri demandé,
+    // les éléments restent dans l'ordre du paramétrage, qui est l'ordre d'évaluation des formules.
+    $describe = static function (array $item) use ($section, $code, $badge): array {
+        $cells = [];
+        $sort = [];
         switch ($section) {
             case 'lists':
-                array_push($row, s(implode(' · ', $item['values'])), s(implode(' · ', $item['realised'])));
+                $sort['values'] = implode(' · ', $item['values']);
+                $sort['realised'] = implode(' · ', $item['realised']);
+                $cells = ['values' => s($sort['values']), 'realised' => s($sort['realised'])];
                 break;
             case 'trainings':
-                array_push(
-                    $row,
-                    get_string('configtrainingcount_' . $item['count'], 'mod_ose'),
-                    get_string('configtrainingproof_' . $item['proof'], 'mod_ose'),
-                    s($item['description'])
-                );
+                $sort['count'] = get_string('configtrainingcount_' . $item['count'], 'mod_ose');
+                $sort['proof'] = get_string('configtrainingproof_' . $item['proof'], 'mod_ose');
+                $sort['description'] = (string) $item['description'];
+                $cells = ['count' => $sort['count'], 'proof' => $sort['proof'], 'description' => s($item['description'])];
                 break;
             case 'variables':
-                array_push($row, s(config_manager::format_scalar($item['value'])), s($item['unit']), s($item['description']));
+                $value = config_manager::format_scalar($item['value']);
+                $sort['value'] = is_int($item['value']) || is_float($item['value']) ? $item['value'] : $value;
+                $sort['unit'] = (string) $item['unit'];
+                $sort['description'] = (string) $item['description'];
+                $cells = ['value' => s($value), 'unit' => s($item['unit']), 'description' => s($item['description'])];
                 break;
             case 'tables':
-                array_push($row, s(implode(' ; ', $item['keys'])), html_writer::tag(
+                $sort['keys'] = implode(' ; ', $item['keys']);
+                $cells = ['keys' => s($sort['keys']), 'rows' => html_writer::tag(
                     'pre',
                     s(config_manager::format_rows($item['rows'])),
                     ['class' => 'mb-0']
-                ));
+                )];
                 break;
             case 'rubrics':
-                array_push(
-                    $row,
-                    $item['enabled'] ? ose_render_status_badge(get_string('configrubricon', 'mod_ose'), 'badge-success')
-                        : ose_render_status_badge(get_string('configrubricoff', 'mod_ose'), 'badge-secondary'),
-                    $item['direct'] && $item['formula'] === '' ? get_string('configdirectshort', 'mod_ose')
-                        : $code($item['formula']),
-                    s(implode(', ', array_column($item['fields'], 'id')))
-                );
+                $direct = $item['direct'] && $item['formula'] === '';
+                $sort['enabled'] = $item['enabled'] ? 0 : 1;
+                $sort['formula'] = $direct ? get_string('configdirectshort', 'mod_ose') : (string) $item['formula'];
+                $sort['fields'] = implode(', ', array_column($item['fields'], 'id'));
+                $cells = [
+                    'enabled' => $badge((bool) $item['enabled']),
+                    'formula' => $direct ? $sort['formula'] : $code($item['formula']),
+                    'fields' => s($sort['fields']),
+                ];
                 break;
             case 'circuits':
-                array_push($row, $code($item['formula']), s($item['column']), get_string('configrole_' . $item['role'], 'mod_ose'));
+                $sort['formula'] = (string) $item['formula'];
+                $sort['column'] = (string) $item['column'];
+                $sort['role'] = get_string('configrole_' . $item['role'], 'mod_ose');
+                $cells = ['formula' => $code($item['formula']), 'column' => s($item['column']), 'role' => $sort['role']];
                 break;
             case 'payment':
-                $role = get_string('configpayrole_' . $item['role'], 'mod_ose');
-                array_push($row, $code($item['formula']), $role, s($item['description']));
+                $sort['formula'] = (string) $item['formula'];
+                $sort['role'] = get_string('configpayrole_' . $item['role'], 'mod_ose');
+                $sort['description'] = (string) $item['description'];
+                $cells = ['formula' => $code($item['formula']), 'role' => $sort['role'],
+                    'description' => s($item['description'])];
                 break;
             case 'cneca':
-                $axis = get_string('configaxis_' . $item['axis'], 'mod_ose');
-                array_push($row, $axis, $code($item['formula']), s($item['description']));
+                $sort['axis'] = get_string('configaxis_' . $item['axis'], 'mod_ose');
+                $sort['formula'] = (string) $item['formula'];
+                $sort['description'] = (string) $item['description'];
+                $cells = ['axis' => $sort['axis'], 'formula' => $code($item['formula']),
+                    'description' => s($item['description'])];
                 break;
             case 'rules':
                 $scope = get_string('configscope_' . $item['scope'], 'mod_ose');
                 if ($item['groupby']) {
-                    $scope .= ' (' . s(implode(', ', $item['groupby'])) . ')';
+                    $scope .= ' (' . implode(', ', $item['groupby']) . ')';
                 }
-                array_push(
-                    $row,
-                    html_writer::tag('code', s($item['rubric'])),
-                    $item['category'] === '' ? get_string('configcategory_any', 'mod_ose')
-                        : get_string('verifcategory_' . $item['category'], 'mod_ose'),
-                    $scope,
-                    $item['circuit'] === vocabulary::CIRCUIT_OF_LINE ? get_string('configcircuit_line', 'mod_ose')
-                        : $code($item['circuit']),
-                    $item['enabled'] ? ose_render_status_badge(get_string('configrubricon', 'mod_ose'), 'badge-success')
-                        : ose_render_status_badge(get_string('configrubricoff', 'mod_ose'), 'badge-secondary')
-                );
+                $circuitofline = $item['circuit'] === vocabulary::CIRCUIT_OF_LINE;
+                $sort['rubric'] = (string) $item['rubric'];
+                $sort['category'] = $item['category'] === '' ? get_string('configcategory_any', 'mod_ose')
+                    : get_string('verifcategory_' . $item['category'], 'mod_ose');
+                $sort['scope'] = $scope;
+                $sort['circuit'] = $circuitofline ? get_string('configcircuit_line', 'mod_ose') : (string) $item['circuit'];
+                $sort['enabled'] = $item['enabled'] ? 0 : 1;
+                $cells = [
+                    'rubric' => html_writer::tag('code', s($item['rubric'])),
+                    'category' => $sort['category'],
+                    'scope' => s($scope),
+                    'circuit' => $circuitofline ? $sort['circuit'] : $code($item['circuit']),
+                    'enabled' => $badge((bool) $item['enabled']),
+                ];
                 break;
             default:
-                array_push($row, $code($item['formula']), s($item['description']));
+                $sort['formula'] = (string) $item['formula'];
+                $sort['description'] = (string) $item['description'];
+                $cells = ['formula' => $code($item['formula']), 'description' => s($item['description'])];
         }
+        $sort += ['id' => (string) $item['id'], 'label' => (string) $item['label']];
+        $cells += ['id' => html_writer::tag('code', s($item['id'])), 'label' => s($item['label'])];
+        return [$cells, $sort];
+    };
+
+    $list = new data_list($PAGE->url, $columns, [
+        'caption' => get_string('configsection_' . $section, 'mod_ose'),
+    ]);
+    foreach ($items as $item) {
+        [, $sort] = $describe($item);
+        $list->add($item, $sort, implode(' ', array_filter($sort, 'is_string')));
+    }
+    $listreturn = $list->returnurl();
+    $list->cells(static function (array $item) use ($describe, $readonly, $editurl, $testurl, $pageurl, $listreturn): array {
+        [$cells] = $describe($item);
         $actions = [];
         if (!$readonly) {
-            $actions[get_string('edit')] = new moodle_url($editurl, ['item' => $item['id']]);
+            $actions[get_string('edit')] = new moodle_url($editurl, ['item' => $item['id'], 'returnurl' => $listreturn]);
             if (isset($item['formula']) && $item['formula'] !== '') {
-                $actions[get_string('formulatest', 'mod_ose')] = new moodle_url($testurl, ['item' => $item['id']]);
+                $actions[get_string('formulatest', 'mod_ose')] = new moodle_url($testurl, ['item' => $item['id'],
+                    'returnurl' => $listreturn]);
             }
-            $actions[get_string('delete')] = new moodle_url($pageurl, ['delete' => $item['id']]);
+            $actions[get_string('delete')] = new moodle_url($pageurl, ['delete' => $item['id'], 'returnurl' => $listreturn]);
         }
-        $row[] = ose_render_actions($actions);
-        $table->data[] = $row;
-    }
+        $cells['actions'] = ose_render_actions($actions);
+        return $cells;
+    });
     // Tableau défilant au clavier : la zone qui défile prend le focus et porte le nom de la section.
-    $table->responsive = false;
-    echo html_writer::div(html_writer::table($table), 'table-responsive', ['tabindex' => 0, 'role' => 'region',
+    echo html_writer::div($list->out($OUTPUT), 'table-responsive', ['tabindex' => 0, 'role' => 'region',
         'aria-label' => get_string('configsection_' . $section, 'mod_ose')]);
 }
 

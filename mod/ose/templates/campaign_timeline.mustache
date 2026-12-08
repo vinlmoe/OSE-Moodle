@@ -22,18 +22,18 @@
 
     Context variables required for this template:
     * currentsentence - Phrase qui dit l'état en cours.
-    * steps - Liste de {number, label, description, statuslabel, badgeclass, current}.
+    * steps - Liste de {number, label, description, badge, current}, badge étant le contexte de mod_ose/status_badge.
 
     Example context (json):
     {
         "currentsentence": "Current stage: Collection of sources.",
         "steps": [
             {"number": 1, "label": "Preparation", "description": "Reference data and scales are being set.",
-             "statuslabel": "Done", "badgeclass": "badge-success", "current": false},
+             "badge": {"label": "Done", "class": "badge-success"}, "current": false},
             {"number": 2, "label": "Collection of sources", "description": "Deposits are open.",
-             "statuslabel": "In progress", "badgeclass": "badge-info", "current": true},
+             "badge": {"label": "In progress", "class": "badge-info"}, "current": true},
             {"number": 3, "label": "Control", "description": "Pre-filling is generated and checked.",
-             "statuslabel": "To come", "badgeclass": "badge-secondary", "current": false}
+             "badge": {"label": "To come", "class": "badge-secondary"}, "current": false}
         ]
     }
 }}
@@ -41,7 +41,7 @@
 <ol class="ose-timeline">
     {{#steps}}
     <li class="{{#current}}ose-timeline-current{{/current}}">
-        <span class="badge {{badgeclass}}">{{statuslabel}}</span>
+        {{#badge}}{{> mod_ose/status_badge }}{{/badge}}
         {{number}}. {{label}}
         <span class="text-muted font-weight-normal">— {{description}}</span>
     </li>

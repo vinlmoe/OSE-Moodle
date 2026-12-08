@@ -1184,6 +1184,50 @@
         <INDEX NAME="missionid-agentid" UNIQUE="true" FIELDS="missionid, agentid"/>
       </INDEXES>
     </TABLE>
+    <TABLE NAME="ose_council" COMMENT="Conseils et instances d une campagne dont la composition fixe le statut en reunion.">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="campaignid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="name" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false" COMMENT="Intitule de l instance, tel qu il figure dans le calendrier et les reunions."/>
+        <FIELD NAME="aliases" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Autres intitules reconnus, un par ligne."/>
+        <FIELD NAME="description" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="sortorder" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="usermodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="campaignid" TYPE="foreign" FIELDS="campaignid" REFTABLE="ose_campaign" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="campaignid-sortorder" UNIQUE="false" FIELDS="campaignid, sortorder"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="ose_council_member" COMMENT="Membre d un conseil : agent, statut en reunion et mandat.">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="campaignid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="councilid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="agentid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="meetingstatus" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false" COMMENT="Valeur de la liste statuts_reunion."/>
+        <FIELD NAME="mandatestart" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Debut du mandat, 0 si non renseigne."/>
+        <FIELD NAME="mandateend" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Fin du mandat, 0 si non renseignee."/>
+        <FIELD NAME="comment" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="usermodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="campaignid" TYPE="foreign" FIELDS="campaignid" REFTABLE="ose_campaign" REFFIELDS="id"/>
+        <KEY NAME="councilid" TYPE="foreign" FIELDS="councilid" REFTABLE="ose_council" REFFIELDS="id"/>
+        <KEY NAME="agentid" TYPE="foreign" FIELDS="agentid" REFTABLE="ose_agent" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="councilid-agentid" UNIQUE="true" FIELDS="councilid, agentid"/>
+      </INDEXES>
+    </TABLE>
     <TABLE NAME="ose_referent" COMMENT="Instantane des enseignants referents de stage, lu dans mod_stage.">
       <FIELDS>
         <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>

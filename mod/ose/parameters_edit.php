@@ -47,7 +47,7 @@ if (!in_array($section, config_manager::SECTIONS, true)) {
     throw new moodle_exception('error:configsection', 'mod_ose');
 }
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id, 'section' => $section];
-$returnurl = new moodle_url('/mod/ose/parameters.php', $params);
+$returnurl = ose_get_returnurl(new moodle_url('/mod/ose/parameters.php', $params));
 $title = get_string($itemid !== '' ? 'configitemedit' : 'configitemadd', 'mod_ose');
 $PAGE->set_url('/mod/ose/parameters_edit.php', $params + ['item' => $itemid]);
 $PAGE->set_title(format_string($ose->name) . ' - ' . $title);
@@ -62,7 +62,9 @@ if ($itemid !== '' && !$item) {
     redirect($returnurl, get_string('error:configitemgone', 'mod_ose'), null, \core\output\notification::NOTIFY_ERROR);
 }
 
-$form = new parameter_item_form(null, ['section' => $section, 'content' => $content]);
+// La page d'origine voyage dans l'adresse du formulaire pour survivre à l'envoi.
+$actionurl = new moodle_url('/mod/ose/parameters_edit.php', ['returnurl' => $returnurl->out_as_local_url(false)]);
+$form = new parameter_item_form($actionurl, ['section' => $section, 'content' => $content]);
 $defaults = $item ? item_codec::to_form($section, $item) : [];
 if ($item && (in_array($section, config_manager::FORMULA_SECTIONS, true) || $section === 'rules')) {
     $defaults['position'] = array_search($itemid, array_column($content[$section], 'id'), true) + 1;
@@ -85,7 +87,7 @@ if ($data = $form->get_data()) {
 echo ose_page_header($cm, $context, $title);
 echo html_writer::tag('p', get_string('configsection_' . $section . '_desc', 'mod_ose'));
 if ($section === 'rubrics' || in_array($section, config_manager::FORMULA_SECTIONS, true)) {
-    echo ose_render_formula_help(item_codec::available($content, $section, $item));
+    echo $OUTPUT->render(new \mod_ose\output\formula_help(item_codec::available($content, $section, $item)));
 }
 $form->display();
 echo $OUTPUT->footer();

@@ -1,0 +1,649 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm,headheight=14pt]{geometry}
+\usepackage{microtype}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage[most]{tcolorbox}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{moodle}{HTML}{0F6CBF}
+\hypersetup{colorlinks=true, linkcolor=moodle, urlcolor=moodle,
+  pdftitle={OSE -- Audit technique et points d'amélioration}, pdfauthor={Sébastien Lefebvre}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small OSE -- Audit technique et points d'amélioration}
+\rhead{\small\nouppercase{\leftmark}}
+\lfoot{\small Version 1.0 -- 6 décembre 2026}
+\cfoot{\small\thepage}
+
+\setlist{itemsep=2pt, topsep=4pt}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{3em}
+\renewcommand{\arraystretch}{1.25}
+
+% Référence à un fichier ou à un emplacement du code (fichier:ligne).
+\newcommand{\fic}[1]{\textsf{\small\nolinkurl{#1}}}
+% Gravité d'un constat.
+\newcommand{\bloquant}{\textsf{\textbf{\color{red!70!black}Bloquant}}}
+\newcommand{\important}{\textsf{\textbf{\color{orange!80!black}Important}}}
+\newcommand{\confort}{\textsf{\textbf{\color{black!60}Confort}}}
+% Constat relu une seconde fois dans le code pour ce rapport.
+\newcommand{\verifie}{\textsuperscript{\checkmark}}
+% États du suivi de l'audit précédent.
+\newcommand{\ouvert}{\textsf{\color{red!70!black}ouvert}}
+\newcommand{\partiel}{\textsf{\color{orange!80!black}partiel}}
+\newcommand{\traite}{\textsf{\color{green!45!black}traité}}
+
+\newtcolorbox{synthese}[1]{colback=moodle!5, colframe=moodle, fonttitle=\bfseries,
+  title=#1, boxrule=0.6pt, arc=2pt}
+\newtcolorbox{attention}{colback=orange!6, colframe=orange!80!black, fonttitle=\bfseries,
+  title=Attention, boxrule=0.6pt, arc=2pt}
+
+\title{\textbf{mod\_ose} --- Audit technique\\[4pt]
+  \large Sécurité, intégrité des données, conformité, tests,\\
+  et plan d'amélioration}
+\author{Sébastien Lefebvre}
+\date{Version 1.3 du rapport --- module en version 0.19.0 (2026122103) --- 7 décembre 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{center}
+\begin{tabular}{lll}
+  \toprule
+  Version & Date & Objet \\
+  \midrule
+  1.0 & 6 décembre 2026 & Première édition, sur la version 0.17.1 du module \\
+  1.1 & 6 décembre 2026 & Suivi des corrections des lots 1 à 7 (version 0.17.2) \\
+  1.2 & 7 décembre 2026 & Lots 1, 5, 6 et 7 terminés, lots 8 et 9 entamés (version 0.18.0) \\
+  1.3 & 7 décembre 2026 & Lot 8 terminé, listes du lot 9 (version 0.19.0) \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\tableofcontents
+
+%======================================================================
+\section{Objet et méthode}
+
+Ce rapport complète l'audit par acteur (\fic{docs/audit/audit-acteurs}, version 0.16.1). Il
+ne reprend pas les parcours. Il examine le code par sujet :
+\begin{itemize}
+  \item sécurité et cloisonnement des données ;
+  \item intégrité des données, concurrence, tâches, sauvegarde ;
+  \item conformité aux règles de \fic{CLAUDE.md} et maintenabilité ;
+  \item tests, contrôle continu et documentation.
+\end{itemize}
+Il fait aussi le point sur les constats et la feuille de route de l'audit précédent.
+
+\paragraph{Ce qui a été exécuté.}
+\begin{itemize}
+  \item \texttt{php -l} sur les 387 fichiers PHP : aucune erreur.
+  \item \texttt{phpcs --standard=phpcs.xml} (moodle-cs 3.9) : aucune erreur, aucun
+    avertissement.
+  \item PHPUnit, sur un Moodle 4.5.17 installé pour l'occasion avec PostgreSQL 16 et PHP 8.3 :
+    voir la section~\ref{sec:phpunit}.
+\end{itemize}
+
+\paragraph{Ce qui n'a pas été exécuté.} Behat, la combinaison MariaDB et la borne basse
+PHP~8.1. Ces trois contrôles restent ceux du contrôle continu.
+
+\paragraph{Gravité.}
+\begin{itemize}
+  \item \bloquant{} : fuite de données, perte ou corruption de données, ou exigence du projet
+    non tenue ;
+  \item \important{} : risque réel mais circonscrit, ou coût de maintenance notable ;
+  \item \confort{} : gain de robustesse, d'ergonomie ou de lisibilité.
+\end{itemize}
+Chaque constat a été établi par lecture du code. Ceux marqués \verifie{} ont été relus une
+seconde fois pour ce rapport. Un constat dit \og plausible\fg{} a une cause lue dans le code
+mais un effet qui n'a pas été reproduit.
+
+%======================================================================
+\section{Synthèse}
+
+\begin{synthese}{Points forts vérifiés}
+  \begin{itemize}
+    \item \textbf{Style} : zéro écart \texttt{phpcs}, zéro erreur de syntaxe.
+    \item \textbf{Accès} : les 85 scripts de page appellent \texttt{require\_login} puis une
+      capacité. Aucun identifiant n'est lu sans être rattaché à l'instance (aucun IDOR
+      trouvé). \fic{cneca_check.php} est public par conception (jeton de 128 bits).
+    \item \textbf{SQL} : paramètres liés partout, tris sur liste blanche, \texttt{sql\_like},
+      ni \texttt{LIMIT} ni \texttt{ILIKE} écrits à la main.
+    \item \textbf{Interpréteur de formules} : ni \texttt{eval} ni appel dynamique, liste
+      blanche de 13 fonctions, bornes de longueur, de profondeur et de nombre d'étapes,
+      détection des cycles, calcul en décimal exact.
+    \item \textbf{Aucune valeur métier dans le code}, avec un garde-fou automatique
+      (\fic{no_hardcoded_values_test.php}).
+    \item \textbf{Chaînes} : 3\,054 clés identiques et dans le même ordre en français et en
+      anglais, aucune clé appelée absente.
+    \item \textbf{Concurrence bien traitée} sur les transitions de campagne, le paramétrage,
+      les lots de sources, la grille de déclaration, la publication de l'initiale et la
+      validation d'un agent.
+    \item \textbf{Contrôle continu} conforme à \fic{CLAUDE.md}, sans contournement
+      (\texttt{continue-on-error}, \texttt{|| true}).
+  \end{itemize}
+\end{synthese}
+
+\begin{synthese}{Cinq faiblesses à traiter d'abord}
+  \begin{enumerate}
+    \item \textbf{Aucun chantier de la feuille de route précédente n'a été traité.} Les trois
+      bloquants de droits du responsable de département restent ouverts.
+    \item \textbf{Le verrou est relâché avant la validation de la transaction}\verifie{} dans
+      la décision de vérification et l'enregistrement d'un arbitrage : deux décisions
+      peuvent s'appliquer à la même ligne.
+    \item \textbf{Les exports xlsx exécutent les formules saisies par les agents}\verifie{} :
+      un commentaire qui commence par \og =\fg{} devient une formule dans le bilan.
+    \item \textbf{Une campagne clôturée restaurée perd ses résultats}\verifie{}, et une
+      campagne clôturée peut encore être écrite par un recalcul prêt avant la
+      clôture\verifie{}.
+    \item \textbf{Des données de santé sortent de leur cercle} : motifs d'arbitrage P1 dans
+      l'export du bilan et congés nominatifs dans le tableau de bord du département.
+  \end{enumerate}
+\end{synthese}
+
+%======================================================================
+\section{Suivi de l'audit précédent}
+
+Depuis l'audit par acteur (commit \texttt{69b1df7}), deux versions ont été livrées : 0.17.0
+(MariaDB, grunt, stylelint) et 0.17.1 (recette du préremplissage). Elles ne touchent aucun
+chantier de la feuille de route.
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{7.2cm} l >{\raggedright\arraybackslash}p{6.3cm}}
+  \toprule
+  Constat de l'audit précédent & État & Preuve \\
+  \midrule
+  \endhead
+  Responsable : OSE individuel d'un collègue lisible avant sa mise à disposition &
+  \ouvert & \fic{classes/local/output/individual.php:157-168} \\
+  Responsable et direction : réponse possible dans l'appel d'un collègue &
+  \ouvert & \fic{claim.php:73}, \fic{claim_manager.php:308-319} \\
+  Responsable : émission d'un tableau CNECA certifié d'un collègue &
+  \ouvert & \fic{cneca.php:88} \\
+  Écritures en GET dans \fic{record.php}, \og Valider tout\fg{} sans confirmation &
+  \ouvert & \fic{record.php:70}, \fic{:216}, \fic{:279-284} \\
+  Motifs P1 dans l'export du bilan & \ouvert & \fic{bilan_xlsx.php:265-293} \\
+  Archive CNECA : nouvelle édition certifiée à chaque export & \ouvert &
+  \fic{cneca_export.php:103} \\
+  Décision d'appel ni transactionnelle ni conditionnelle\verifie{} &
+  \partiel & La double réouverture est refusée ; \texttt{claim\_manager::decide} reste
+  sans transaction ni \texttt{UPDATE} conditionnel (\fic{claim_manager.php:344-375}) \\
+  \texttt{refresh\_agent} hors verrou et hors transaction & \ouvert &
+  \fic{verification_manager.php:248-361} \\
+  Décision HAL : options relues puis réécrites & \ouvert &
+  \fic{hal_connector.php:327-338} \\
+  \texttt{result\_store::write} : lecture puis insertion & \ouvert &
+  \fic{result_store.php:210-225} \\
+  Suppressions de mission et de source attendue hors transaction & \ouvert &
+  \fic{mission_manager.php:88-94}, \fic{sourcedef_manager.php:118-133} \\
+  Un envoi en exception bloque la file des courriels & \ouvert &
+  \fic{mailer.php:362-378} \\
+  Rapprochement des noms non conditionnel & \partiel &
+  Transaction ajoutée ; nombre de lignes touchées non contrôlé
+  (\fic{name_matcher.php:266-307}) \\
+  Export \og en cours\fg{} pour toujours après un arrêt fatal & \ouvert &
+  \fic{export_manager.php:111-157} \\
+  Mise à disposition des OSE dans la requête HTTP & \ouvert &
+  \fic{individual_publish.php:59-61} \\
+  Gestionnaire arrivant sur des compteurs nuls & \ouvert &
+  \fic{view.php:51-53}, \fic{campaign_counters.php:51-54} \\
+  Listes sans pagination ni tri & \ouvert &
+  \fic{declarations.php}, \fic{bilan.php}, \fic{arbitrations.php}, \fic{claims.php},
+  \fic{verify_requests.php} \\
+  Recherche de la page des appels sans effet & \ouvert & \fic{claims.php:35-37} \\
+  Style en ligne & \ouvert & \fic{claims.php:78}, \fic{individual.php:197},
+  \fic{deposit_grid.mustache:73} \\
+  Formulaires écrits à la main & \ouvert & \fic{missions.php}, \fic{plan.php},
+  \fic{plan_admin.php} \\
+  Quatre modules AMD au lieu d'un, écriture xlsx par OpenSpout & \traite &
+  Règles mises à jour dans \fic{CLAUDE.md} (\texttt{d3a8ac6}) \\
+  \og Aucun test de concurrence\fg{} & \traite & Constat inexact : six tests de
+  concurrence existaient déjà (voir section~\ref{sec:tests}) \\
+  Version datée dans le futur & \ouvert & Aggravé, voir C1 \\
+  \bottomrule
+\end{longtable}
+
+%======================================================================
+\section{Sécurité et cloisonnement}
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.75cm} >{\raggedright\arraybackslash}p{2.2cm}
+  >{\raggedright\arraybackslash}p{6.2cm} >{\raggedright\arraybackslash}p{5.45cm}}
+  \toprule
+  N° & Gravité & Constat & Correction \\
+  \midrule
+  \endhead
+  S1 & \important\verifie &
+  \textbf{Injection de formule dans les exports xlsx.} OpenSpout fait de toute chaîne
+  commençant par \og =\fg{} une \texttt{FormulaCell}. \fic{xlsx_stream.php:68-80} passe les
+  textes libres tels quels (commentaire de ligne, motif, intitulé) ; \fic{forecast.php:55}
+  aussi. Un agent qui écrit
+  \texttt{=HYPERLINK(\ldots)} renvoyant le contenu d'une cellule vers un site extérieur piège le bilan ouvert par la direction. &
+  Dans \texttt{xlsx\_stream::row}, écrire une \texttt{StringCell} explicite pour toute
+  chaîne, ou préfixer d'une apostrophe celles qui commencent par \texttt{= + - @}. Le modèle
+  existe déjà : \fic{declaration_xlsx.php:104-111}. \\
+  S2 & \important &
+  \textbf{Même vecteur dans les exports CSV} de \texttt{core\textbackslash dataformat}
+  (\fic{arbitrations.php:112}, \fic{verify_requests.php:96}, \fic{verify_history.php:130},
+  \fic{dashboard.php:246}, \fic{missions.php:62}). Plausible : dépend du tableur. &
+  Neutraliser les textes dans les fonctions de rappel des exports. \\
+  S3 & \important &
+  \textbf{Congés nominatifs hors du cercle RH.} Le tableau de bord \og Département\fg{}
+  (\fic{classes/local/dashboard.php:101-150}) et l'OSE individuel lu par un responsable
+  (\fic{individual.php:373-376}) donnent la charge \og Congés\fg{} agent par agent. Or
+  \texttt{agent\_manager::}\allowbreak\texttt{can\_view\_sensitive} réserve ces données à \texttt{managehr} et
+  \texttt{verify}. &
+  Masquer la colonne et la ligne quand \texttt{can\_view\_sensitive} est faux, dans le
+  tableau de bord, l'OSE individuel, son PDF et l'extrait. \\
+  S4 & \confort &
+  \textbf{Écriture en GET sans \texttt{sesskey}} : \fic{individual.php?format=html} crée une
+  édition CNECA certifiée au nom du lecteur s'il n'en existe pas pour cette empreinte
+  (\fic{annual_extract.php:322-336}). &
+  Servir l'édition existante ; n'en créer qu'en POST. \\
+  S5 & \confort &
+  \texttt{sesskey} placé dans l'URL d'une redirection (\fic{prefill_proposals.php:66,74}). &
+  Rediriger sans \texttt{sesskey}. \\
+  S6 & \confort &
+  Courriels : \texttt{text\_to\_html()} n'échappe rien ; gabarit et variables entrent tels
+  quels dans le HTML (\fic{mailer.php:413}). &
+  Échapper chaque valeur avant substitution. \\
+  S7 & \confort &
+  Imports : classeurs recalculés côté serveur (\fic{table_reader.php:51,86}), pas de
+  plafond de taille propre au module. Coût mémoire sur un classeur piégé (plausible). L'XXE
+  est bloqué par PhpSpreadsheet. &
+  Lire d'abord la valeur en cache ; \texttt{maxbytes} et plafond de lignes avant lecture. \\
+  S8 & \confort &
+  \textbf{Privacy incomplet} : \texttt{ose\_unmatched.rawname} (noms de personnes) et
+  \texttt{ose\_connector\_state.cache} ne sont pas déclarés ; les PDF CNECA ne sont pas
+  exportés (\fic{provider.php:57-109}). &
+  Déclarer ces tables, les purger avec la campagne, exporter la zone \texttt{cneca}. \\
+  S9 & \confort &
+  \texttt{mod/ose:viewdashboard} sans \texttt{RISK\_PERSONAL} alors qu'elle montre des
+  chiffres nominatifs (\fic{db/access.php}). & Ajouter le risque. \\
+  \bottomrule
+\end{longtable}
+
+%======================================================================
+\section{Intégrité des données et concurrence}
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.75cm} >{\raggedright\arraybackslash}p{2.2cm}
+  >{\raggedright\arraybackslash}p{6.2cm} >{\raggedright\arraybackslash}p{5.45cm}}
+  \toprule
+  N° & Gravité & Constat & Correction \\
+  \midrule
+  \endhead
+  D1 & \bloquant\verifie &
+  \textbf{Verrou relâché avant la validation.} Dans
+  \fic{decision_manager.php:128-191}, la transaction est ouverte avant
+  \texttt{declaration\_manager::locked()} et validée après la sortie du verrou. Le
+  validateur B prend le verrou, lit l'ancienne version (lecture validée sur PostgreSQL comme
+  sur MariaDB), son contrôle passe : deux décisions sur la même ligne. Même défaut dans
+  \fic{arbitration_manager.php:189-287}, où les lignes remplacées sont en plus lues avant le
+  verrou. Le test \texttt{test\_concurrent\_decisions} est séquentiel et ne peut pas le
+  voir. &
+  Prendre le verrou à l'extérieur de la transaction, comme le font déjà
+  \texttt{decide\_group} et \texttt{revoke}. Une aide commune
+  \og verrou, transaction, validation, libération\fg{}. \\
+  D2 & \bloquant\verifie &
+  \textbf{Campagne clôturée restaurée sans résultats.} \texttt{ose\_result} n'est pas
+  sauvegardé ; la restauration relance un recalcul
+  (\fic{restore_ose_stepslib.php:1116-1121}) qui ne fait rien sur une campagne clôturée
+  (\fic{recalc_manager.php:83}). Bilan, CNECA et tableaux de bord sont vides, alors que
+  l'historique doit rester consultable. &
+  Sauvegarder \texttt{ose\_result}, ou autoriser ce recalcul de reconstitution. \\
+  D3 & \bloquant\verifie &
+  \textbf{Campagne clôturée encore écrite.} La clôture n'écarte pas les recalculs ouverts,
+  et l'action \og apply\fg{} de \fic{recalc.php:59-71} n'est pas soumise à la clôture : un
+  recalcul prêt avant la clôture s'applique après. Autres écritures possibles : mise à
+  disposition (\fic{individual.php:39}), appels (\texttt{open}, \texttt{reply},
+  \texttt{extend}), \texttt{cneca::fix} protégé par la page seulement. &
+  Écarter les recalculs ouverts à la clôture ; contrôle de clôture dans les classes. Si le
+  délai d'appel doit courir après la clôture, l'écrire comme exception au principe. \\
+  D4 & \important &
+  \textbf{Synchronisation des connecteurs} : l'état complet est lu avant l'appel réseau puis
+  réécrit en entier (\fic{sync_manager.php:210-262}). Une décision HAL prise entre-temps est
+  effacée. &
+  Écritures ciblées sous le verrou de \texttt{run}. \\
+  D5 & \important &
+  \textbf{Recalcul appliqué sur des résultats périmés} : \texttt{apply\_batch}
+  (\fic{recalc_manager.php:428-437}) n'examine pas les lignes changées depuis le calcul ; un
+  \og Écarter\fg{} n'arrête pas une application en cours. &
+  Contrôle de version des résultats ; relire le statut à chaque lot. \\
+  D6 & \important &
+  \textbf{Décisions supprimées physiquement} par \texttt{refresh\_agent}
+  (\fic{verification_manager.php:351-353}) quand une ligne disparaît : contraire au principe
+  de traçabilité. &
+  Révoquer avec un motif au lieu de supprimer. \\
+  D7 & \important &
+  \textbf{Mise à disposition non reprenable} : insertion et inscription des envois hors
+  transaction (\fic{individual.php:281-289}). Après une panne, l'agent n'est jamais prévenu. &
+  Une transaction ; republier si l'empreinte revient à une valeur antérieure. \\
+  D8 & \important &
+  \textbf{Préremplissage} : \texttt{generator::process} ne relit pas l'état de la campagne ;
+  \texttt{publisher::complement} insère des lignes sans le verrou de la déclaration, y
+  compris dans une déclaration soumise (\fic{publisher.php:321-375}). &
+  Contrôle d'état ; règle explicite pour les déclarations soumises. \\
+  D9 & \important &
+  \textbf{Réattributions} sans transaction ni mise à jour conditionnelle
+  (\fic{line_reassigner.php:502-612}) ; leurs messages ne passent pas par
+  \texttt{ose\_notification} (\fic{reassign_notifier.php:147}) : pas de reprise. &
+  Transaction, \texttt{UPDATE} conditionnel, file d'envois commune. \\
+  D10 & \important &
+  \textbf{Import xlsx de déclaration appliqué deux fois} sur un double envoi :
+  \fic{declaration_xlsx.php:85-115}, état passé à \og applied\fg{} sans condition. Logique
+  métier dans un script de page. &
+  Classe dans \fic{classes/local/declaration}, \texttt{UPDATE \ldots{} WHERE
+  status='uploaded'} en tête. \\
+  D11 & \important &
+  \textbf{Sauvegarde} : \texttt{ose\_connector\_state} absent ; les décisions HAL et les
+  réglages sont perdus à la restauration. & L'ajouter. \\
+  D12 & \confort &
+  Deux appels possibles sur la même mise à disposition (pas d'index unique,
+  \fic{install.xml:1081}) ; \texttt{proposals::decide} et \texttt{agent\_manager::save} sans
+  condition d'état. & Index unique, \texttt{UPDATE} conditionnels. \\
+  D13 & \confort &
+  Arrondis avant stockage : repère P1 (\fic{proposals.php:125,535}), surcharge P2
+  (\fic{:380}), quote-part de mission en \texttt{float}
+  (\fic{mission_manager.php:147}). Montants en DECIMAL(12,4) au lieu de (10,4) : plus large,
+  sans risque, mais non documenté. &
+  Passer par \texttt{calc\textbackslash decimal} ; documenter la précision. \\
+  D14 & \confort &
+  Performance : la grille recalcule tous les résultats de l'agent pour chaque ligne
+  (\fic{line_editor.php:129}) ; N+1 dans le registre des arbitrages
+  (\fic{arbitration_manager.php:430-435}) ; index absents sur \texttt{replacedby} et
+  \texttt{arbitrationid}. &
+  Un recalcul par envoi ; jointure ; index. \\
+  \bottomrule
+\end{longtable}
+
+%======================================================================
+\section{Conformité et maintenabilité}
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.75cm} >{\raggedright\arraybackslash}p{2.2cm}
+  >{\raggedright\arraybackslash}p{6.2cm} >{\raggedright\arraybackslash}p{5.45cm}}
+  \toprule
+  N° & Gravité & Constat & Correction \\
+  \midrule
+  \endhead
+  C1 & \bloquant &
+  \textbf{Dates dans le futur.} Douze versions (0.7.0 à 0.17.1) sont datées du 7 au
+  21 décembre 2026, alors que tous les commits datent du 4 au 6 décembre.
+  \fic{version.php} vaut \texttt{2026122100} : la convention \texttt{AAAAMMJJNN} ne peut
+  plus être tenue avant le 22 décembre. &
+  Dater le CHANGELOG du jour réel ; garder le numéro technique (il ne redescend pas) et
+  incrémenter \texttt{NN} jusqu'à rattraper la date. \\
+  C2 & \bloquant &
+  \textbf{Page d'arrivée du gestionnaire} non conforme à \fic{CLAUDE.md}
+  (\fic{view.php:51-53}). & Chantier 4 de la feuille de route. \\
+  C3 & \important &
+  \textbf{Script en ligne et cinquième module} :
+  \texttt{js\_amd\_inline} dans \fic{prefill_proposals.php:232} (\og tout cocher\fg{}). &
+  Étendre \fic{amd/src/reassign.js}, ou bouton serveur. \\
+  C4 & \important &
+  \textbf{Composition du bilan de paiement codée en dur}
+  (\fic{classes/local/output/payment.php:57-144}) : \og retenu\fg{} = somme de cinq
+  indicateurs nommés. Renommer l'un d'eux dans le paramétrage casse le bilan sans
+  prévenir. &
+  Rendre la composition paramétrable, ou valider ces identifiants à l'enregistrement du
+  paramétrage. \\
+  C5 & \important &
+  \textbf{\fic{locallib.php} a grossi} de 243 à 609 lignes (25 fonctions), avec de l'état de
+  session, des requêtes et de la logique d'enregistrement (\texttt{ose\_wizard\_keep},
+  \texttt{ose\_user\_menu}, \texttt{ose\_record\_summary}). &
+  Déplacer vers \fic{classes/output} et \fic{classes/local}. \\
+  C6 & \important &
+  \textbf{Gabarits sans classe de rendu} : 17 gabarits, 2 classes dans
+  \fic{classes/output} ; 7 badges écrits à la main au lieu de \texttt{status\_badge}. &
+  Une classe \texttt{renderable}/\texttt{templatable} par gabarit. \\
+  C7 & \important &
+  \textbf{Listes} : sur 61 pages à tableau, 3 seulement ont filtre, tri et pagination.
+  \texttt{returnurl} absent de 61 scripts sur 94, dont des pages d'action
+  (\fic{arbitration_edit.php}, \fic{claim.php}, \fic{declaration_submit.php}). &
+  Chantier 8 de la feuille de route. \\
+  C8 & \confort &
+  Fonctions de plus de 150 lignes : \texttt{arbitration\_manager::record} (240),
+  \texttt{provider::export\_user\_data} (304), \texttt{provider::forget} (217). &
+  Découper. \\
+  C9 & \confort &
+  \fic{styles.css} : six règles sur des sélecteurs génériques et non sur des classes
+  \texttt{ose-}. & Préfixer. \\
+  C10 & \confort &
+  Trois chaînes inutilisées : \texttt{planstatus}, \texttt{planlockedsubmitted},
+  \texttt{planlockedstate}. & Supprimer des deux langues. \\
+  \bottomrule
+\end{longtable}
+
+%======================================================================
+\section{Tests, contrôle continu et documentation}
+\label{sec:tests}
+
+\subsection{Résultat de PHPUnit}
+\label{sec:phpunit}
+
+La suite du module a été jouée sur un Moodle 4.5.17 installé pour l'occasion
+(PostgreSQL 16.15, PHP 8.3.6, PHPUnit 9.6.34), en 5 minutes :
+
+\begin{center}
+\begin{tabular}{rrrrr}
+  \toprule
+  Tests & Assertions & Échecs & Erreurs & Sautés \\
+  \midrule
+  523 & 31\,827 & 0 & 0 & 5 \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+Les 5 tests sautés sont ceux qu'annonce la section suivante :
+\begin{itemize}
+  \item \texttt{activity\_test::test\_stage\_connector} et
+    \texttt{test\_these\_connector} : \texttt{mod\_stage} et \texttt{mod\_these} absents ;
+  \item \texttt{calc\_preset\_test::test\_lines}, \texttt{test\_agents} (jeu
+    \og bcmath\fg{}) et \texttt{test\_backends\_agree} : extension BCMath absente de
+    l'environnement d'audit.
+\end{itemize}
+Une suite verte ne contredit aucun constat de ce rapport : aucun test n'entrelace deux
+transactions (D1), ni ne restaure une campagne clôturée (D2), ni n'ouvre un export contenant
+une formule (S1).
+
+\subsection{Couverture}
+
+\begin{itemize}
+  \item 33 fichiers PHPUnit et 287 tests, tous avec un \texttt{@covers} de classe ; 40
+    scénarios Behat. Le tableau des tests de \fic{INSTALL.md} est exact.
+  \item Six tests de concurrence existent (transitions, paramétrage, grille, préremplissage,
+    vérification, lots). Ils sont séquentiels : ils vérifient le refus d'une version
+    périmée, pas l'entrelacement de deux transactions (D1).
+  \item \textbf{46 pages ne sont nommées dans aucun test}, dont \fic{verify_decide.php},
+    \fic{verify_agent_state.php}, \fic{claim.php}, \fic{cneca.php},
+    \fic{declaration_submit.php} et \fic{prefill_publish.php}. \fic{verification.feature}
+    et \fic{prefill.feature} n'ont qu'un scénario chacun.
+  \item 20 classes de \fic{classes/local} ne sont nommées dans aucun test, dont
+    \texttt{bilan\_xlsx} (S1, fuite des motifs P1), \texttt{xlsx\_stream} (S1) et
+    \texttt{reassign\_notifier} (D9).
+  \item \textbf{Tests sautés en permanence dans la CI} : \fic{activity_test.php:421,524}
+    (\texttt{mod\_stage}, \texttt{mod\_these} absents) ; \fic{calc_preset_test.php:113,140,160}
+    si \texttt{bcmath} manque, extension que le workflow ne demande pas explicitement.
+    \fic{INSTALL.md} présente pourtant ces cas comme couverts.
+\end{itemize}
+
+\subsection{Contrôle continu}
+
+Le workflow est conforme : \texttt{phpcs} bloquant, trois combinaisons, \texttt{phpdoc
+--max-warnings=0}, \texttt{grunt}, \texttt{mustache}, PHPUnit, Behat avec le scénario
+\texttt{@javascript}. Deux réserves :
+\begin{itemize}
+  \item moodle-cs n'est pas épinglé (\texttt{composer global require moodlehq/moodle-cs}) :
+    une nouvelle version peut faire échouer la CI sans changement du code ;
+  \item \texttt{bcmath} n'est pas dans la liste des extensions.
+\end{itemize}
+
+\subsection{Documentation}
+
+\begin{itemize}
+  \item \textbf{Guides absents} : \fic{docs/guides} ne contient que
+    \fic{guide-commun.sty}. Ni guides par public, ni outils de capture
+    (\fic{docs/guides/captures}).
+  \item \fic{README.md} : l'état d'avancement saute de 0.9.0 à 0.14.0 et s'arrête à 0.16.0 ;
+    la section \og Avant une mise en production\fg{} ne traite ni de la sauvegarde ni des
+    journaux.
+  \item \fic{INSTALL.md} : pas de sections numérotées \og Données personnelles\fg{} ni
+    \og Sauvegarde et restauration\fg{} ; les types de message \texttt{confirmrequest} et
+    \texttt{individualnotice} n'y sont pas cités.
+  \item Aucune donnée nominative réelle trouvée : les scripts de rejeu lisent les fichiers
+    réels hors du dépôt, les tests emploient des noms fictifs. Une relecture par quelqu'un
+    qui connaît le personnel lèverait le doute restant.
+\end{itemize}
+
+%======================================================================
+\section{Plan d'amélioration}
+
+Les lots sont classés par ordre de priorité. Chacun relève d'une version mineure et apporte
+ses tests de régression. Les numéros renvoient aux constats de ce rapport et aux chantiers de
+la feuille de route de l'audit précédent.
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.6cm} >{\raggedright\arraybackslash}p{9.2cm}
+  >{\raggedright\arraybackslash}p{5cm}}
+  \toprule
+  Lot & Contenu & Constats \\
+  \midrule
+  \endhead
+  1 & \textbf{Verrou et transaction communs.} Une aide
+  \texttt{declaration\_manager::locked\_transaction()} qui prend le verrou, ouvre la
+  transaction, la valide puis relâche le verrou ; mise à jour conditionnelle sur l'état
+  attendu. Appliquée à la décision, à l'arbitrage, à \texttt{refresh\_agent}, à l'appel, à
+  la réattribution, à HAL, à la synchronisation, à \texttt{result\_store}. Un test qui
+  entrelace deux transactions par deux connexions. &
+  D1, D4, D6, D9, D12 ; audit précédent, chantier 2 \\
+  2 & \textbf{Données sensibles et droits du responsable.} OSE individuel après mise à
+  disposition, appel en lecture seule, émission CNECA réservée et réutilisée par empreinte,
+  motifs P1 et congés filtrés par \texttt{can\_view\_sensitive}. &
+  S3, S4, S9 ; chantier 1 \\
+  3 & \textbf{Exports sûrs.} Cellules texte explicites dans \texttt{xlsx\_stream} et
+  \fic{forecast.php}, neutralisation dans les exports CSV, tests sur
+  \texttt{bilan\_xlsx}. & S1, S2 \\
+  4 & \textbf{Campagne clôturée.} Recalculs écartés à la clôture, contrôle de clôture dans
+  les classes, \texttt{ose\_result} et \texttt{ose\_connector\_state} sauvegardés, test de
+  restauration d'une campagne clôturée. & D2, D3, D11 \\
+  5 & \textbf{Reprise après panne.} Mise à disposition en tâche ad hoc et en transaction,
+  file des courriels qui compte la tentative en cas d'exception, exports bloqués passés en
+  échec après un délai, préremplissage qui relit l'état. &
+  D5, D7, D8 ; chantier 5 \\
+  6 & \textbf{\fic{record.php} et import de déclaration en POST conditionnel}, test qui
+  interdit un \texttt{sesskey} dans un lien. & D10, S5 ; chantier 3 \\
+  7 & \textbf{Hygiène du dépôt.} Dates du CHANGELOG corrigées, moodle-cs épinglé,
+  \texttt{bcmath} déclaré, faux \texttt{mod\_stage}/\texttt{mod\_these} dans
+  \fic{tests/fixtures} pour que \fic{activity_test.php} tourne, chaînes inutilisées
+  supprimées, README et INSTALL complétés. &
+  C1, C10 ; section~\ref{sec:tests} \\
+  8 & \textbf{Rendu.} Script en ligne retiré, classes de rendu, badges par gabarit,
+  \fic{locallib.php} allégé, styles préfixés, composition du bilan de paiement validée. &
+  C3 à C6, C9 \\
+  9 & \textbf{Parcours} : page d'arrivée, listes, guides. Ce sont les chantiers 4, 5, 7 à 10
+  de l'audit précédent. & C2, C7 \\
+  \bottomrule
+\end{longtable}
+
+\begin{attention}
+  Les lots 1 à 4 touchent des données de personnes et la valeur probante des documents
+  certifiés. Ils sont à traiter avant toute mise en production, y compris une recette sur
+  données réelles ouverte aux agents.
+\end{attention}
+
+%======================================================================
+\section{Suivi des corrections (versions 0.17.2 à 0.19.0)}
+
+Les lots 1 à 7 ont été appliqués dans la version 0.17.2 (2026122101) et terminés dans la
+version 0.18.0 (2026122102), qui entame aussi les lots 8 et 9. La version 0.19.0
+(2026122103) termine le lot 8 et les listes du lot 9. Chaque correction a son test de
+régression ; le détail est dans \fic{CHANGELOG.md}.
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.6cm} >{\raggedright\arraybackslash}p{6.4cm}
+  >{\raggedright\arraybackslash}p{4.6cm} >{\raggedright\arraybackslash}p{3.2cm}}
+  \toprule
+  Lot & Fait & Reste & Tests \\
+  \midrule
+  \endhead
+  1 & Aide commune \texttt{mod\_ose\textbackslash local\textbackslash atomic} : verrou pris, transaction
+  ouverte, validée, puis verrou rendu ; verrous d'agent réentrants et pris dans l'ordre ; état
+  relu sous le verrou dans la décision, l'arbitrage, la validation d'office, l'appel, la
+  réattribution, la résolution d'un nom, HAL et les connecteurs ; décisions d'une ligne disparue
+  révoquées. Deux requêtes simulées par deux connexions à la base : l'autre requête voit tout
+  ou rien, et un verrou tenu ailleurs donne un refus explicite après l'attente. \traite{} &
+  --- &
+  \fic{atomic_test.php}, \fic{verification_test.php}, \fic{outputs_test.php},
+  \fic{hal_connector_test.php} \\
+  2 & OSE lu par le responsable après sa mise à disposition, sans congés ni motifs ; rubriques
+  confidentielles ; édition CNECA réservée à l'agent et au validateur, réutilisée par
+  empreinte ; tableau de bord sans charge « congés » ; feuille des arbitrages filtrée ; appel
+  en lecture seule ; risque « données personnelles » sur \texttt{viewdashboard}. \traite{} &
+  --- & \fic{outputs_test.php} \\
+  3 & Cellules texte dans \texttt{xlsx\_stream} et \fic{forecast.php} ; apostrophe devant les
+  textes commençant par un opérateur dans les exports dataformat. \traite{} &
+  --- & \fic{spreadsheet_text_test.php} \\
+  4 & Recalculs non confirmés écartés à la clôture et par la tâche ; confirmation refusée ;
+  mise à disposition, appels et corrections CNECA refusés dans une campagne close ; résultats et
+  état des connecteurs sauvegardés (sans le cache). \traite{} &
+  --- & \fic{calc_runtime_test.php}, \fic{backup_restore_test.php} \\
+  5 & File des courriels qui compte la tentative sur exception ; exports « en cours » depuis six
+  heures passés en échec ; mise à disposition et courriels sous le verrou de l'agent, en
+  transaction ; préremplissage qui relit l'état de la campagne ; au-delà de
+  \texttt{seuil\_export\_differe} agents, mise à disposition par la tâche ad hoc
+  \texttt{publish\_individuals}. \traite{} &
+  --- &
+  \fic{notification_test.php}, \fic{outputs_test.php}, \fic{prefill_test.php} \\
+  6 & \fic{record.php} : confirmation puis POST pour chaque écriture ; import xlsx de la
+  déclaration appliqué sous verrou après relecture de son état ; plus de clé de session dans les
+  redirections des propositions ; test qui interdit une clé de session dans un lien, une
+  redirection ou un bouton en GET ; scénario Behat du dossier permanent. \traite{} &
+  --- & \fic{sesskey_links_test.php}, \fic{record.feature} \\
+  7 & Dates du CHANGELOG ramenées aux publications ; moodle-cs fixé à 3.9 ; BCMath en
+  intégration continue ; chaînes inutilisées retirées ; script en ligne remplacé par
+  \texttt{core/checkbox-toggleall} ; README et INSTALL complétés ; faux modules
+  \texttt{mod\_stage} et \texttt{mod\_these} (tables temporaires) : les tests des connecteurs
+  tournent au lieu d'être sautés. \traite{} &
+  --- & \fic{activity_test.php} \\
+  8 & \fic{locallib.php} ramené de 609 à 526 lignes (assistant, menu des personnes et résumé
+  d'une entrée du dossier déplacés dans des classes) ; badges des pages par le gabarit
+  \texttt{status\_badge} ; variables de circuit contrôlées à l'enregistrement du paramétrage,
+  comme l'étaient déjà les rôles du bilan ; une classe de rendu par gabarit (17 gabarits et
+  celui des listes), rendue par \texttt{\$OUTPUT->render()} ; badges des gabarits par
+  \texttt{status\_badge} ; \fic{locallib.php} à 425 lignes. \traite{} &
+  Le compteur des lignes cochées de la réattribution reste un badge écrit dans son gabarit : il
+  est mis à jour par le module AMD \texttt{reassign}. &
+  \fic{config_test.php}, \fic{output_test.php} \\
+  9 & Page d'arrivée du gestionnaire : ses actions en attente, la plus pressante d'abord
+  (C2). Listes (C7) : filtres en GET, tri, nombre d'éléments et pagination sur toutes les
+  listes d'enregistrements, en mémoire par \texttt{data\_list} ou en SQL pour les longues ;
+  \texttt{returnurl} transmis par chaque action d'une liste et suivi par les pages d'action.
+  \partiel{} &
+  Guides LaTeX par public. &
+  \fic{pending_actions_test.php}, \fic{data_list_test.php}, Behat \\
+  \bottomrule
+\end{longtable}
+
+\paragraph{Formules des exports.} La version 0.18.0 écrit aussi l'eqTD des classeurs
+exportés en formules Excel vivantes, traduites du paramétrage, avec une feuille
+\og Paramètres\fg{}. Une ligne dont la formule traduite ne donnerait pas exactement la valeur du
+module garde sa valeur (\fic{excel_formula_test.php}).
+
+\paragraph{Pourquoi BCMath en intégration continue.} Le module n'exige pas l'extension BCMath.
+La classe \texttt{mod\_ose\textbackslash local\textbackslash calc\textbackslash decimal} s'en
+sert quand elle est présente, et sinon calcule en entiers exacts par tranches de sept
+chiffres, avec des résultats identiques. Les tests qui comparent les deux calculs
+(\fic{calc_preset_test.php}, \fic{calc_interpreter_test.php}) sont sautés sans l'extension : la
+déclarer dans l'intégration continue les fait réellement jouer.
+
+\end{document}

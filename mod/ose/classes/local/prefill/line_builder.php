@@ -16,6 +16,7 @@
 
 namespace mod_ose\local\prefill;
 
+use mod_ose\local\activity\council_manager;
 use mod_ose\local\matching\name_matcher;
 use mod_ose\local\source\analyser;
 
@@ -87,6 +88,9 @@ class line_builder {
     /** @var settings Paramétrage. */
     private $settings;
 
+    /** @var array Mandats des conseils du module (council_manager::index()). */
+    private $councils = [];
+
     /**
      * Constructeur.
      *
@@ -94,6 +98,43 @@ class line_builder {
      */
     public function __construct(settings $settings) {
         $this->settings = $settings;
+    }
+
+    /**
+     * Mandats des conseils : ils donnent son statut à une réunion qui n'en porte pas.
+     *
+     * @param array $index Index de council_manager::index().
+     */
+    public function set_councils(array $index): void {
+        $this->councils = $index;
+    }
+
+    /**
+     * Vrai si l'agent figure parmi les membres d'un conseil de ce nom, quel que soit son mandat.
+     *
+     * @param string $instance Intitulé de l'instance.
+     * @param int $agentid Agent.
+     * @return bool
+     */
+    public function council_member(string $instance, int $agentid): bool {
+        return !empty($this->councils[self::normalise($instance)][$agentid]);
+    }
+
+    /**
+     * Statut en réunion : celui de la source s'il y en a un, sinon celui du mandat que l'agent
+     * détient dans l'instance à la date de la réunion.
+     *
+     * @param string $status Statut lu dans la source.
+     * @param string $instance Instance.
+     * @param string $date Date (AAAA-MM-JJ), vide si inconnue.
+     * @param \stdClass $agent Agent.
+     * @return string
+     */
+    private function meeting_status(string $status, string $instance, string $date, \stdClass $agent): string {
+        if ($status !== '' || empty($agent->id)) {
+            return $status;
+        }
+        return council_manager::status($this->councils, $instance, (int) $agent->id, $date);
     }
 
     /**
@@ -208,7 +249,7 @@ class line_builder {
                     $value('place'),
                     $value('duration'),
                     $value('presence'),
-                    '',
+                    $this->meeting_status('', $value('meeting'), $date, $agent),
                     (string) $agent->campus
                 ), $flags, []];
                 break;
@@ -220,7 +261,7 @@ class line_builder {
                     '',
                     $value('duration'),
                     $value('presence'),
-                    '',
+                    $this->meeting_status('', $value('group'), $date, $agent),
                     (string) $agent->campus
                 ), $flags, []];
                 break;
@@ -267,7 +308,8 @@ class line_builder {
     }
 
     /**
-     * Réunions d'un membre d'instance (composition S7) : une par séance du calendrier (S6).
+     * Réunions d'un membre d'instance (composition S7 ou conseils du module C6) : une par séance
+     * du calendrier (S6).
      *
      * @param \stdClass $member Ligne de composition, attribuée à un agent.
      * @param int $sourcedefid Source de la composition.
@@ -282,9 +324,15 @@ class line_builder {
         $data = (array) json_decode((string) $member->data, true);
         $campus = trim((string) ($data['campus'] ?? '')) ?: (string) $agent->campus;
         $result = [];
+        // Un membre versé par le module (C6) ne siège qu'aux séances de son mandat.
+        $start = trim((string) ($data['mandatestart'] ?? ''));
+        $end = trim((string) ($data['mandateend'] ?? ''));
         foreach ($sessions as $session) {
             $calendar = (array) json_decode((string) $session->data, true);
             $date = $session->nodate || !$session->linedate ? '' : date('Y-m-d', (int) $session->linedate);
+            if (!council_manager::covers($start, $end, $date)) {
+                continue;
+            }
             $key = 'S67:' . $sourcedefid . ':' . sha1(analyser::line_key($calendar, '') . '|'
                 . analyser::line_key($data, (string) $member->rawname)) . ':' . (int) $member->agentid;
             $flags = $session->outofperiod ? [self::FLAG_OUTOFPERIOD] : [];
@@ -294,7 +342,12 @@ class line_builder {
                 (string) ($calendar['place'] ?? ''),
                 (string) ($calendar['duration'] ?? ''),
                 $this->settings->text('presence_convoques'),
-                (string) ($data['meetingstatus'] ?? ''),
+                $this->meeting_status(
+                    trim((string) ($data['meetingstatus'] ?? '')),
+                    (string) ($calendar['instance'] ?? ''),
+                    $date,
+                    $agent
+                ),
                 $campus
             ), $flags, []];
         }

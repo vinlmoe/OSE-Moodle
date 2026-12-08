@@ -54,15 +54,19 @@ $screens = [
     'adminsourcedefs' => ['source_definitions.php', 'mod/ose:managesources'],
     'adminconnectors' => ['connectors.php', 'mod/ose:managesources'],
     'adminmissions' => ['missions.php', 'mod/ose:managesources'],
+    'admincouncils' => ['councils.php', 'mod/ose:managesources'],
     'adminactivitytables' => ['activity_tables.php', 'mod/ose:managesources'],
     'adminemails' => ['notifications.php', 'mod/ose:managecampaign'],
     'journal' => ['journal.php', 'mod/ose:managecampaign'],
 ];
 
+// Seul l'assistant de création est une page d'action : l'annuler ramène ici.
+$returnurl = $PAGE->url->out_as_local_url(false);
 $items = [];
 foreach ($screens as $key => [$script, $capability]) {
     if (has_capability($capability, $context) && file_exists(__DIR__ . '/' . $script)) {
-        $items[] = html_writer::link(new moodle_url('/mod/ose/' . $script, ['id' => $cm->id]), get_string($key, 'mod_ose'))
+        $params = ['id' => $cm->id] + ($script === 'campaign_new.php' ? ['returnurl' => $returnurl] : []);
+        $items[] = html_writer::link(new moodle_url('/mod/ose/' . $script, $params), get_string($key, 'mod_ose'))
             . html_writer::tag('span', ' — ' . get_string($key . '_desc', 'mod_ose'), ['class' => 'text-muted']);
     }
 }

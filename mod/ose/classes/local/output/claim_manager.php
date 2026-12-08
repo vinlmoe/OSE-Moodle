@@ -16,6 +16,7 @@
 
 namespace mod_ose\local\output;
 
+use mod_ose\local\campaign_manager;
 use mod_ose\local\journal;
 use mod_ose\local\prefill\settings;
 use mod_ose\local\verification\verification_manager;
@@ -277,23 +278,37 @@ class claim_manager {
     ): \stdClass {
         global $DB;
 
+        campaign_manager::require_not_closed($campaign);
         if (trim($message) === '') {
             throw new \moodle_exception('error:claimempty', 'mod_ose');
         }
-        if ((!$onbehalf && !individual::is_own($agent, $userid)) || !self::can_open($agent)) {
+        if (!$onbehalf && !individual::is_own($agent, $userid)) {
             throw new \moodle_exception('error:claimclosed', 'mod_ose');
         }
-        $now = time();
-        $published = individual::published((int) $campaign->id, (int) $agent->id);
-        $claim = (object) ['campaignid' => $campaign->id, 'agentid' => $agent->id, 'individualid' => $published->id,
-            'state' => self::STATE_OPEN, 'userid' => $userid, 'filedby' => $onbehalf ? $userid : 0, 'decision' => null,
-            'decidedby' => 0, 'timedecided' => 0, 'timecreated' => $now, 'timemodified' => $now];
-        $transaction = $DB->start_delegated_transaction();
-        $claim->id = $DB->insert_record('ose_claim', $claim);
-        self::add_message($claim, $userid, $message);
-        journal::add((int) $campaign->oseid, (int) $campaign->id, 'appeal_opened', 'agent', (int) $agent->id, [
-            'claim' => (int) $claim->id, 'onbehalf' => $onbehalf], $userid);
-        $transaction->allow_commit();
+        // can_open() est relu sous le verrou de l'agent : un double envoi n'ouvre pas deux appels
+        // sur la même mise à disposition.
+        $claim = \mod_ose\local\declaration\declaration_manager::locked((int) $agent->id, function () use (
+            $campaign,
+            $agent,
+            $message,
+            $userid,
+            $onbehalf,
+            $DB
+        ): \stdClass {
+            if (!self::can_open($agent)) {
+                throw new \moodle_exception('error:claimclosed', 'mod_ose');
+            }
+            $now = time();
+            $published = individual::published((int) $campaign->id, (int) $agent->id);
+            $claim = (object) ['campaignid' => $campaign->id, 'agentid' => $agent->id, 'individualid' => $published->id,
+                'state' => self::STATE_OPEN, 'userid' => $userid, 'filedby' => $onbehalf ? $userid : 0, 'decision' => null,
+                'decidedby' => 0, 'timedecided' => 0, 'timecreated' => $now, 'timemodified' => $now];
+            $claim->id = $DB->insert_record('ose_claim', $claim);
+            self::add_message($claim, $userid, $message);
+            journal::add((int) $campaign->oseid, (int) $campaign->id, 'appeal_opened', 'agent', (int) $agent->id, [
+                'claim' => (int) $claim->id, 'onbehalf' => $onbehalf], $userid);
+            return $claim;
+        });
         verification_manager::trigger(\mod_ose\event\claim_opened::class, $campaign, (int) $agent->id, (int) $claim->id);
         return $claim;
     }
@@ -314,6 +329,7 @@ class claim_manager {
         if ($claim->state !== self::STATE_OPEN) {
             throw new \moodle_exception('error:claimclosed', 'mod_ose');
         }
+        campaign_manager::require_not_closed($DB->get_record('ose_campaign', ['id' => $claim->campaignid], '*', MUST_EXIST));
         self::add_message($claim, $userid, $message);
         $DB->set_field('ose_claim', 'timemodified', time(), ['id' => $claim->id]);
     }
@@ -344,28 +360,42 @@ class claim_manager {
     public static function decide(\stdClass $campaign, \stdClass $claim, bool $accept, string $reason, int $userid): void {
         global $DB;
 
+        campaign_manager::require_not_closed($campaign);
         $reason = trim($reason);
         if ($reason === '') {
             throw new \moodle_exception('error:reasonrequired', 'mod_ose');
         }
-        if ($claim->state !== self::STATE_OPEN) {
-            throw new \moodle_exception('error:claimclosed', 'mod_ose');
-        }
         $state = $accept ? self::STATE_ACCEPTED : self::STATE_REJECTED;
-        if ($accept) {
-            verification_manager::reopen_agent(
-                $campaign,
-                (int) $claim->agentid,
-                get_string('claimreopenreason', 'mod_ose', (object) ['id' => $claim->id, 'reason' => $reason]),
-                $userid
-            );
-        }
-        $now = time();
-        $DB->update_record('ose_claim', (object) ['id' => $claim->id, 'state' => $state, 'decision' => $reason,
-            'decidedby' => $userid, 'timedecided' => $now, 'timemodified' => $now]);
-        self::add_message($claim, $userid, $reason);
-        journal::add((int) $campaign->oseid, (int) $campaign->id, 'appeal_decided', 'agent', (int) $claim->agentid, [
-            'claim' => (int) $claim->id, 'state' => $state, 'reason' => $reason], $userid);
+        // L'état est relu sous le verrou de l'agent : deux décisions envoyées en même temps (un
+        // rejet et une acceptation) ne peuvent pas s'appliquer toutes les deux.
+        \mod_ose\local\declaration\declaration_manager::locked((int) $claim->agentid, function () use (
+            $campaign,
+            $claim,
+            $accept,
+            $state,
+            $reason,
+            $userid,
+            $DB
+        ): void {
+            $current = (string) $DB->get_field('ose_claim', 'state', ['id' => $claim->id], MUST_EXIST);
+            if ($current !== self::STATE_OPEN) {
+                throw new \moodle_exception('error:claimclosed', 'mod_ose');
+            }
+            if ($accept) {
+                verification_manager::reopen_agent(
+                    $campaign,
+                    (int) $claim->agentid,
+                    get_string('claimreopenreason', 'mod_ose', (object) ['id' => $claim->id, 'reason' => $reason]),
+                    $userid
+                );
+            }
+            $now = time();
+            $DB->update_record('ose_claim', (object) ['id' => $claim->id, 'state' => $state, 'decision' => $reason,
+                'decidedby' => $userid, 'timedecided' => $now, 'timemodified' => $now]);
+            self::add_message($claim, $userid, $reason);
+            journal::add((int) $campaign->oseid, (int) $campaign->id, 'appeal_decided', 'agent', (int) $claim->agentid, [
+                'claim' => (int) $claim->id, 'state' => $state, 'reason' => $reason], $userid);
+        });
         verification_manager::trigger(
             \mod_ose\event\claim_decided::class,
             $campaign,

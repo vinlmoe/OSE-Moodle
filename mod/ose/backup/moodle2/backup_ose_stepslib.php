@@ -172,6 +172,12 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $missionagents = new backup_nested_element('missionagents');
         $missionagent = new backup_nested_element('missionagent', ['id'], ['missionid', 'agentid', 'eqtd', 'share', 'c2points',
             'comment', 'usermodified', 'timecreated', 'timemodified']);
+        $councils = new backup_nested_element('councils');
+        $council = new backup_nested_element('council', ['id'], ['name', 'aliases', 'description', 'sortorder', 'usermodified',
+            'timecreated', 'timemodified']);
+        $councilmembers = new backup_nested_element('councilmembers');
+        $councilmember = new backup_nested_element('councilmember', ['id'], ['councilid', 'agentid', 'meetingstatus',
+            'mandatestart', 'mandateend', 'comment', 'usermodified', 'timecreated', 'timemodified']);
         $plans = new backup_nested_element('plans');
         $plan = new backup_nested_element('plan', ['id'], ['agentid', 'state', 'timesubmitted', 'submittedby', 'timedecided',
             'decidedby', 'timecreated', 'timemodified']);
@@ -192,6 +198,16 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $notification = new backup_nested_element('notification', ['id'], [
             'userid', 'type', 'sourcedefid', 'refkey', 'status', 'attempts', 'timecreated', 'timesent',
         ]);
+
+        // Résultats enregistrés et état des connecteurs : une campagne clôturée ne se recalcule ni
+        // ne se synchronise plus, et les décisions prises sur les publications HAL sont dans les
+        // réglages du connecteur. La réponse brute mise en cache, elle, ne suit pas.
+        $results = new backup_nested_element('results');
+        $result = new backup_nested_element('result', ['id'], ['agentid', 'kind', 'mode', 'item', 'value', 'error',
+            'configversion', 'timemodified']);
+        $connectorstates = new backup_nested_element('connectorstates');
+        $connectorstate = new backup_nested_element('connectorstate', ['id'], ['connector', 'timesuccess', 'timefailure',
+            'failuremessage', 'usedcache', 'batchid', 'batchhash', 'options', 'timemodified']);
 
         $hprules = new backup_nested_element('hprules');
         $hprule = new backup_nested_element('hprule', ['id'], ['sortorder', 'name', 'fields', 'pattern', 'effect', 'value',
@@ -257,8 +273,10 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
                 [$verifagents, $verifagent], [$arbitrations, $arbitration], [$veriflines, $verifline],
                 [$verifdecisions, $verifdecision], [$confirmrequests, $confirmrequest], [$individuals, $individual],
                 [$claims, $claim], [$cnecaeditions, $cnecaedition], [$cnecafixes, $cnecafix], [$missions, $mission],
-                [$missionagents, $missionagent], [$referents, $referent], [$thesisroles, $thesisrole], [$plans, $plan],
-                [$planlines, $planline], [$linechanges, $linechange]] as [$wrapper, $element]
+                [$missionagents, $missionagent], [$councils, $council], [$councilmembers, $councilmember],
+                [$referents, $referent], [$thesisroles, $thesisrole], [$plans, $plan],
+                [$planlines, $planline], [$linechanges, $linechange], [$results, $result],
+                [$connectorstates, $connectorstate]] as [$wrapper, $element]
         ) {
             $campaign->add_child($wrapper);
             $wrapper->add_child($element);
@@ -285,7 +303,7 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $sourcedef->set_source_table('ose_source_def', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
         // Le paramétrage et la correspondance des colonnes sont de la structure : ils suivent toujours.
         $config->set_source_table('ose_config', ['campaignid' => backup::VAR_PARENTID], 'version ASC');
-        // Les règles de classement aussi. L'état des connecteurs, lui, ne suit pas : une synchronisation le refait.
+        // Les règles de classement aussi. L'état des connecteurs suit avec les données utilisateur.
         $hprule->set_source_table('ose_hp_rule', ['campaignid' => backup::VAR_PARENTID], 'sortorder ASC, id ASC');
         $importmap->set_source_table('ose_import_map', ['oseid' => backup::VAR_PARENTID], 'id ASC');
         $mailtemplate->set_source_table('ose_mail_template', ['oseid' => backup::VAR_PARENTID], 'id ASC');
@@ -328,11 +346,15 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
             $cnecafix->set_source_table('ose_cneca_fix', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $mission->set_source_table('ose_mission', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $missionagent->set_source_table('ose_mission_agent', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $council->set_source_table('ose_council', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $councilmember->set_source_table('ose_council_member', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $referent->set_source_table('ose_referent', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $thesisrole->set_source_table('ose_thesis_role', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $plan->set_source_table('ose_plan', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $planline->set_source_table('ose_plan_line', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $linechange->set_source_table('ose_line_change', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $result->set_source_table('ose_result', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
+            $connectorstate->set_source_table('ose_connector_state', ['campaignid' => backup::VAR_PARENTID], 'id ASC');
             $record->set_source_table('ose_record', ['oseid' => backup::VAR_PARENTID], 'id ASC');
             $recordhistory->set_source_table('ose_record_history', ['recordid' => backup::VAR_PARENTID], 'id ASC');
         }
@@ -396,6 +418,8 @@ class backup_ose_activity_structure_step extends backup_activity_structure_step 
         $cnecafix->annotate_ids('user', 'revokedby');
         $mission->annotate_ids('user', 'usermodified');
         $missionagent->annotate_ids('user', 'usermodified');
+        $council->annotate_ids('user', 'usermodified');
+        $councilmember->annotate_ids('user', 'usermodified');
         foreach ([$referent, $thesisrole] as $element) {
             $element->annotate_ids('user', 'studentid');
             $element->annotate_ids('user', 'teacherid');

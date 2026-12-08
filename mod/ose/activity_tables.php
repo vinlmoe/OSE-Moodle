@@ -29,6 +29,7 @@ require(__DIR__ . '/../../config.php');
 require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\api\activity_tables;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $table = optional_param('table', activity_tables::REFERENTS, PARAM_ALPHA);
@@ -86,7 +87,10 @@ if ($download !== '') {
         $download,
         $columns,
         new ArrayIterator($rows),
-        $export
+        // Textes libres neutralisés : ils ne s'exécutent pas comme des formules dans le tableur.
+        static function ($record, $html = false) use ($export) {
+            return \mod_ose\local\output\spreadsheet_text::row($export($record, $html));
+        }
     );
     die();
 }
@@ -109,56 +113,60 @@ if (!$all) {
     echo $OUTPUT->notification(get_string('activityownonly', 'mod_ose'), 'info', false);
 }
 
-// Filtres, envoyés en GET.
-$activitymenu = [];
-foreach (activity_tables::rows($table, (int) $campaign->id, $all ? [] : ['teacherid' => (int) $USER->id]) as $row) {
-    $key = $table === activity_tables::REFERENTS ? (int) $row->stageid : (int) $row->theseid;
-    $activitymenu[$key] = $table === activity_tables::REFERENTS ? $row->stagename : (string) $key;
-}
-$filterform = html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'id', 'value' => $cm->id])
-    . html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'campaignid', 'value' => $campaign->id])
-    . html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'table', 'value' => $table])
-    . html_writer::label(get_string('search'), 'id_activitysearch', true, ['class' => 'sr-only'])
-    . html_writer::empty_tag('input', ['type' => 'text', 'name' => 'search', 'id' => 'id_activitysearch', 'value' => $search,
-        'class' => 'form-control mr-2', 'placeholder' => get_string('activitysearch', 'mod_ose')]);
-if ($table === activity_tables::REFERENTS && $activitymenu) {
-    $all = ['' => get_string('activityallpromotions', 'mod_ose')];
-    $filterform .= html_writer::label(get_string('activitypromotion', 'mod_ose'), 'menuactivity', false, ['class' => 'sr-only']);
-    $filterform .= html_writer::select($activitymenu, 'activity', $activityid ?: '', $all, ['class' => 'custom-select mr-2']);
-}
-if ($table === activity_tables::THESES) {
-    $roles = [];
+// Liste à l'écran : filtrée en mémoire sur les mêmes champs que l'export, qui garde ses filtres.
+$allrows = activity_tables::rows($table, (int) $campaign->id, $all ? [] : ['teacherid' => (int) $USER->id]);
+$selects = [];
+if ($table === activity_tables::REFERENTS) {
+    $activitymenu = [];
+    foreach ($allrows as $row) {
+        $activitymenu[(int) $row->stageid] = $row->stagename;
+    }
+    if ($activitymenu) {
+        $selects['activity'] = ['label' => get_string('activitypromotion', 'mod_ose'),
+            'options' => ['' => get_string('activityallpromotions', 'mod_ose')] + $activitymenu];
+    }
+} else {
+    $roles = ['' => get_string('activityallroles', 'mod_ose')];
     foreach (\mod_ose\local\connector\these_connector::ROLES as $name) {
         $roles[$name] = get_string('activityrole_' . $name, 'mod_ose');
     }
-    $all = ['' => get_string('activityallroles', 'mod_ose')];
-    $filterform .= html_writer::label(get_string('activityrole', 'mod_ose'), 'menurole', false, ['class' => 'sr-only']);
-    $filterform .= html_writer::select($roles, 'role', $role, $all, ['class' => 'custom-select mr-2']);
+    $selects['role'] = ['label' => get_string('activityrole', 'mod_ose'), 'options' => $roles];
 }
-$filterform .= html_writer::tag('button', get_string('filter'), ['type' => 'submit', 'class' => 'btn btn-secondary']);
-echo html_writer::tag('form', $filterform, ['method' => 'get', 'action' => (new moodle_url('/mod/ose/activity_tables.php'))
-    ->out(false), 'class' => 'form-inline mb-3']);
-
-if (!$rows) {
-    echo $OUTPUT->notification(get_string('activitytableempty', 'mod_ose'), 'info', false);
-    echo $OUTPUT->footer();
-    die();
-}
-echo $OUTPUT->download_dataformat_selector(
-    get_string('activitytableexport', 'mod_ose'),
-    new moodle_url('/mod/ose/activity_tables.php'),
-    'download',
-    $params + $filters
+// Pas de tri par défaut : la liste garde l'ordre de l'instantané (promotion, puis enseignant ; ou date de soutenance).
+$list = new data_list(
+    new moodle_url('/mod/ose/activity_tables.php', $params),
+    $columns,
+    [
+        'search' => get_string('activitysearch', 'mod_ose'),
+        'selects' => $selects,
+        'class' => 'ose-activity-table',
+        'empty' => get_string('activitytableempty', 'mod_ose'),
+    ]
 );
-$html = new html_table();
-$html->attributes['class'] = 'generaltable ose-activity-table';
-$html->head = array_values($columns);
-foreach ($rows as $row) {
+foreach ($allrows as $row) {
+    $values = $export($row);
+    $sortvalues = $values;
+    if ($table === activity_tables::THESES) {
+        $sortvalues['date'] = (int) $row->defensedate;
+    }
+    $list->add($row, $sortvalues, $row->studentname . ' ' . $row->teachername, [
+        'activity' => $table === activity_tables::REFERENTS ? (int) $row->stageid : (int) $row->theseid,
+        'role' => $table === activity_tables::THESES ? (string) $row->role : '',
+    ]);
+}
+$list->cells(static function ($row) use ($export): array {
     $cells = array_map('s', $export($row));
     $cells['agent'] = $row->agentid ? ose_render_status_badge(get_string('yes'), 'badge-success')
         : ose_render_status_badge(get_string('activitynoagent', 'mod_ose'), 'badge-warning');
-    $html->data[] = array_values($cells);
+    return $cells;
+});
+if ($rows) {
+    echo $OUTPUT->download_dataformat_selector(
+        get_string('activitytableexport', 'mod_ose'),
+        new moodle_url('/mod/ose/activity_tables.php'),
+        'download',
+        $params + $filters
+    );
 }
-echo html_writer::table($html);
-echo html_writer::tag('p', get_string('activityrowcount', 'mod_ose', count($rows)), ['class' => 'text-muted']);
+echo $list->out($OUTPUT);
 echo $OUTPUT->footer();

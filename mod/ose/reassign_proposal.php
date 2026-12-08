@@ -28,6 +28,7 @@ require(__DIR__ . '/../../config.php');
 require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\local\source\line_reassigner;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -45,7 +46,10 @@ if (!line_reassigner::can_view_proposal($context, $proposal, (int) $USER->id)) {
 }
 
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id, 'proposalid' => $proposal->id];
-$pageurl = new moodle_url('/mod/ose/reassign_proposal.php', $params);
+// La liste d'où l'on vient (filtres, tri, page) ; les réponses restent sur la proposition, qui en
+// montre le nouvel état, et le lien de retour y ramène.
+$returnurl = ose_get_returnurl(new moodle_url('/mod/ose/reassign.php', ['id' => $cm->id, 'campaignid' => $campaign->id]));
+$pageurl = new moodle_url('/mod/ose/reassign_proposal.php', $params + ['returnurl' => $returnurl->out_as_local_url(false)]);
 $title = get_string('reassignproposal', 'mod_ose');
 $PAGE->set_url($pageurl);
 $PAGE->set_title(format_string($ose->name) . ' - ' . $title);
@@ -86,13 +90,13 @@ $agents = $DB->get_records_menu('ose_agent', ['campaignid' => $campaign->id], ''
     ['lastname', 'firstname']
 ));
 $name = static fn(int $agentid): string => $agents[$agentid] ?? '–';
-$users = ose_user_menu($context);
+$users = \mod_ose\local\responsibility::user_menu($context);
 $username = static fn(int $userid): string => $userid
     ? ($users[$userid] ?? fullname(core_user::get_user($userid))) : '–';
 
 echo ose_page_header($cm, $context, $title);
 echo html_writer::link(
-    new moodle_url('/mod/ose/reassign.php', ['id' => $cm->id, 'campaignid' => $campaign->id]),
+    $returnurl,
     get_string('reassignbacktolist', 'mod_ose'),
     ['class' => 'd-inline-block mb-3']
 );
@@ -102,7 +106,7 @@ $facts = [
     get_string('reassignproposer', 'mod_ose') => s($username((int) $proposal->proposerid)) . ', '
         . userdate($proposal->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
     get_string('reassigntargets', 'mod_ose') => s(implode(', ', array_map($name, line_reassigner::targets($proposal))))
-        . ($proposal->keepboth ? ' ' . html_writer::span(get_string('reassignshared', 'mod_ose'), 'badge badge-info') : ''),
+        . ($proposal->keepboth ? ' ' . ose_render_status_badge(get_string('reassignshared', 'mod_ose'), 'badge-info') : ''),
     get_string('reassignreason', 'mod_ose') => s($proposal->reason),
     get_string('state', 'mod_ose') => ose_render_status_badge(
         get_string('reassignstate_' . $proposal->state, 'mod_ose'),
@@ -121,10 +125,6 @@ echo html_writer::tag('dl', $list, ['class' => 'row']);
 
 // Lignes visées.
 echo $OUTPUT->heading(get_string('reassignlines', 'mod_ose'), 3);
-$table = new html_table();
-$table->attributes['class'] = 'generaltable';
-$table->head = [get_string('source', 'mod_ose'), get_string('reassignline', 'mod_ose'),
-    get_string('reassignfromnow', 'mod_ose')];
 $records = $DB->get_records_sql(
     "SELECT r.*, s.title AS sourcetitle
        FROM {ose_line_reassign} r
@@ -133,14 +133,34 @@ $records = $DB->get_records_sql(
    ORDER BY s.sortorder, r.id",
     ['proposalid' => $proposal->id]
 );
+$list = new data_list($pageurl, [
+    'source' => get_string('source', 'mod_ose'),
+    'line' => get_string('reassignline', 'mod_ose'),
+    'from' => get_string('reassignfromnow', 'mod_ose'),
+], [
+    // Préfixe propre : la page reçoit aussi les réponses à la proposition.
+    'prefix' => 'l',
+    'caption' => get_string('reassignlines', 'mod_ose'),
+    'empty' => get_string('reassignnolines', 'mod_ose'),
+]);
 foreach ($records as $record) {
-    $table->data[] = [format_string($record->sourcetitle), s($record->summary),
-        s($record->fromagentid ? $name((int) $record->fromagentid) : $record->rawname)];
+    // Texte brut pour le tri et la recherche ; échappé à l'affichage.
+    $record->sourcelabel = format_string($record->sourcetitle, true, ['escape' => false]);
+    $record->fromname = $record->fromagentid ? $name((int) $record->fromagentid) : (string) $record->rawname;
+    $list->add($record, [
+        'source' => $record->sourcelabel,
+        'line' => (string) $record->summary,
+        'from' => $record->fromname,
+    ], implode(' ', [$record->sourcelabel, $record->summary, $record->fromname]));
 }
-if (!$records) {
-    $table->data[] = [html_writer::span(get_string('reassignnolines', 'mod_ose'), 'text-muted'), '', ''];
-}
-echo html_writer::table($table);
+$list->cells(static function (stdClass $record): array {
+    return [
+        'source' => s($record->sourcelabel),
+        'line' => s($record->summary),
+        'from' => s($record->fromname),
+    ];
+});
+echo $list->out($OUTPUT);
 
 // Réponses des collègues consultés.
 $asks = $DB->get_records('ose_reassign_ask', ['proposalid' => $proposal->id], 'id');

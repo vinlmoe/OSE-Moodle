@@ -32,6 +32,7 @@ use mod_ose\local\verification\arbitration_manager;
 use mod_ose\local\verification\verification_manager;
 use mod_ose\local\verification\verification_view;
 use mod_ose\local\verification\vocabulary;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -110,17 +111,17 @@ $actions = [];
 if ($writable && !$validated) {
     $actions[get_string('verifvalidateagent', 'mod_ose')] = new moodle_url(
         '/mod/ose/verify_agent_state.php',
-        $base + ['agentid' => $agent->id, 'action' => 'validate']
+        $base + ['agentid' => $agent->id, 'action' => 'validate', 'returnurl' => $returnurl]
     );
     $actions[get_string('arbitrationnew', 'mod_ose')] = new moodle_url(
         '/mod/ose/arbitration_edit.php',
-        $base + ['agentid' => $agent->id]
+        $base + ['agentid' => $agent->id, 'returnurl' => $returnurl]
     );
 }
 if ($writable && $validated) {
     $actions[get_string('verifreopenagent', 'mod_ose')] = new moodle_url(
         '/mod/ose/verify_agent_state.php',
-        $base + ['agentid' => $agent->id, 'action' => 'reopen']
+        $base + ['agentid' => $agent->id, 'action' => 'reopen', 'returnurl' => $returnurl]
     );
 }
 $actions[get_string('verifhistory', 'mod_ose')] = new moodle_url('/mod/ose/verify_history.php', $base + ['agentid' => $agent->id]);
@@ -148,6 +149,11 @@ foreach (vocabulary::GROUP_ACTIONS as $action) {
         $groupactions[$action] = get_string('verifaction_' . $action, 'mod_ose');
     }
 }
+$statuses = [];
+foreach (vocabulary::STATUSES as $value) {
+    $statuses[$value] = get_string('verifstatus_' . $value, 'mod_ose');
+}
+$withfiles = \mod_ose\local\activity\proof::lines_with_files((int) $context->id);
 foreach ($byrubric as $rubric => $lines) {
     echo $OUTPUT->heading(verification_view::rubric_label($tools, (string) $rubric), 3);
     if ($writable && !$validated) {
@@ -177,16 +183,67 @@ foreach ($byrubric as $rubric => $lines) {
             'value' => get_string('verifgroupdecide', 'mod_ose', verification_view::rubric_label($tools, (string) $rubric))]);
         echo html_writer::end_tag('form');
     }
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable ose-verif-agent';
-    $table->head = [get_string('verifref', 'mod_ose'), get_string('verifinitial', 'mod_ose'),
-        get_string('verifdeclared', 'mod_ose'), get_string('verifnature', 'mod_ose'), get_string('verifeqtdinitial', 'mod_ose'),
-        get_string('verifeqtddeclared', 'mod_ose'), get_string('verifeqtdvalidated', 'mod_ose'),
-        get_string('verifstatus', 'mod_ose'), get_string('actions')];
-    $withfiles = \mod_ose\local\activity\proof::lines_with_files((int) $context->id);
+    // Une liste par rubrique, chacune avec ses propres paramètres : trier ou filtrer l'une ne
+    // touche pas aux autres. L'ordre par défaut reste celui de la saisie.
+    $list = new data_list($pageurl, [
+        'ref' => get_string('verifref', 'mod_ose'),
+        'initial' => get_string('verifinitial', 'mod_ose'),
+        'declared' => get_string('verifdeclared', 'mod_ose'),
+        'nature' => get_string('verifnature', 'mod_ose'),
+        'initialeqtd' => get_string('verifeqtdinitial', 'mod_ose'),
+        'declaredeqtd' => get_string('verifeqtddeclared', 'mod_ose'),
+        'eqtd' => get_string('verifeqtdvalidated', 'mod_ose'),
+        'status' => get_string('verifstatus', 'mod_ose'),
+        'actions' => ['label' => get_string('actions'), 'sortable' => false],
+    ], [
+        'prefix' => 'r' . clean_param((string) $rubric, PARAM_ALPHANUM) . '_',
+        'class' => 'ose-verif-agent',
+        'caption' => verification_view::rubric_label($tools, (string) $rubric),
+        'search' => get_string('verifsearch', 'mod_ose'),
+        'selects' => ['status' => ['label' => get_string('verifstatus', 'mod_ose'),
+            'options' => ['' => get_string('all')] + $statuses]],
+    ]);
     $cache = verification_view::prefetch($lines);
+    $number = static function ($value): float {
+        // Une valeur absente se range avant toutes les autres, quel que soit son signe.
+        return $value !== null ? (float) $value : -INF;
+    };
+    $plain = static function (string $html): string {
+        return html_entity_decode(strip_tags($html), ENT_QUOTES, 'UTF-8');
+    };
     foreach ($lines as $row) {
         [$initial, $declared] = verification_view::values($row, $cache);
+        $item = (object) [
+            'row' => $row,
+            'initial' => $initial ? verification_view::summary($tools, $initial['rubric'], $initial['data']) : '–',
+            'declared' => $declared ? verification_view::summary($tools, $declared['rubric'], $declared['data']) : '–',
+            'comment' => verification_view::comment($tools, $declared),
+        ];
+        $list->add($item, [
+            'ref' => (string) $row->ref,
+            'initial' => $plain($item->initial),
+            'declared' => $plain($item->declared),
+            'nature' => (string) $row->nature,
+            'initialeqtd' => $number($row->initialeqtd),
+            'declaredeqtd' => $number($row->declaredeqtd),
+            'eqtd' => $number($row->eqtd),
+            'status' => (string) $row->status,
+        ], implode(' ', [$row->ref, $plain($item->initial), $plain($item->declared), $item->comment]), [
+            'status' => (string) $row->status,
+        ]);
+    }
+    $listreturn = $list->returnurl();
+    $list->cells(static function ($item) use (
+        $context,
+        $tools,
+        $cache,
+        $withfiles,
+        $writable,
+        $validated,
+        $base,
+        $listreturn
+    ): array {
+        $row = $item->row;
         $proof = '';
         if ($row->lineid && ($record = $cache['line'][(int) $row->lineid] ?? null)) {
             $proof = \mod_ose\local\activity\proof::html($context, $tools->settings, $record, $withfiles);
@@ -202,26 +259,26 @@ foreach ($byrubric as $rubric => $lines) {
         $links = [];
         if ($writable && !$validated && !$row->replacedby) {
             $links[get_string('verifdecide', 'mod_ose')] = new moodle_url('/mod/ose/verify_decide.php', $base
-                + ['verifid' => $row->id, 'returnurl' => $returnurl]);
+                + ['verifid' => $row->id, 'returnurl' => $listreturn]);
         }
-        $table->data[] = [
-            s($row->ref),
-            $initial ? verification_view::summary($tools, $initial['rubric'], $initial['data']) : '–',
-            ($declared ? verification_view::summary($tools, $declared['rubric'], $declared['data']) : '–')
-                . (($comment = verification_view::comment($tools, $declared)) !== '' ? html_writer::div(
-                    get_string('verifcomment', 'mod_ose') . ' : ' . s($comment),
+        return [
+            'ref' => s($row->ref),
+            'initial' => $item->initial,
+            'declared' => $item->declared
+                . ($item->comment !== '' ? html_writer::div(
+                    get_string('verifcomment', 'mod_ose') . ' : ' . s($item->comment),
                     'small text-muted'
                 ) : '')
                 . ($proof !== '' ? html_writer::div($proof, 'small') : ''),
-            verification_view::nature_badge($row),
-            verification_view::number($row->initialeqtd),
-            verification_view::number($row->declaredeqtd),
-            verification_view::number($row->eqtd) . ($correction !== '' ? html_writer::div(s($correction), 'small') : ''),
-            $status,
-            ose_render_actions($links),
+            'nature' => verification_view::nature_badge($row),
+            'initialeqtd' => verification_view::number($row->initialeqtd),
+            'declaredeqtd' => verification_view::number($row->declaredeqtd),
+            'eqtd' => verification_view::number($row->eqtd) . ($correction !== '' ? html_writer::div(s($correction), 'small') : ''),
+            'status' => $status,
+            'actions' => ose_render_actions($links),
         ];
-    }
-    echo html_writer::table($table);
+    });
+    echo $list->out($OUTPUT);
 }
 
 // Arbitrages de l'agent.

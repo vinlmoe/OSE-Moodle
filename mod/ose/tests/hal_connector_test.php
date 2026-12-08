@@ -253,6 +253,12 @@ final class hal_connector_test extends \advanced_testcase {
             $this->assertSame(0, $DB->count_records('ose_source_line', ['status' => analyser::STATUS_TOCHECK]));
         }
 
+        // Les réglages enregistrés depuis un formulaire ouvert avant les décisions ne les effacent
+        // pas : seules les clés envoyées sont remplacées.
+        sync_manager::set_options((int) $this->campaign->id, 'hal', ['startdate' => 0, 'alwaysagents' => []]);
+        $decisions = sync_manager::options((int) $this->campaign->id, 'hal')['decisions'] ?? [];
+        $this->assertCount(2, array_merge(...array_values($decisions)));
+
         // La collection a changé : nouveau lot, sans redemander ce qui a été décidé.
         $this->client->collection = 'collection_later';
         $result = sync_manager::run('hal', $this->campaign, 2);
@@ -265,6 +271,8 @@ final class hal_connector_test extends \advanced_testcase {
             ['marchand', 'hal-0010', analyser::STATUS_OK],
         ], $this->lines());
         $this->assertSame(['checked' => 1, 'replaced' => 1], $this->batches());
+        // La synchronisation ne réécrit pas les réglages.
+        $this->assertSame($decisions, sync_manager::options((int) $this->campaign->id, 'hal')['decisions']);
     }
 
     /**

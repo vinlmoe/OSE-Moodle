@@ -27,6 +27,7 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\local\agent_manager;
 use mod_ose\local\department_manager;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -42,6 +43,7 @@ require_capability('mod/ose:managecampaign', $context);
 $campaign = ose_require_campaign($ose, $cm, $campaignid);
 $pageurl = new moodle_url('/mod/ose/departments.php', ['id' => $cm->id, 'campaignid' => $campaign->id]);
 $PAGE->set_url($pageurl);
+$returnurl = ose_get_returnurl($pageurl);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('departments', 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
@@ -52,7 +54,7 @@ if ($delete && isset($depts[$delete])) {
     if ($confirm && confirm_sesskey()) {
         department_manager::delete($campaign, $delete);
         redirect(
-            $pageurl,
+            $returnurl,
             get_string('deptdeleted', 'mod_ose', format_string($depts[$delete]->name)),
             null,
             \core\output\notification::NOTIFY_SUCCESS
@@ -61,8 +63,8 @@ if ($delete && isset($depts[$delete])) {
     echo ose_page_header($cm, $context, get_string('departments', 'mod_ose'));
     echo $OUTPUT->confirm(
         get_string('deptdeleteconfirm', 'mod_ose', format_string($depts[$delete]->name)),
-        new moodle_url($pageurl, ['delete' => $delete, 'confirm' => 1]),
-        $pageurl
+        new moodle_url($pageurl, ['delete' => $delete, 'confirm' => 1, 'returnurl' => $returnurl->out_as_local_url(false)]),
+        $returnurl
     );
     echo $OUTPUT->footer();
     die();
@@ -70,38 +72,65 @@ if ($delete && isset($depts[$delete])) {
 
 echo ose_page_header($cm, $context, get_string('departmentsof', 'mod_ose', format_string($campaign->label)));
 
-$returnurl = $pageurl->out_as_local_url(false);
-$editurl = new moodle_url('/mod/ose/department_edit.php', ['id' => $cm->id, 'campaignid' => $campaign->id,
-    'returnurl' => $returnurl]);
-echo html_writer::div(ose_render_actions([get_string('deptadd', 'mod_ose') => $editurl], 'btn btn-secondary mr-1 mb-1'), 'mb-3');
+$editurl = new moodle_url('/mod/ose/department_edit.php', ['id' => $cm->id, 'campaignid' => $campaign->id]);
+$addurl = new moodle_url($editurl, ['returnurl' => $pageurl->out_as_local_url(false)]);
+echo html_writer::div(ose_render_actions([get_string('deptadd', 'mod_ose') => $addurl], 'btn btn-secondary mr-1 mb-1'), 'mb-3');
 
 if (!$depts) {
     echo $OUTPUT->notification(get_string('deptnone', 'mod_ose'), 'info');
 } else {
-    $users = ose_user_menu($context);
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('department', 'mod_ose'), get_string('campus', 'mod_ose'), get_string('deptheads', 'mod_ose'),
-        get_string('agents', 'mod_ose'), get_string('actions')];
+    $users = \mod_ose\local\responsibility::user_menu($context);
+    $campuses = [];
+    foreach ($depts as $dept) {
+        if ((string) $dept->campus !== '') {
+            $campuses[$dept->campus] = s($dept->campus);
+        }
+    }
+    \core_collator::asort($campuses);
+    // Sans tri demandé, les départements restent dans l'ordre de department_manager (ordre de tri saisi).
+    $list = new data_list($pageurl, [
+        'department' => get_string('department', 'mod_ose'),
+        'campus' => get_string('campus', 'mod_ose'),
+        'heads' => get_string('deptheads', 'mod_ose'),
+        'agents' => get_string('agents', 'mod_ose'),
+        'actions' => ['label' => get_string('actions'), 'sortable' => false],
+    ], [
+        'caption' => get_string('departmentsof', 'mod_ose', format_string($campaign->label)),
+        'selects' => ['campus' => ['label' => get_string('campus', 'mod_ose'),
+            'options' => ['' => get_string('allcampuses', 'mod_ose')] + $campuses]],
+    ]);
     foreach ($depts as $dept) {
         $heads = array_map(static function (int $userid) use ($users): string {
             return $users[$userid] ?? get_string('deptheadgone', 'mod_ose');
         }, department_manager::heads($dept->id));
-        $count = agent_manager::count($campaign->id, ['deptid' => $dept->id]);
-        $actions = [get_string('edit') => new moodle_url($editurl, ['deptid' => $dept->id])];
-        if (!$count) {
-            $actions[get_string('delete')] = new moodle_url($pageurl, ['delete' => $dept->id]);
-        }
-        $table->data[] = [
-            format_string($dept->name),
-            s($dept->campus),
-            $heads ? s(implode(', ', $heads)) : ose_render_status_badge(get_string('deptnohead', 'mod_ose'), 'badge-warning'),
-            html_writer::link(new moodle_url('/mod/ose/agents.php', ['id' => $cm->id, 'campaignid' => $campaign->id,
-                'deptid' => $dept->id]), $count),
-            ose_render_actions($actions),
-        ];
+        $item = (object) ['dept' => $dept, 'heads' => $heads,
+            'count' => agent_manager::count($campaign->id, ['deptid' => $dept->id])];
+        $name = format_string($dept->name);
+        $list->add($item, [
+            'department' => $name,
+            'campus' => (string) $dept->campus,
+            'heads' => implode(', ', $heads),
+            'agents' => $item->count,
+        ], $name . ' ' . $dept->campus . ' ' . implode(' ', $heads), ['campus' => (string) $dept->campus]);
     }
-    echo html_writer::table($table);
+    $listreturn = $list->returnurl();
+    $list->cells(static function ($item) use ($cm, $campaign, $editurl, $pageurl, $listreturn): array {
+        $dept = $item->dept;
+        $actions = [get_string('edit') => new moodle_url($editurl, ['deptid' => $dept->id, 'returnurl' => $listreturn])];
+        if (!$item->count) {
+            $actions[get_string('delete')] = new moodle_url($pageurl, ['delete' => $dept->id, 'returnurl' => $listreturn]);
+        }
+        return [
+            'department' => format_string($dept->name),
+            'campus' => s($dept->campus),
+            'heads' => $item->heads ? s(implode(', ', $item->heads))
+                : ose_render_status_badge(get_string('deptnohead', 'mod_ose'), 'badge-warning'),
+            'agents' => html_writer::link(new moodle_url('/mod/ose/agents.php', ['id' => $cm->id,
+                'campaignid' => $campaign->id, 'deptid' => $dept->id]), $item->count),
+            'actions' => ose_render_actions($actions),
+        ];
+    });
+    echo $list->out($OUTPUT);
 }
 
 echo $OUTPUT->footer();

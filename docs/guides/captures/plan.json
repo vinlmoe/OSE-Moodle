@@ -1,0 +1,394 @@
+[
+  {
+    "file": "par-01-campagne.jpg",
+    "step": "base",
+    "user": "gestion",
+    "url": "/mod/ose/campaign.php?id={cmid}",
+    "wait": "Étape en cours",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-02-administration.jpg",
+    "step": "base",
+    "user": "gestion",
+    "url": "/mod/ose/administration.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-03-nouvelle-campagne.jpg",
+    "step": "base",
+    "user": "gestion",
+    "url": "/mod/ose/campaign_new.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-04-agents.jpg",
+    "step": "base",
+    "user": "gestion",
+    "url": "/mod/ose/agents.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-05-departements.jpg",
+    "step": "base",
+    "user": "gestion",
+    "url": "/mod/ose/departments.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-06-listes.jpg",
+    "step": "base",
+    "user": "gestion",
+    "url": "/mod/ose/parameters.php?id={cmid}&section=lists",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-07-rubriques.jpg",
+    "step": "base",
+    "user": "gestion",
+    "url": "/mod/ose/parameters.php?id={cmid}&section=rubrics",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-08-synthese.jpg",
+    "step": "base",
+    "user": "gestion",
+    "url": "/mod/ose/parameters.php?id={cmid}&section=synthesis",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-09-banc-essai.jpg",
+    "step": "base",
+    "user": "gestion",
+    "url": "/mod/ose/parameters_test.php?id={cmid}&campaignid={campaignid}",
+    "selector": "#region-main",
+    "actions": [
+      {
+        "fill": "#id_formula",
+        "value": "heures * TABLE(coef_type_heure; type_heure) + heures_deplacement / div_deplacement"
+      },
+      {
+        "fill": "#id_examples",
+        "value": "heures = 2\ntype_heure = CM\nheures_deplacement = 4,2"
+      },
+      {
+        "click": "#id_submitbutton"
+      }
+    ],
+    "wait": "Résultat"
+  },
+  {
+    "file": "par-10-sources-attendues.jpg",
+    "step": "base",
+    "user": "gestion",
+    "url": "/mod/ose/source_definitions.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-11-source-attendue.jpg",
+    "step": "base",
+    "user": "gestion",
+    "url": "/mod/ose/sourcedef_edit.php?id={cmid}&campaignid={campaignid}&sourcedefid={def_S8}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-12-collecte.jpg",
+    "step": "base",
+    "user": "gestion",
+    "url": "/mod/ose/sources.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-13-controle-depot.jpg",
+    "step": "base",
+    "user": "gestion",
+    "url": "/mod/ose/batch.php?id={cmid}&batchid={pendingbatchid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-14-noms.jpg",
+    "step": "base",
+    "user": "gestion",
+    "url": "/mod/ose/names.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-15-connecteurs.jpg",
+    "step": "base",
+    "user": "gestion",
+    "url": "/mod/ose/connectors.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-16-missions.jpg",
+    "step": "base",
+    "user": "gestion",
+    "url": "/mod/ose/missions.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-17-conseils.jpg",
+    "step": "base",
+    "user": "gestion",
+    "url": "/mod/ose/councils.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-18-courriels.jpg",
+    "step": "base",
+    "user": "gestion",
+    "url": "/mod/ose/notifications.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-19-preremplissage.jpg",
+    "step": "declaration",
+    "user": "gestion",
+    "url": "/mod/ose/prefill.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-20-declarations.jpg",
+    "step": "declaration",
+    "user": "gestion",
+    "url": "/mod/ose/declarations.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-21-verification.jpg",
+    "step": "verification",
+    "user": "gestion",
+    "url": "/mod/ose/verification.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-22-file-verification.jpg",
+    "step": "verification",
+    "user": "gestion",
+    "url": "/mod/ose/verify_queue.php?id={cmid}",
+    "selector": "#region-main",
+    "width": 1900
+  },
+  {
+    "file": "par-23-verifier-agent.jpg",
+    "step": "verification",
+    "user": "gestion",
+    "url": "/mod/ose/verify_agent.php?id={cmid}&agentid={agent_cdurand}",
+    "selector": "#region-main",
+    "maxheight": 1300,
+    "hide": ".chart-area",
+    "width": 1900
+  },
+  {
+    "file": "par-24-demandes.jpg",
+    "step": "verification",
+    "user": "gestion",
+    "url": "/mod/ose/verify_requests.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-25-arbitrages.jpg",
+    "step": "verification",
+    "user": "gestion",
+    "url": "/mod/ose/arbitrations.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-26-bilan.jpg",
+    "step": "validee",
+    "user": "gestion",
+    "url": "/mod/ose/bilan.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-27-cneca.jpg",
+    "step": "validee",
+    "user": "gestion",
+    "url": "/mod/ose/cneca.php?id={cmid}&agentid={agent_abelier}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-28-exports.jpg",
+    "step": "validee",
+    "user": "gestion",
+    "url": "/mod/ose/exports.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-29-appels.jpg",
+    "step": "validee",
+    "user": "gestion",
+    "url": "/mod/ose/claims.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-30-tableaux-de-bord.jpg",
+    "step": "validee",
+    "user": "direction",
+    "url": "/mod/ose/dashboard.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "par-31-journal.jpg",
+    "step": "validee",
+    "user": "gestion",
+    "url": "/mod/ose/journal.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "agent-01-accueil-collecte.jpg",
+    "step": "base",
+    "user": "nperrin",
+    "url": "/mod/ose/view.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "agent-02-accueil-declaration.jpg",
+    "step": "declaration",
+    "user": "nperrin",
+    "url": "/mod/ose/view.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "agent-03-synthese.jpg",
+    "step": "declaration",
+    "user": "nperrin",
+    "url": "/mod/ose/declaration.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "agent-04-enseignement.jpg",
+    "step": "declaration",
+    "user": "nperrin",
+    "url": "/mod/ose/declaration.php?id={cmid}&tab=enseignement",
+    "selector": "#region-main",
+    "width": 1900
+  },
+  {
+    "file": "agent-05-ajouter.jpg",
+    "step": "declaration",
+    "user": "nperrin",
+    "url": "/mod/ose/declaration_add.php?id={cmid}&rubric=encadrement",
+    "selector": "#region-main"
+  },
+  {
+    "file": "agent-06-soumise.jpg",
+    "step": "declaration",
+    "user": "cdurand",
+    "url": "/mod/ose/declaration.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "agent-07-dossier-permanent.jpg",
+    "step": "declaration",
+    "user": "nperrin",
+    "url": "/mod/ose/record.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "agent-08-accueil-verification.jpg",
+    "step": "verification",
+    "user": "cdurand",
+    "url": "/mod/ose/view.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "agent-09-repondre-confirmation.jpg",
+    "step": "verification",
+    "user": "cdurand",
+    "url": "/mod/ose/confirm_answer.php?id={cmid}&requestid={requestid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "agent-10-ose-individuel.jpg",
+    "step": "validee",
+    "user": "nperrin",
+    "url": "/mod/ose/individual.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "agent-11-cneca.jpg",
+    "step": "validee",
+    "user": "nperrin",
+    "url": "/mod/ose/cneca.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "agent-12-appel.jpg",
+    "step": "validee",
+    "user": "nperrin",
+    "url": "/mod/ose/claim.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "chef-01-accueil.jpg",
+    "step": "base",
+    "user": "abelier",
+    "url": "/mod/ose/view.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "chef-02-mes-depots.jpg",
+    "step": "base",
+    "user": "abelier",
+    "url": "/mod/ose/deposits.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "chef-03-deposer.jpg",
+    "step": "base",
+    "user": "abelier",
+    "url": "/mod/ose/deposit.php?id={cmid}&campaignid={campaignid}&sourcedefid={def_S8}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "chef-04-saisie-en-ligne.jpg",
+    "step": "base",
+    "user": "abelier",
+    "url": "/mod/ose/deposit_grid.php?id={cmid}&campaignid={campaignid}&sourcedefid={def_S8}",
+    "selector": "#region-main",
+    "width": 1900
+  },
+  {
+    "file": "chef-05-rapport.jpg",
+    "step": "base",
+    "user": "abelier",
+    "url": "/mod/ose/batch.php?id={cmid}&batchid={pendingbatchid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "chef-06-depot-rejete.jpg",
+    "step": "base",
+    "user": "ghuet",
+    "url": "/mod/ose/deposits.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "chef-07-rapport-rejet.jpg",
+    "step": "base",
+    "user": "ghuet",
+    "url": "/mod/ose/batch.php?id={cmid}&batchid={rejectedbatchid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "chef-08-departement.jpg",
+    "step": "declaration",
+    "user": "abelier",
+    "url": "/mod/ose/department.php?id={cmid}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "chef-09-declaration-collegue.jpg",
+    "step": "declaration",
+    "user": "abelier",
+    "url": "/mod/ose/declaration.php?id={cmid}&agentid={agent_lmoreau}",
+    "selector": "#region-main"
+  },
+  {
+    "file": "chef-10-departement-valide.jpg",
+    "step": "validee",
+    "user": "abelier",
+    "url": "/mod/ose/department.php?id={cmid}",
+    "selector": "#region-main"
+  }
+]

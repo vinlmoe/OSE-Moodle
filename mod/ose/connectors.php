@@ -92,6 +92,7 @@ $screens = [
     'stage' => ['options' => 'connector_options.php?connector=stage', 'referents' => 'activity_tables.php?table=referents'],
     'these' => ['options' => 'connector_options.php?connector=these', 'theses' => 'activity_tables.php?table=theses'],
     'missions' => ['missions' => 'missions.php'],
+    'councils' => ['councils' => 'councils.php'],
 ];
 $closed = $campaign->state === \mod_ose\local\campaign_manager::STATE_CLOTUREE;
 
@@ -135,7 +136,9 @@ foreach (array_keys(sync_manager::CONNECTORS) as $name) {
         }
     }
     foreach ($screens[$name] ?? [] as $key => $script) {
-        $links[get_string('connectorlink:' . $key, 'mod_ose')] = new moodle_url('/mod/ose/' . $script, $params);
+        // Les réglages d'un connecteur sont une page d'action : elle revient ici une fois enregistrée.
+        $back = $key === 'options' ? ['returnurl' => $pageurl->out_as_local_url(false)] : [];
+        $links[get_string('connectorlink:' . $key, 'mod_ose')] = new moodle_url('/mod/ose/' . $script, $params + $back);
     }
     if ($connector->source_type() !== null) {
         $sourcedef = $DB->get_record('ose_source_def', ['campaignid' => $campaign->id,
@@ -143,28 +146,29 @@ foreach (array_keys(sync_manager::CONNECTORS) as $name) {
         $batch = $sourcedef ? batch_manager::current((int) $sourcedef->id) : null;
         if ($batch) {
             $links[get_string('connectorlink:batch', 'mod_ose')] = new moodle_url('/mod/ose/batch.php', ['id' => $cm->id,
-                'batchid' => $batch->id]);
+                'batchid' => $batch->id, 'returnurl' => $pageurl->out_as_local_url(false)]);
         }
     }
     if ($name === 'hyperplanning' && !$closed) {
         // Voie de repli : le fichier d'extraction se dépose par le parcours d'import commun.
         $buttons .= $OUTPUT->single_button(
-            new moodle_url('/mod/ose/hp_file.php', $params + ['sesskey' => sesskey()]),
+            new moodle_url('/mod/ose/hp_file.php', $params + ['sesskey' => sesskey(),
+                'returnurl' => $pageurl->out_as_local_url(false)]),
             get_string('connectorlink:hpfile', 'mod_ose'),
             'post'
         );
     }
 
-    echo $OUTPUT->render_from_template('mod_ose/connector_card', [
-        'title' => get_string('connector:' . $name, 'mod_ose'),
-        'description' => get_string('connector:' . $name . '_desc', 'mod_ose'),
-        'badge' => ose_render_status_badge(get_string('connectorstatus_' . $status, 'mod_ose'), $badges[$status]),
-        'facts' => $facts,
-        'warning' => $status === 'cache' ? get_string('connectorcachewarning', 'mod_ose', (object) [
+    echo $OUTPUT->render(new \mod_ose\output\connector_card(
+        get_string('connector:' . $name, 'mod_ose'),
+        get_string('connector:' . $name . '_desc', 'mod_ose'),
+        new \mod_ose\output\status_badge(get_string('connectorstatus_' . $status, 'mod_ose'), $badges[$status]),
+        $facts,
+        $status === 'cache' ? get_string('connectorcachewarning', 'mod_ose', (object) [
             'age' => format_time(time() - $state->timecached), 'message' => $state->failuremessage]) : '',
-        'buttons' => $buttons,
-        'links' => ose_render_actions($links, 'btn btn-sm btn-secondary mr-1 mb-1', ''),
-    ]);
+        $buttons,
+        $links
+    ));
 }
 
 echo $OUTPUT->footer();

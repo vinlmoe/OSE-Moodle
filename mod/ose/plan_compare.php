@@ -32,6 +32,7 @@ use mod_ose\local\plan\plan_manager;
 use mod_ose\local\plan\plan_matcher;
 use mod_ose\local\prefill\generator;
 use mod_ose\local\prefill\settings;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -94,24 +95,42 @@ if ($byagent) {
 }
 
 if (!$agentid) {
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('agent', 'mod_ose'), get_string('planfound', 'mod_ose'), get_string('plannotfound', 'mod_ose'),
-        get_string('planunplanned', 'mod_ose'), get_string('actions')];
+    $list = new data_list($pageurl, [
+        'agent' => get_string('agent', 'mod_ose'),
+        'found' => get_string('planfound', 'mod_ose'),
+        'notfound' => get_string('plannotfound', 'mod_ose'),
+        'unplanned' => get_string('planunplanned', 'mod_ose'),
+        'actions' => ['label' => get_string('actions'), 'sortable' => false],
+    ], [
+        'search' => get_string('agentsearch', 'mod_ose'),
+        'empty' => get_string('planempty', 'mod_ose'),
+        'caption' => get_string('plancompare', 'mod_ose'),
+    ]);
     foreach ($agents as $agent) {
         $result = $matcher->compare($byagent[$agent->id], $prefilled[$agent->id] ?? []);
         $found = count(array_filter($result['planned'], static function (array $item): bool {
             return (bool) $item['matches'];
         }));
-        $table->data[] = [
-            s($agent->lastname . ' ' . $agent->firstname),
-            $found,
-            count($result['planned']) - $found,
-            count($result['unplanned']),
-            ose_render_actions([get_string('plancomparedetail', 'mod_ose') => new moodle_url($pageurl, ['agentid' => $agent->id])]),
-        ];
+        $name = $agent->lastname . ' ' . $agent->firstname;
+        $entry = (object) ['agent' => $agent, 'name' => $name, 'found' => $found,
+            'notfound' => count($result['planned']) - $found, 'unplanned' => count($result['unplanned'])];
+        $list->add($entry, ['agent' => $name, 'found' => $entry->found, 'notfound' => $entry->notfound,
+            'unplanned' => $entry->unplanned], $name);
     }
-    echo $table->data ? html_writer::table($table) : $OUTPUT->notification(get_string('planempty', 'mod_ose'), 'info');
+    $listreturn = $list->returnurl();
+    $list->cells(static function (stdClass $entry) use ($pageurl, $listreturn): array {
+        return [
+            'agent' => s($entry->name),
+            'found' => (string) $entry->found,
+            'notfound' => (string) $entry->notfound,
+            'unplanned' => (string) $entry->unplanned,
+            'actions' => ose_render_actions([get_string('plancomparedetail', 'mod_ose') => new moodle_url(
+                $pageurl,
+                ['agentid' => $entry->agent->id, 'returnurl' => $listreturn]
+            )]),
+        ];
+    });
+    echo $list->out($OUTPUT);
     echo $OUTPUT->footer();
     die();
 }
@@ -119,40 +138,72 @@ if (!$agentid) {
 $agent = $DB->get_record('ose_agent', ['id' => $agentid, 'campaignid' => $campaign->id], '*', MUST_EXIST);
 echo $OUTPUT->heading(s($agent->lastname . ' ' . $agent->firstname), 3);
 $result = $matcher->compare($byagent[$agentid] ?? [], $prefilled[$agentid] ?? []);
-$table = new html_table();
-$table->attributes['class'] = 'generaltable';
-$table->head = [get_string('rubric', 'mod_ose'), get_string('planplannedline', 'mod_ose'), get_string('planvolume', 'mod_ose'),
-    get_string('planprefilledvolume', 'mod_ose'), get_string('status')];
+$statuses = ['' => get_string('all'), 'found' => get_string('planfound', 'mod_ose'),
+    'notfound' => get_string('plannotfound', 'mod_ose'), 'unplanned' => get_string('planunplanned', 'mod_ose')];
+$rubriclabels = [];
+foreach (array_merge(array_column($result['planned'], 'line'), $result['unplanned']) as $line) {
+    // Texte brut : les libellés des listes déroulantes sont échappés par le gabarit.
+    $rubriclabels[$line->rubric] = format_string(
+        $settings->rubric($line->rubric)['label'] ?? $line->rubric,
+        true,
+        ['escape' => false]
+    );
+}
+$list = new data_list(new moodle_url($pageurl, ['agentid' => $agentid]), [
+    'rubric' => get_string('rubric', 'mod_ose'),
+    'line' => get_string('planplannedline', 'mod_ose'),
+    'planned' => get_string('planvolume', 'mod_ose'),
+    'volume' => get_string('planprefilledvolume', 'mod_ose'),
+    'status' => get_string('status'),
+], [
+    'caption' => get_string('plancompare', 'mod_ose'),
+    'selects' => [
+        'rubric' => ['label' => get_string('rubric', 'mod_ose'), 'options' => ['' => get_string('all')] + $rubriclabels],
+        'status' => ['label' => get_string('status'), 'options' => $statuses],
+    ],
+]);
 foreach ($result['planned'] as $item) {
     $rubricid = (string) $item['line']->rubric;
     $matched = array_map(static function (stdClass $line): array {
         return (array) json_decode((string) $line->data, true);
     }, $item['matches']);
-    $planned = $matcher->volume($rubricid, [$item['data']]);
-    $volume = $item['matches'] ? $matcher->volume($rubricid, $matched) : null;
-    $table->data[] = [
-        format_string($settings->rubric($rubricid)['label'] ?? $rubricid),
-        s(plan_compare_summary($matcher, $rubricid, $item['data'])),
-        $planned === null ? '–' : format_float($planned, 2),
-        $volume === null ? '–' : format_float($volume, 2) . ' (' . count($item['matches']) . ')',
-        $item['matches'] ? ose_render_status_badge(get_string('planfound', 'mod_ose'), 'badge-success')
-            : ose_render_status_badge(get_string('plannotfound', 'mod_ose'), 'badge-warning'),
-    ];
+    $summary = plan_compare_summary($matcher, $rubricid, $item['data']);
+    $status = $item['matches'] ? 'found' : 'notfound';
+    $entry = (object) ['rubric' => $rubricid, 'summary' => $summary, 'status' => $status,
+        'planned' => $matcher->volume($rubricid, [$item['data']]),
+        'volume' => $item['matches'] ? $matcher->volume($rubricid, $matched) : null, 'matches' => count($item['matches'])];
+    $list->add($entry, ['rubric' => $rubriclabels[$rubricid], 'line' => $summary, 'planned' => $entry->planned ?? -INF,
+        'volume' => $entry->volume ?? -INF, 'status' => $statuses[$status]], $summary, ['rubric' => $rubricid,
+        'status' => $status]);
 }
 foreach ($result['unplanned'] as $line) {
     $data = (array) json_decode((string) $line->data, true);
-    $volume = $matcher->volume((string) $line->rubric, [$data]);
-    $table->data[] = [
-        format_string($settings->rubric($line->rubric)['label'] ?? $line->rubric),
-        s($line->ref . ' · ' . plan_compare_summary($matcher, (string) $line->rubric, $data)),
-        '–',
-        $volume === null ? '–' : format_float($volume, 2),
-        ose_render_status_badge(get_string('planunplanned', 'mod_ose'), 'badge-info'),
-    ];
+    $rubricid = (string) $line->rubric;
+    $summary = $line->ref . ' · ' . plan_compare_summary($matcher, $rubricid, $data);
+    $entry = (object) ['rubric' => $rubricid, 'summary' => $summary, 'status' => 'unplanned', 'planned' => null,
+        'volume' => $matcher->volume($rubricid, [$data]), 'matches' => 0];
+    $list->add($entry, ['rubric' => $rubriclabels[$rubricid], 'line' => $summary, 'planned' => -INF,
+        'volume' => $entry->volume ?? -INF, 'status' => $statuses['unplanned']], $summary, ['rubric' => $rubricid,
+        'status' => 'unplanned']);
 }
-echo html_writer::div(html_writer::table($table), 'table-responsive', ['tabindex' => 0, 'role' => 'region',
+$list->cells(static function (stdClass $entry) use ($rubriclabels): array {
+    $badges = ['found' => 'badge-success', 'notfound' => 'badge-warning', 'unplanned' => 'badge-info'];
+    $volume = $entry->volume === null ? '–' : format_float($entry->volume, 2);
+    if ($entry->status !== 'unplanned' && $entry->volume !== null) {
+        $volume .= ' (' . $entry->matches . ')';
+    }
+    return [
+        'rubric' => s($rubriclabels[$entry->rubric]),
+        'line' => s($entry->summary),
+        'planned' => $entry->planned === null ? '–' : format_float($entry->planned, 2),
+        'volume' => $volume,
+        'status' => ose_render_status_badge(get_string('plan' . $entry->status, 'mod_ose'), $badges[$entry->status]),
+    ];
+});
+echo html_writer::div($list->out($OUTPUT), 'table-responsive', ['tabindex' => 0, 'role' => 'region',
     'aria-label' => get_string('plancompare', 'mod_ose')]);
-echo html_writer::div(ose_render_actions([get_string('back') => $pageurl], 'btn btn-secondary'), 'mt-3');
+// Retour à la liste des agents telle qu'elle était affichée.
+echo html_writer::div(ose_render_actions([get_string('back') => ose_get_returnurl($pageurl)], 'btn btn-secondary'), 'mt-3');
 echo $OUTPUT->footer();
 
 /**

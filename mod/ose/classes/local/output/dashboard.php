@@ -95,11 +95,24 @@ class dashboard {
      *
      * @param \stdClass $campaign Campagne.
      * @param int $deptid Département, 0 pour tous.
+     * @param bool $sensitive Le lecteur a droit aux congés et arrêts ; sinon la charge « congés »
+     *      et la nature d'activité propre au circuit des congés sont omises.
      * @return array agents (name, dept, status, retained, obligation, topay, charges, natures), natures (libellés),
      *      totals (mêmes clés).
      */
-    public static function department(\stdClass $campaign, int $deptid): array {
+    public static function department(\stdClass $campaign, int $deptid, bool $sensitive = true): array {
         $settings = new settings((int) $campaign->id);
+        // Un responsable de département lit le tableau de ses collègues : leurs congés spéciaux et
+        // arrêts n'y figurent pas sous leur nom.
+        $charges = $sensitive ? self::CHARGES : array_values(array_diff(self::CHARGES, ['leave']));
+        $hiddennature = '';
+        if (!$sensitive && $settings->text('circuit_conge') !== '') {
+            $hiddennature = \core_text::substr(
+                agent_output::lookup($settings, 'nature_circuit', [$settings->text('circuit_conge')]),
+                0,
+                130
+            );
+        }
         $calculator = new campaign_calculator($settings);
         $agents = bilan::agents((int) $campaign->id, ['deptid' => $deptid]);
         $values = bilan::values((int) $campaign->id, array_keys($agents));
@@ -107,11 +120,11 @@ class dashboard {
         $rows = [];
         $natures = [];
         $totals = ['retained' => decimal::zero(), 'obligation' => decimal::zero(), 'topay' => decimal::zero(),
-            'charges' => array_fill_keys(self::CHARGES, decimal::zero()), 'natures' => []];
+            'charges' => array_fill_keys($charges, decimal::zero()), 'natures' => []];
         foreach ($agents as $agent) {
             $row = (object) (['name' => trim($agent->lastname . ' ' . $agent->firstname),
                 'dept' => (string) ($agent->deptname ?? ''),
-                'status' => (string) $agent->status, 'charges' => array_fill_keys(self::CHARGES, decimal::zero()), 'natures' => []]
+                'status' => (string) $agent->status, 'charges' => array_fill_keys($charges, decimal::zero()), 'natures' => []]
                 + self::amounts($settings->content, $values[(int) $agent->id] ?? []));
             if (isset($stored[(int) $agent->id])) {
                 // Charges enregistrées avec le bilan : rien à recalculer.
@@ -123,6 +136,9 @@ class dashboard {
                         }
                     } else {
                         $nature = substr($item, strlen(vocabulary::RESULT_DASH_NATURE));
+                        if ($hiddennature !== '' && $nature === $hiddennature) {
+                            continue;
+                        }
                         $natures[$nature] = true;
                         $row->natures[$nature] = $value;
                     }
@@ -131,7 +147,7 @@ class dashboard {
                 // Résultats enregistrés avant que les charges ne le soient : calcul de l'agent.
                 $output = agent_output::compute($calculator, $agent);
                 foreach ($output->retained() as $line) {
-                    if ($line->eqtd === null) {
+                    if ($line->eqtd === null || (!$sensitive && individual::is_leave($line))) {
                         continue;
                     }
                     $charge = self::charge($settings, $line);

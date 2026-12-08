@@ -29,6 +29,7 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\local\prefill\settings;
 use mod_ose\local\record\record_manager;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -36,7 +37,6 @@ $agentid = optional_param('agentid', 0, PARAM_INT);
 $action = optional_param('action', '', PARAM_ALPHA);
 $recordid = optional_param('recordid', 0, PARAM_INT);
 $showdeleted = optional_param('showdeleted', 0, PARAM_BOOL);
-$search = optional_param('search', '', PARAM_TEXT);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -53,6 +53,9 @@ $PAGE->set_url($pageurl, $showdeleted ? ['showdeleted' => 1] : []);
 $PAGE->set_context($context);
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('records', 'mod_ose'));
+// Après une action, retour à la liste d'où elle a été lancée (filtres, tri, page).
+$returnurl = ose_get_returnurl($pageurl);
+$returnparam = ['returnurl' => $returnurl->out_as_local_url(false)];
 
 // Reprise de l'existant : lignes des campagnes versées au dossier (direction).
 if ($action === 'import' && $access->direction && !$access->agent && confirm_sesskey()) {
@@ -63,13 +66,29 @@ if ($action === 'import' && $access->direction && !$access->agent && confirm_ses
         MUST_EXIST
     );
     $created = record_manager::import_campaign($from, $campaign, (int) $USER->id);
-    redirect($pageurl, get_string('recordimported', 'mod_ose', $created), null, \core\output\notification::NOTIFY_SUCCESS);
+    redirect($returnurl, get_string('recordimported', 'mod_ose', $created), null, \core\output\notification::NOTIFY_SUCCESS);
 }
 
-// Validation de toutes les entrées en attente d'une personne (direction).
-if ($action === 'validateall' && $access->agent && $access->direction && confirm_sesskey()) {
+// Validation de toutes les entrées en attente d'une personne (direction) : action en lot, donc
+// page de confirmation qui dit combien d'entrées sont concernées, puis envoi en POST.
+if ($action === 'validateall' && $access->agent && $access->direction) {
+    if (!optional_param('confirm', 0, PARAM_BOOL) || !data_submitted()) {
+        $pending = count(array_filter(
+            record_manager::for_person((int) $ose->id, $access->agent, true),
+            [record_manager::class, 'is_pending']
+        ));
+        echo ose_page_header($cm, $context, get_string('records', 'mod_ose'));
+        echo $OUTPUT->confirm(
+            get_string('recordvalidateallconfirm', 'mod_ose', $pending),
+            new moodle_url($pageurl, ['action' => 'validateall', 'confirm' => 1] + $returnparam),
+            $returnurl
+        );
+        echo $OUTPUT->footer();
+        exit;
+    }
+    require_sesskey();
     $count = record_manager::validate_all($campaign, $access->agent, (int) $USER->id);
-    redirect($pageurl, get_string('recordvalidatedall', 'mod_ose', $count), null, \core\output\notification::NOTIFY_SUCCESS);
+    redirect($returnurl, get_string('recordvalidatedall', 'mod_ose', $count), null, \core\output\notification::NOTIFY_SUCCESS);
 }
 
 // Suppression (avec confirmation), rétablissement et validation d'une entrée.
@@ -78,13 +97,15 @@ if ($access->agent && $recordid && in_array($action, ['delete', 'restore', 'vali
     if (!isset(record_manager::for_person((int) $ose->id, $access->agent, true)[$record->id])) {
         throw new moodle_exception('error:recordlocked', 'mod_ose');
     }
-    if ($action === 'delete' && !optional_param('confirm', 0, PARAM_BOOL)) {
+    // Toute écriture passe par la page de confirmation, puis par un envoi en POST : un lien
+    // suivi par erreur (ou préchargé par le navigateur) ne modifie rien.
+    if (!optional_param('confirm', 0, PARAM_BOOL) || !data_submitted()) {
         echo ose_page_header($cm, $context, get_string('records', 'mod_ose'));
         $values = array_filter(array_map('strval', (array) json_decode((string) $record->data, true)), 'strlen');
         echo $OUTPUT->confirm(
-            get_string('recorddeleteconfirm', 'mod_ose', s(implode(' · ', array_slice($values, 0, 3)))),
-            new moodle_url($pageurl, ['action' => 'delete', 'recordid' => $record->id, 'confirm' => 1, 'sesskey' => sesskey()]),
-            $pageurl
+            get_string('record' . $action . 'confirm', 'mod_ose', s(implode(' · ', array_slice($values, 0, 3)))),
+            new moodle_url($pageurl, ['action' => $action, 'recordid' => $record->id, 'confirm' => 1] + $returnparam),
+            $returnurl
         );
         echo $OUTPUT->footer();
         exit;
@@ -100,9 +121,9 @@ if ($access->agent && $recordid && in_array($action, ['delete', 'restore', 'vali
         } else {
             throw new moodle_exception('error:recordlocked', 'mod_ose');
         }
-        redirect($pageurl, get_string('record' . $action . 'done', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
+        redirect($returnurl, get_string('record' . $action . 'done', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
     } catch (moodle_exception $error) {
-        redirect($pageurl, $error->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+        redirect($returnurl, $error->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
     }
 }
 
@@ -126,40 +147,30 @@ if (!$access->agent) {
         ), 'mb-3');
     }
     $agents = $DB->get_records('ose_agent', ['campaignid' => $campaign->id], 'lastname, firstname');
-    if ($search !== '') {
-        $agents = array_filter($agents, static function (stdClass $agent) use ($search): bool {
-            return core_text::strpos(
-                core_text::strtolower($agent->lastname . ' ' . $agent->firstname),
-                core_text::strtolower($search)
-            ) !== false;
-        });
-    }
     $records = record_manager::for_agents($campaign, $agents);
-    $action = $pageurl->out_omit_querystring();
-    echo html_writer::start_tag('form', ['method' => 'get', 'action' => $action, 'class' => 'form-inline mb-2']);
-    foreach ($params as $name => $value) {
-        echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => $name, 'value' => $value]);
-    }
-    echo html_writer::empty_tag('input', ['type' => 'search', 'name' => 'search', 'value' => $search,
-        'class' => 'form-control mr-1',
-        'placeholder' => get_string('recordsearch', 'mod_ose'), 'aria-label' => get_string('recordsearch', 'mod_ose')]);
-    echo html_writer::tag('button', get_string('search'), ['type' => 'submit', 'class' => 'btn btn-secondary']);
-    echo html_writer::end_tag('form');
-
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('agent', 'mod_ose')];
+    $columns = ['agent' => get_string('agent', 'mod_ose')];
     foreach ($rubrics as $rubricid) {
-        $table->head[] = format_string($settings->rubric($rubricid)['label']);
+        // Texte brut : les intitulés de colonnes sont échappés par le gabarit.
+        $columns['r_' . $rubricid] = format_string($settings->rubric($rubricid)['label'], true, ['escape' => false]);
     }
-    $table->head[] = get_string('recordtovalidate', 'mod_ose');
-    $table->head[] = get_string('actions');
+    $columns['pending'] = get_string('recordtovalidate', 'mod_ose');
+    $columns['actions'] = ['label' => get_string('actions'), 'sortable' => false];
+    $list = new data_list($pageurl, $columns, [
+        'search' => get_string('recordsearch', 'mod_ose'),
+        'empty' => get_string('recordnoagents', 'mod_ose'),
+        'caption' => get_string('navrecords', 'mod_ose'),
+        'selects' => [
+            'pending' => ['label' => get_string('recordtovalidate', 'mod_ose'), 'options' => ['' => get_string('all'),
+                '1' => get_string('yes'), '0' => get_string('no')]],
+        ],
+    ]);
     foreach ($agents as $agent) {
-        $row = [s($agent->lastname . ' ' . $agent->firstname)];
-        $pending = 0;
+        $name = $agent->lastname . ' ' . $agent->firstname;
+        $entry = (object) ['agent' => $agent, 'name' => $name, 'pending' => 0, 'counts' => []];
         foreach ($records[(int) $agent->id] ?? [] as $record) {
-            $pending += record_manager::is_pending($record) ? 1 : 0;
+            $entry->pending += record_manager::is_pending($record) ? 1 : 0;
         }
+        $sort = ['agent' => $name, 'pending' => $entry->pending];
         foreach ($rubrics as $rubricid) {
             $year = 0;
             $all = 0;
@@ -169,17 +180,25 @@ if (!$access->agent) {
                     $year += record_manager::overlaps($record, $campaign) ? 1 : 0;
                 }
             }
-            $row[] = get_string('recordcounts', 'mod_ose', (object) ['year' => $year, 'all' => $all]);
+            $entry->counts[$rubricid] = (object) ['year' => $year, 'all' => $all];
+            // Tri sur les entrées de l'année, puis sur l'ensemble du dossier.
+            $sort['r_' . $rubricid] = $year * 100000 + $all;
         }
-        $row[] = $pending ? ose_render_status_badge((string) $pending, 'badge-warning') : '–';
-        $row[] = html_writer::link(
-            new moodle_url('/mod/ose/record.php', $params + ['agentid' => $agent->id]),
+        $list->add($entry, $sort, $name, ['pending' => $entry->pending ? '1' : '0']);
+    }
+    $list->cells(static function (stdClass $entry) use ($params, $rubrics): array {
+        $cells = ['agent' => s($entry->name)];
+        foreach ($rubrics as $rubricid) {
+            $cells['r_' . $rubricid] = get_string('recordcounts', 'mod_ose', $entry->counts[$rubricid]);
+        }
+        $cells['pending'] = $entry->pending ? ose_render_status_badge((string) $entry->pending, 'badge-warning') : '–';
+        $cells['actions'] = html_writer::link(
+            new moodle_url('/mod/ose/record.php', $params + ['agentid' => $entry->agent->id]),
             get_string('recordopen', 'mod_ose')
         );
-        $table->data[] = $row;
-    }
-    echo $table->data ? html_writer::div(html_writer::table($table), 'table-responsive')
-        : $OUTPUT->notification(get_string('recordnoagents', 'mod_ose'), 'info', false);
+        return $cells;
+    });
+    echo html_writer::div($list->out($OUTPUT), 'table-responsive');
 
     // Reprise des lignes déjà déclarées dans les campagnes.
     $campaigns = $DB->get_records_menu('ose_campaign', ['oseid' => $ose->id], 'startdate DESC', 'id, label');
@@ -213,7 +232,8 @@ echo html_writer::tag('p', get_string($access->own ? 'records_help' : 'records_d
 $records = record_manager::for_person((int) $ose->id, $agent, true);
 $pending = count(array_filter($records, [record_manager::class, 'is_pending']));
 if ($access->direction && $pending) {
-    $validateall = new moodle_url($pageurl, ['action' => 'validateall', 'sesskey' => sesskey()]);
+    $validateall = new moodle_url($pageurl, ['action' => 'validateall',
+        'returnurl' => (new moodle_url($pageurl, $showdeleted ? ['showdeleted' => 1] : []))->out_as_local_url(false)]);
     echo $OUTPUT->notification(get_string('recordpendingcount', 'mod_ose', $pending), 'warning', false);
     echo html_writer::div(html_writer::link(
         $validateall,
@@ -227,69 +247,110 @@ if ($userids) {
     $users = $DB->get_records_list('user', 'id', $userids, '', 'id, ' . implode(', ', \core_user\fields::get_name_fields()));
 }
 $base = $params + ['agentid' => $agent->id];
+$listurl = new moodle_url($pageurl, $showdeleted ? ['showdeleted' => 1] : []);
+$states = ['' => get_string('all'), 'pending' => get_string('recordpending', 'mod_ose'),
+    'validated' => get_string('recordvalidated', 'mod_ose')];
+if ($showdeleted) {
+    $states['deleted'] = get_string('recorddeleted', 'mod_ose');
+}
+$index = 0;
 foreach ($rubrics as $rubricid) {
     $rubric = $settings->rubric($rubricid);
+    $index++;
     echo $OUTPUT->heading(format_string($rubric['label']), 4, 'mt-3');
+    $datefield = record_manager::date_field($settings, $rubricid);
+    // Une liste par rubrique sur la même page : chacune a son préfixe de paramètres.
+    $columns = ['period' => get_string('recordperiod', 'mod_ose')];
+    foreach ($rubric['fields'] as $field) {
+        if ($field['id'] !== $datefield) {
+            $columns['f_' . $field['id']] = format_string($field['label'], true, ['escape' => false]);
+        }
+    }
+    $columns['by'] = get_string('recordby', 'mod_ose');
+    $columns['actions'] = ['label' => get_string('actions'), 'sortable' => false];
+    $list = new data_list($listurl, $columns, [
+        'prefix' => 'r' . $index,
+        'class' => 'table-sm',
+        'caption' => format_string($rubric['label'], true, ['escape' => false]),
+        'empty' => get_string('recordnone', 'mod_ose'),
+        'selects' => ['state' => ['label' => get_string('status'), 'options' => $states]],
+    ]);
+    $listreturn = $list->returnurl();
     echo html_writer::div(html_writer::link(
-        new moodle_url('/mod/ose/record_edit.php', $base + ['rubric' => $rubricid]),
+        new moodle_url('/mod/ose/record_edit.php', $base + ['rubric' => $rubricid, 'returnurl' => $listreturn]),
         get_string('recordadd', 'mod_ose'),
         ['class' => 'btn btn-primary btn-sm']
     ), 'mb-2');
-    $datefield = record_manager::date_field($settings, $rubricid);
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable table-sm';
-    $table->head = [get_string('recordperiod', 'mod_ose')];
-    foreach ($rubric['fields'] as $field) {
-        if ($field['id'] !== $datefield) {
-            $table->head[] = format_string($field['label']);
-        }
-    }
-    $table->head = array_merge($table->head, [get_string('recordby', 'mod_ose'), get_string('actions')]);
     foreach ($records as $record) {
         if ($record->rubric !== $rubricid || ($record->state !== record_manager::STATE_ACTIVE && !$showdeleted)) {
             continue;
         }
         $data = (array) json_decode((string) $record->data, true);
+        $creator = $users[$record->createdby] ?? null;
+        $by = get_string('recordorigin_' . $record->origin, 'mod_ose') . ($creator ? ' · ' . fullname($creator) : '');
+        if ($record->state === record_manager::STATE_DELETED) {
+            $state = 'deleted';
+        } else {
+            $state = record_manager::is_pending($record) ? 'pending' : 'validated';
+        }
+        $sort = ['period' => (int) $record->startdate, 'by' => $by];
+        $search = [record_manager::period($record), $by];
+        foreach ($rubric['fields'] as $field) {
+            if ($field['id'] !== $datefield) {
+                $value = (string) ($data[$field['id']] ?? '');
+                $sort['f_' . $field['id']] = is_numeric($value) ? (float) $value : $value;
+                $search[] = $value;
+            }
+        }
+        $entry = (object) ['record' => $record, 'data' => $data, 'by' => $by, 'state' => $state];
+        $list->add($entry, $sort, implode(' ', $search), ['state' => $state]);
+    }
+    $list->cells(static function (stdClass $entry) use (
+        $rubric,
+        $rubricid,
+        $datefield,
+        $campaign,
+        $access,
+        $base,
+        $pageurl,
+        $listreturn
+    ): array {
+        $record = $entry->record;
         $period = s(record_manager::period($record));
         if (record_manager::overlaps($record, $campaign)) {
             $period .= ' ' . ose_render_status_badge(get_string('recordthisyear', 'mod_ose'), 'badge-info');
         }
-        $row = [$period];
+        $cells = ['period' => $period];
         foreach ($rubric['fields'] as $field) {
             if ($field['id'] !== $datefield) {
-                $row[] = s((string) ($data[$field['id']] ?? ''));
+                $cells['f_' . $field['id']] = s((string) ($entry->data[$field['id']] ?? ''));
             }
         }
-        $creator = $users[$record->createdby] ?? null;
-        $by = get_string('recordorigin_' . $record->origin, 'mod_ose') . ($creator ? ' · ' . fullname($creator) : '');
-        if ($record->state === record_manager::STATE_DELETED) {
-            $by .= ' ' . ose_render_status_badge(get_string('recorddeleted', 'mod_ose'), 'badge-secondary');
-        } else if (record_manager::is_pending($record)) {
-            $by .= ' ' . ose_render_status_badge(get_string('recordpending', 'mod_ose'), 'badge-warning');
-        } else {
-            $by .= ' ' . ose_render_status_badge(get_string('recordvalidated', 'mod_ose'), 'badge-success');
-        }
+        $badges = ['deleted' => ['recorddeleted', 'badge-secondary'], 'pending' => ['recordpending', 'badge-warning'],
+            'validated' => ['recordvalidated', 'badge-success']];
+        [$key, $class] = $badges[$entry->state];
+        $badge = ose_render_status_badge(get_string($key, 'mod_ose'), $class);
+        $cells['by'] = html_writer::span(s($entry->by) . ' ' . $badge, 'small');
         $actions = [];
+        $back = ['returnurl' => $listreturn];
         if ($record->state === record_manager::STATE_ACTIVE && record_manager::can_edit($record, $access->direction)) {
-            $editparams = $base + ['rubric' => $rubricid, 'recordid' => $record->id];
+            $editparams = $base + ['rubric' => $rubricid, 'recordid' => $record->id] + $back;
             $actions[get_string('recordedit', 'mod_ose')] = new moodle_url('/mod/ose/record_edit.php', $editparams);
-            $deleteparams = ['action' => 'delete', 'recordid' => $record->id];
+            $deleteparams = ['action' => 'delete', 'recordid' => $record->id] + $back;
             $actions[get_string('recorddelete', 'mod_ose')] = new moodle_url($pageurl, $deleteparams);
             if ($access->direction && record_manager::is_pending($record)) {
-                $validateparams = ['action' => 'validate', 'recordid' => $record->id, 'sesskey' => sesskey()];
+                $validateparams = ['action' => 'validate', 'recordid' => $record->id] + $back;
                 $actions[get_string('recordvalidate', 'mod_ose')] = new moodle_url($pageurl, $validateparams);
             }
         } else if ($record->state === record_manager::STATE_DELETED && $access->direction) {
             $actions[get_string('recordrestore', 'mod_ose')] = new moodle_url($pageurl, ['action' => 'restore',
-                'recordid' => $record->id, 'sesskey' => sesskey()]);
+                'recordid' => $record->id] + $back);
         }
-        $row[] = html_writer::span($by, 'small');
-        $row[] = $actions ? ose_render_actions($actions, 'btn btn-sm btn-secondary mr-1 mb-1')
+        $cells['actions'] = $actions ? ose_render_actions($actions, 'btn btn-sm btn-secondary mr-1 mb-1')
             : html_writer::span(get_string('recordlockedshort', 'mod_ose'), 'small text-muted');
-        $table->data[] = $row;
-    }
-    echo $table->data ? html_writer::div(html_writer::table($table), 'table-responsive')
-        : html_writer::tag('p', get_string('recordnone', 'mod_ose'), ['class' => 'text-muted']);
+        return $cells;
+    });
+    echo html_writer::div($list->out($OUTPUT), 'table-responsive');
 }
 echo html_writer::div(html_writer::link(
     new moodle_url($pageurl, ['showdeleted' => $showdeleted ? 0 : 1]),
@@ -306,23 +367,56 @@ if (!$history) {
     if ($authorids) {
         $users += $DB->get_records_list('user', 'id', $authorids, '', 'id, ' . implode(', ', \core_user\fields::get_name_fields()));
     }
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable table-sm';
-    $table->head = [get_string('date'), get_string('user'), get_string('action'), get_string('rubric', 'mod_ose'),
-        get_string('recordchanges', 'mod_ose')];
+    $actionlabels = [];
+    $rubriclabels = [];
     foreach ($history as $entry) {
-        $record = $records[$entry->recordid];
-        $rubric = $settings->rubric((string) $record->rubric);
-        $author = $users[$entry->userid] ?? null;
-        $table->data[] = [
-            userdate((int) $entry->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
-            $author ? fullname($author) : '–',
-            get_string('recordaction_' . $entry->action, 'mod_ose'),
-            $rubric ? format_string($rubric['label']) : s($record->rubric),
-            record_changes($entry, $rubric),
-        ];
+        $actionlabels[$entry->action] = get_string('recordaction_' . $entry->action, 'mod_ose');
+        $rubric = $settings->rubric((string) $records[$entry->recordid]->rubric);
+        $rubriclabels[$records[$entry->recordid]->rubric] = $rubric ? format_string($rubric['label'], true, ['escape' => false])
+            : (string) $records[$entry->recordid]->rubric;
     }
-    echo html_writer::div(html_writer::table($table), 'table-responsive');
+    $list = new data_list($listurl, [
+        'date' => get_string('date'),
+        'user' => get_string('user'),
+        'action' => get_string('action'),
+        'rubric' => get_string('rubric', 'mod_ose'),
+        'changes' => ['label' => get_string('recordchanges', 'mod_ose'), 'sortable' => false],
+    ], [
+        'prefix' => 'h',
+        'sort' => 'date',
+        'dir' => 'DESC',
+        'class' => 'table-sm',
+        'caption' => get_string('recordhistory', 'mod_ose'),
+        'selects' => [
+            'action' => ['label' => get_string('action'), 'options' => ['' => get_string('all')] + $actionlabels],
+            'rubric' => ['label' => get_string('rubric', 'mod_ose'), 'options' => ['' => get_string('all')] + $rubriclabels],
+        ],
+    ]);
+    foreach ($history as $entry) {
+        $author = $users[$entry->userid] ?? null;
+        $entry->author = $author ? fullname($author) : '';
+        $rubricid = (string) $records[$entry->recordid]->rubric;
+        $list->add($entry, [
+            'date' => (int) $entry->timecreated,
+            'user' => $entry->author,
+            'action' => $actionlabels[$entry->action],
+            'rubric' => $rubriclabels[$rubricid],
+        ], $entry->author . ' ' . $actionlabels[$entry->action] . ' ' . $rubriclabels[$rubricid], [
+            'action' => $entry->action,
+            'rubric' => $rubricid,
+        ]);
+    }
+    $list->cells(static function (stdClass $entry) use ($records, $settings, $actionlabels, $rubriclabels): array {
+        $record = $records[$entry->recordid];
+        return [
+            'date' => userdate((int) $entry->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
+            'user' => $entry->author !== '' ? s($entry->author) : '–',
+            'action' => $actionlabels[$entry->action],
+            'rubric' => s($rubriclabels[$record->rubric]),
+            'changes' => record_changes($entry, $settings->rubric((string) $record->rubric)),
+        ];
+    });
+    echo html_writer::div($list->out($OUTPUT), 'table-responsive');
 }
 $back = $access->own ? new moodle_url('/mod/ose/view.php', ['id' => $cm->id]) : new moodle_url('/mod/ose/record.php', $params);
 echo html_writer::div(html_writer::link($back, get_string('back'), ['class' => 'btn btn-secondary']), 'mt-3');

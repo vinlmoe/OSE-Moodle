@@ -54,7 +54,7 @@ campaign_manager::require_not_closed($campaign);
 
 $sensitive = has_any_capability(['mod/ose:managehr', 'mod/ose:verify'], $context);
 $form = new agent_form(null, [
-    'users' => ose_user_menu($context),
+    'users' => \mod_ose\local\responsibility::user_menu($context),
     'departments' => department_manager::menu($campaign->id),
     'sensitive' => $sensitive,
     'leaveeqtd' => has_capability('mod/ose:verify', $context),

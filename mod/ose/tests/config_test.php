@@ -166,6 +166,24 @@ final class config_test extends \advanced_testcase {
     }
 
     /**
+     * Une variable qui désigne un circuit (congés, TC été, refus…) doit nommer un circuit qui
+     * existe : sinon les lignes de ce circuit sortiraient du bilan de paiement sans prévenir.
+     */
+    public function test_circuit_variable_must_exist(): void {
+        $content = config_manager::import_json(file_get_contents(config_manager::presets()['2025-2026']));
+        $this->assertSame('', $this->errors($content));
+        foreach ($content['variables'] as $index => $variable) {
+            if ($variable['id'] === 'circuit_conge') {
+                $content['variables'][$index]['value'] = 'conges';
+            }
+        }
+        $this->assertStringContainsString(
+            get_string('config:variablecircuit', 'mod_ose', (object) ['variable' => 'circuit_conge', 'circuit' => 'conges']),
+            $this->errors($content)
+        );
+    }
+
+    /**
      * L'export JSON suivi d'un import redonne un paramétrage identique.
      */
     public function test_export_then_import_is_identical(): void {

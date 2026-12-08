@@ -105,11 +105,7 @@ function ose_format_date(int $timestamp): string {
 function ose_render_actions(array $links, string $class = 'btn btn-sm btn-secondary mr-1 mb-1', string $empty = '–'): string {
     global $OUTPUT;
 
-    $actions = [];
-    foreach ($links as $label => $url) {
-        $actions[] = ['label' => $label, 'url' => (new moodle_url($url))->out(false), 'class' => $class];
-    }
-    return $OUTPUT->render_from_template('mod_ose/actions', ['actions' => $actions, 'empty' => $empty]);
+    return $OUTPUT->render(new \mod_ose\output\actions($links, $class, $empty));
 }
 
 /**
@@ -139,7 +135,7 @@ function ose_reassign_state_class(string $state): string {
 function ose_render_status_badge(string $label, string $class = 'badge-secondary'): string {
     global $OUTPUT;
 
-    return $OUTPUT->render_from_template('mod_ose/status_badge', ['label' => $label, 'class' => $class]);
+    return $OUTPUT->render(new \mod_ose\output\status_badge($label, $class));
 }
 
 /**
@@ -200,7 +196,7 @@ function ose_render_navlinks(stdClass $cm, context $context): string {
         'record.php' => ['record_edit.php'],
         'plan_admin.php' => ['plan_settings.php'],
         'sources.php' => ['batch.php', 'batch_decide.php', 'source_definitions.php', 'sourcedef_edit.php', 'names.php',
-            'name_resolve.php', 'reassign.php', 'reassign_proposal.php', 'missions.php', 'connector_options.php',
+            'name_resolve.php', 'reassign.php', 'reassign_proposal.php', 'missions.php', 'councils.php', 'connector_options.php',
             'activity_tables.php', 'sources_self.php'],
         'prefill.php' => ['prefill_cases.php', 'prefill_proposals.php', 'prefill_publish.php', 'prefill_agent.php',
             'plan_compare.php'],
@@ -317,26 +313,6 @@ function ose_campaign_transition_buttons(array $allowed, string $machine, string
 }
 
 /**
- * Garde en session les réponses d'une étape.
- *
- * @param int $cmid Module de cours.
- * @param array $answers Réponses déjà gardées.
- * @param stdClass|null $data Données de l'étape.
- * @return array Réponses à jour.
- */
-function ose_wizard_keep(int $cmid, array $answers, ?stdClass $data): array {
-    global $SESSION;
-
-    foreach ((array) $data as $name => $value) {
-        if (!in_array($name, ['id', 'step', 'submitbutton', 'previousstep', 'sesskey'], true) && strpos($name, '_qf__') !== 0) {
-            $answers[$name] = $value;
-        }
-    }
-    $SESSION->mod_ose_newcampaign[$cmid] = $answers;
-    return $answers;
-}
-
-/**
  * Campagne sur laquelle une page de l'administration travaille. Sans campagne, la page renvoie
  * au suivi des campagnes, où l'on peut en créer une.
  *
@@ -356,21 +332,6 @@ function ose_require_campaign(stdClass $ose, stdClass $cm, int $campaignid = 0):
         );
     }
     return $campaign;
-}
-
-/**
- * Personnes inscrites à l'activité, pour une liste déroulante.
- *
- * @param context $context Contexte de l'activité.
- * @return string[] Identifiant d'utilisateur => nom complet.
- */
-function ose_user_menu(context $context): array {
-    $fields = \core_user\fields::for_name()->get_sql('u', false, '', '', false)->selects;
-    $menu = [];
-    foreach (get_enrolled_users($context, 'mod/ose:view', 0, 'u.id, ' . $fields, 'u.lastname, u.firstname') as $user) {
-        $menu[$user->id] = fullname($user);
-    }
-    return $menu;
 }
 
 /**
@@ -434,73 +395,6 @@ function ose_parameter_tabs(stdClass $cm, stdClass $campaign, string $current, i
 }
 
 /**
- * Aide à la saisie d'une formule : ce qu'elle peut lire (gabarit mod_ose/formula_help).
- *
- * @param array $available Groupes rendus par item_codec::available().
- * @return string HTML
- */
-function ose_render_formula_help(array $available): string {
-    global $OUTPUT;
-
-    $groups = [];
-    foreach ($available as $key => $names) {
-        if ($names) {
-            $groups[] = ['title' => get_string('formulahelp_' . $key, 'mod_ose'), 'names' => implode(', ', $names)];
-        }
-    }
-    return $OUTPUT->render_from_template('mod_ose/formula_help', ['groups' => $groups]);
-}
-
-/**
- * Détail d'un calcul (gabarit mod_ose/calc_trace).
- *
- * @param \mod_ose\local\calc\trace $trace Trace rendue par l'interpréteur.
- * @return string HTML
- */
-function ose_render_calc_trace(\mod_ose\local\calc\trace $trace): string {
-    global $OUTPUT;
-
-    $format = static function ($value): string {
-        if ($value === null) {
-            return get_string('calcempty', 'mod_ose');
-        }
-        if (is_bool($value)) {
-            return get_string($value ? 'yes' : 'no');
-        }
-        if ($value instanceof \mod_ose\local\calc\decimal || is_float($value) || is_int($value)) {
-            return \mod_ose\local\calc\decimal::format($value, 4);
-        }
-        return (string) $value;
-    };
-    $substitutions = [];
-    foreach ($trace->substitutions as $name => $value) {
-        $substitutions[] = ['name' => $name, 'value' => $format($value)];
-    }
-    $lookups = [];
-    foreach ($trace->lookups as $lookup) {
-        $lookups[] = ['table' => $lookup['table'], 'keys' => implode(' ; ', $lookup['keys']), 'found' => $lookup['found'],
-            'value' => $format($lookup['value'])];
-    }
-    $aggregates = [];
-    foreach ($trace->aggregates as $aggregate) {
-        $aggregates[] = ['function' => $aggregate['function'], 'field' => $aggregate['field'],
-            'criteria' => $aggregate['criteria'], 'count' => $aggregate['count'],
-            'value' => \mod_ose\local\calc\decimal::format($aggregate['value'], 4)];
-    }
-    return $OUTPUT->render_from_template('mod_ose/calc_trace', [
-        'label' => $trace->label !== '' ? format_string($trace->label) : '',
-        'formula' => $trace->formula,
-        'hasresult' => !$trace->error,
-        'result' => $format($trace->exact ?? $trace->value),
-        'error' => $trace->error ? $trace->error->get_message() : '',
-        'substitutions' => $substitutions,
-        'lookups' => $lookups,
-        'aggregates' => $aggregates,
-        'version' => $trace->version,
-    ]);
-}
-
-/**
  * Badge de l'état d'une source attendue ou d'un lot de dépôt.
  *
  * @param string $status « missing », « late » ou un état de lot.
@@ -528,82 +422,4 @@ function ose_batch_file_links(context $context, int $batchid, string $area): arr
         $links[] = html_writer::link($url, s($file->get_filename()));
     }
     return $links;
-}
-
-/**
- * Données du gabarit mod_ose/cneca_table : en-têtes, lignes (sous-totaux en gras), valeurs à une
- * décimale, « – » pour zéro ; la ligne « Non classé » est masquée si elle est nulle.
- *
- * @param array $table Tableau (\mod_ose\local\output\cneca::table()).
- * @param string $caption Légende.
- * @return array
- */
-function ose_cneca_template(array $table, string $caption = ''): array {
-    $vocabulary = \mod_ose\local\output\vocabulary::class;
-    $columns = [];
-    foreach ($table['columns'] as $label) {
-        $columns[] = ['label' => $label];
-    }
-    $rows = [];
-    foreach ($table['rows'] as $row => [$label, $axis]) {
-        if ($row === $vocabulary::CNECA_UNCLASSIFIED && $table['cells'][$row][$vocabulary::CNECA_TOTAL]->is_zero()) {
-            continue;
-        }
-        $cells = [];
-        foreach (array_keys($table['columns']) as $column) {
-            $cells[] = ['value' => \mod_ose\local\output\cneca::format($table['cells'][$row][$column]),
-                'key' => $row . '|' . $column];
-        }
-        $rows[] = ['label' => $label, 'subtotal' => $axis === $vocabulary::AXIS_SUBTOTAL, 'cells' => $cells];
-    }
-    return ['caption' => $caption, 'activity' => get_string('cnecaactivity', 'mod_ose'), 'columns' => $columns,
-        'rows' => $rows];
-}
-
-/**
- * Encadré du dossier permanent dans l'onglet d'une rubrique de la déclaration : les entrées de
- * l'année et le lien pour en déclarer, à tout moment.
- *
- * @param stdClass $cm Module de cours.
- * @param stdClass $campaign Campagne.
- * @param stdClass $access Résultat de declaration_view::access().
- * @param string $rubricid Rubrique.
- * @return string HTML
- */
-function ose_record_summary(stdClass $cm, stdClass $campaign, stdClass $access, string $rubricid): string {
-    global $OUTPUT;
-
-    $manager = \mod_ose\local\record\record_manager::class;
-    $settings = $access->settings;
-    $rubric = $settings->rubric($rubricid);
-    $datefield = $manager::date_field($settings, $rubricid);
-    $items = [];
-    foreach ($manager::for_person((int) $campaign->oseid, $access->agent) as $record) {
-        if ($record->rubric !== $rubricid || !$manager::overlaps($record, $campaign)) {
-            continue;
-        }
-        $data = (array) json_decode((string) $record->data, true);
-        unset($data[$datefield]);
-        $values = array_filter(array_map('strval', $data), 'strlen');
-        $badge = $manager::is_pending($record)
-            ? ' ' . ose_render_status_badge(get_string('recordpending', 'mod_ose'), 'badge-warning') : '';
-        $items[] = s($manager::period($record)) . ' · ' . s(implode(' · ', $values)) . $badge;
-    }
-    $html = html_writer::tag('p', get_string('recordinyear', 'mod_ose', format_string($rubric['label'])));
-    $html .= $items ? html_writer::alist($items) : html_writer::tag(
-        'p',
-        get_string('recordnone', 'mod_ose'),
-        ['class' => 'text-muted']
-    );
-    $params = ['id' => $cm->id, 'campaignid' => $campaign->id] + ($access->own ? [] : ['agentid' => $access->agent->id]);
-    $links = [];
-    if ($access->own) {
-        $links[get_string('recordadd', 'mod_ose')] = new moodle_url('/mod/ose/record_edit.php', $params + ['rubric' => $rubricid]);
-    }
-    $context = context_module::instance($cm->id);
-    if ($access->own || has_capability('mod/ose:managerecords', $context)) {
-        $links[get_string('recordsopen', 'mod_ose')] = new moodle_url('/mod/ose/record.php', $params);
-    }
-    $html .= ose_render_actions($links, 'btn btn-sm btn-secondary mr-1 mb-1', '');
-    return $OUTPUT->box($html, 'generalbox ose-record-summary');
 }

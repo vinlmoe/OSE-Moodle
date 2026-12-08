@@ -52,8 +52,9 @@ if (!in_array($action, ['accept', 'reject', 'reanalyse'], true)) {
     throw new moodle_exception('invalidparameter', 'debug');
 }
 
-$pageurl = new moodle_url('/mod/ose/batch_decide.php', ['id' => $cm->id, 'batchid' => $batch->id, 'action' => $action]);
-$reporturl = new moodle_url('/mod/ose/batch.php', ['id' => $cm->id, 'batchid' => $batch->id]);
+$reporturl = ose_get_returnurl(new moodle_url('/mod/ose/batch.php', ['id' => $cm->id, 'batchid' => $batch->id]));
+$pageurl = new moodle_url('/mod/ose/batch_decide.php', ['id' => $cm->id, 'batchid' => $batch->id, 'action' => $action,
+    'returnurl' => $reporturl->out_as_local_url(false)]);
 $title = get_string('batch' . $action, 'mod_ose');
 $PAGE->set_url($pageurl);
 $PAGE->set_title(format_string($ose->name) . ' - ' . $title);

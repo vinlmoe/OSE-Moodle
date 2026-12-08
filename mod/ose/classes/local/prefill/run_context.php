@@ -52,6 +52,9 @@ class run_context {
     /** @var array|null Lignes de la campagne précédente reprises au prévisionnel amont. */
     private $planrefs = null;
 
+    /** @var bool|null Vrai si un lot des conseils du module (C6) est accepté. */
+    private $councils = null;
+
     /**
      * Constructeur.
      *
@@ -64,6 +67,7 @@ class run_context {
         $this->run = $run;
         $this->settings = $settings ?? new settings((int) $campaign->id);
         $this->builder = new line_builder($this->settings);
+        $this->builder->set_councils(\mod_ose\local\activity\council_manager::index((int) $campaign->id));
     }
 
     /**
@@ -168,6 +172,25 @@ class run_context {
             $record->id = $DB->insert_record('ose_prefill_line', $record);
         }
         return $record;
+    }
+
+    /**
+     * Vrai si les conseils du module ont été versés (lot C6 accepté) : leurs membres n'ont alors
+     * plus à être lus dans la composition déposée (S7).
+     *
+     * @return bool
+     */
+    public function has_councils(): bool {
+        global $DB;
+
+        if ($this->councils === null) {
+            $this->councils = false;
+            $sourcedefs = $DB->get_records('ose_source_def', ['campaignid' => $this->campaign->id, 'sourcetype' => 'C6'], '', 'id');
+            foreach (batch_manager::current_for(array_keys($sourcedefs)) as $batch) {
+                $this->councils = $this->councils || $batch->state === batch_manager::STATE_ACCEPTED;
+            }
+        }
+        return $this->councils;
     }
 
     /**

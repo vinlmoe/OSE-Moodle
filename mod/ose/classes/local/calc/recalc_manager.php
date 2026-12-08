@@ -180,6 +180,14 @@ class recalc_manager {
         if (!$run || !in_array($run->status, [self::STATUS_QUEUED, self::STATUS_COMPUTING, self::STATUS_APPLYING], true)) {
             return;
         }
+        // Une campagne clôturée est en lecture seule, barèmes et résultats compris : un recalcul
+        // qui n'a pas encore été confirmé n'a plus lieu d'être. Celui qui s'applique déjà a été
+        // confirmé avant la clôture et va à son terme, pour ne pas laisser des résultats à moitié
+        // remplacés.
+        if ($run->status !== self::STATUS_APPLYING && self::campaign_closed((int) $run->campaignid)) {
+            self::close($run, self::STATUS_DISCARDED);
+            return;
+        }
         if ($run->status !== self::STATUS_APPLYING) {
             if ($run->status === self::STATUS_QUEUED) {
                 $DB->set_field('ose_recalc_run', 'status', self::STATUS_COMPUTING, ['id' => $run->id]);
@@ -369,6 +377,9 @@ class recalc_manager {
         if ($DB->get_field('ose_recalc_run', 'status', ['id' => $run->id]) !== self::STATUS_READY) {
             return false;
         }
+        if (self::campaign_closed((int) $run->campaignid)) {
+            throw new \moodle_exception('error:campaignclosed', 'mod_ose');
+        }
         $updated = $DB->execute('UPDATE {ose_recalc_run} SET status = :applying, confirmedby = :userid, position = 0,
                 timemodified = :now WHERE id = :id AND status = :ready', ['applying' => self::STATUS_APPLYING,
             'userid' => $userid, 'now' => time(), 'id' => $run->id, 'ready' => self::STATUS_READY]);
@@ -378,6 +389,31 @@ class recalc_manager {
         }
         self::queue($run);
         return true;
+    }
+
+    /**
+     * Écarte les recalculs d'une campagne qui ne sont pas encore appliqués, à sa clôture.
+     *
+     * @param int $campaignid Campagne.
+     */
+    public static function discard_pending(int $campaignid): void {
+        foreach (self::open_runs($campaignid) as $run) {
+            if ($run->status !== self::STATUS_APPLYING) {
+                self::close($run, self::STATUS_DISCARDED);
+            }
+        }
+    }
+
+    /**
+     * La campagne est-elle clôturée ?
+     *
+     * @param int $campaignid Campagne.
+     * @return bool
+     */
+    private static function campaign_closed(int $campaignid): bool {
+        global $DB;
+
+        return $DB->get_field('ose_campaign', 'state', ['id' => $campaignid]) === campaign_manager::STATE_CLOTUREE;
     }
 
     /**

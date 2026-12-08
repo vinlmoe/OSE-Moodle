@@ -81,11 +81,11 @@ echo html_writer::div(html_writer::link(
     get_string('backtodeclaration', 'mod_ose'),
     ['class' => 'btn btn-secondary']
 ), 'mb-3');
-echo ose_render_calc_trace($trace);
+echo $OUTPUT->render(new \mod_ose\output\calc_trace($trace));
 if ($computed['caps']) {
     echo $OUTPUT->heading(get_string('calccaps', 'mod_ose'), 3);
     foreach ($computed['caps'] as $cap) {
-        echo ose_render_calc_trace($cap);
+        echo $OUTPUT->render(new \mod_ose\output\calc_trace($cap));
     }
 }
 echo $OUTPUT->footer();

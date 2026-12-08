@@ -61,15 +61,22 @@ if (!$claim && !$own && !$onbehalf) {
     throw new required_capability_exception($context, 'mod/ose:manageappeals', 'nopermissions', '');
 }
 
+// Le responsable de département et la direction lisent le fil sans y écrire : une réponse
+// engage l'établissement ou l'agent, pas un lecteur.
+$canwrite = $own || $manager || has_capability('mod/ose:verify', $context);
+
 $pageurl = new moodle_url('/mod/ose/claim.php', $base + ($claim ? ['claimid' => $claim->id]
     : ($onbehalf ? ['agentid' => $agent->id] : [])));
 $PAGE->set_url($pageurl);
 $PAGE->set_context($context);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('claim', 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
-$backurl = $own ? new moodle_url('/mod/ose/individual.php', $base) : new moodle_url('/mod/ose/claims.php', $base);
+$backurl = ose_get_returnurl($own ? new moodle_url('/mod/ose/individual.php', $base)
+    : new moodle_url('/mod/ose/claims.php', $base));
+// Le fil reste la page de travail après chaque message ; la page appelante le suit pour le retour.
+$threadurl = new moodle_url($pageurl, ['returnurl' => $backurl->out_as_local_url(false)]);
 
-$form = new \mod_ose\form\claim_form($pageurl, [
+$form = new \mod_ose\form\claim_form($threadurl, [
     'mode' => !$claim ? 'open' : ($manager && !$own ? 'decide' : 'reply'),
     'open' => !$claim || $claim->state === claim_manager::STATE_OPEN,
 ]);
@@ -77,10 +84,14 @@ if ($form->is_cancelled()) {
     redirect($backurl);
 }
 if ($data = $form->get_data()) {
+    if (!$canwrite) {
+        throw new required_capability_exception($context, 'mod/ose:verify', 'nopermissions', '');
+    }
     if (!$claim) {
         $claim = claim_manager::open($campaign, $agent, (string) $data->message, (int) $USER->id, $onbehalf);
         redirect(
-            new moodle_url('/mod/ose/claim.php', $base + ['claimid' => $claim->id]),
+            new moodle_url('/mod/ose/claim.php', $base + ['claimid' => $claim->id,
+                'returnurl' => $backurl->out_as_local_url(false)]),
             get_string('claimopened', 'mod_ose'),
             null,
             \core\output\notification::NOTIFY_SUCCESS
@@ -95,14 +106,14 @@ if ($data = $form->get_data()) {
             (int) $USER->id
         );
         redirect(
-            $pageurl,
+            $threadurl,
             get_string('claimdecided_' . $data->decision, 'mod_ose'),
             null,
             \core\output\notification::NOTIFY_SUCCESS
         );
     }
     claim_manager::reply($claim, (int) $USER->id, (string) $data->message);
-    redirect($pageurl, get_string('claimreplied', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
+    redirect($threadurl, get_string('claimreplied', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
 }
 
 $name = trim($agent->lastname . ' ' . $agent->firstname);
@@ -148,7 +159,7 @@ if (!$claim) {
         );
     }
 }
-if (!$claim || $claim->state === claim_manager::STATE_OPEN) {
+if ($canwrite && (!$claim || $claim->state === claim_manager::STATE_OPEN)) {
     $form->display();
 }
 echo $OUTPUT->footer();

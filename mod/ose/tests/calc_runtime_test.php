@@ -347,6 +347,38 @@ final class calc_runtime_test extends \advanced_testcase {
     }
 
     /**
+     * Clôture : un recalcul pas encore confirmé est écarté, par la clôture elle-même ou par la
+     * tâche qui le trouve ensuite, et un rapport prêt ne se confirme plus. Rien n'est remplacé.
+     */
+    public function test_recalc_discarded_on_closure(): void {
+        global $DB;
+
+        $this->state(campaign_manager::STATE_DECLARATION);
+        result_store::refresh_agent((int) $this->campaign->id, (int) $this->agent->id);
+        $queued = $this->change_divider(3);
+        $this->state(campaign_manager::STATE_CLOTUREE);
+        recalc_manager::execute((int) $queued->id);
+        $this->assertSame(recalc_manager::STATUS_DISCARDED, $DB->get_field('ose_recalc_run', 'status', ['id' => $queued->id]));
+
+        $this->state(campaign_manager::STATE_DECLARATION);
+        $ready = $this->change_divider(4);
+        recalc_manager::execute((int) $ready->id);
+        $ready = $DB->get_record('ose_recalc_run', ['id' => $ready->id]);
+        $this->assertSame(recalc_manager::STATUS_READY, $ready->status);
+        $this->state(campaign_manager::STATE_CLOTUREE);
+        try {
+            recalc_manager::confirm($ready, (int) get_admin()->id);
+            $this->fail('Une campagne clôturée ne se recalcule plus.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:campaignclosed', $e->errorcode);
+        }
+        recalc_manager::discard_pending((int) $this->campaign->id);
+        $this->assertSame([], recalc_manager::open_runs((int) $this->campaign->id));
+        $this->assertSame('1.4286', $this->stored('eqtd_activites'));
+        $this->assertSame(0, $DB->count_records('ose_recalc_item'));
+    }
+
+    /**
      * 300 agents de 200 lignes, soit 60 000 lignes, se recalculent dans la mémoire par défaut.
      */
     public function test_volume(): void {

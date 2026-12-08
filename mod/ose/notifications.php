@@ -41,6 +41,8 @@ require_capability('mod/ose:view', $context);
 require_capability('mod/ose:managecampaign', $context);
 
 $pageurl = new moodle_url('/mod/ose/notifications.php', ['id' => $cm->id]);
+$returnurl = ose_get_returnurl($pageurl);
+$back = ['returnurl' => $returnurl->out_as_local_url(false)];
 $title = get_string('adminemails', 'mod_ose');
 $PAGE->set_url(new moodle_url($pageurl, $type !== '' ? ['type' => $type] : []));
 $PAGE->set_title(format_string($ose->name) . ' - ' . $title);
@@ -55,13 +57,13 @@ if ($type !== '' && $reset) {
     $name = get_string('mailtype_' . $type, 'mod_ose');
     if ($confirm && confirm_sesskey()) {
         mailer::reset_template($ose->id, $type);
-        redirect($pageurl, get_string('mailreset', 'mod_ose', $name), null, \core\output\notification::NOTIFY_SUCCESS);
+        redirect($returnurl, get_string('mailreset', 'mod_ose', $name), null, \core\output\notification::NOTIFY_SUCCESS);
     }
     echo ose_page_header($cm, $context, $title);
     echo $OUTPUT->confirm(
         get_string('mailresetconfirm', 'mod_ose', $name),
-        new moodle_url($pageurl, ['type' => $type, 'reset' => 1, 'confirm' => 1]),
-        $pageurl
+        new moodle_url($pageurl, ['type' => $type, 'reset' => 1, 'confirm' => 1] + $back),
+        $returnurl
     );
     echo $OUTPUT->footer();
     die();
@@ -71,16 +73,16 @@ if ($type !== '') {
     $placeholders = implode(', ', array_map(static function (string $name): string {
         return '{' . $name . '} : ' . get_string('mailplaceholder_' . $name, 'mod_ose');
     }, mailer::PLACEHOLDERS));
-    $form = new mail_template_form(new moodle_url($pageurl, ['type' => $type]), ['placeholders' => $placeholders]);
+    $form = new mail_template_form(new moodle_url($pageurl, ['type' => $type] + $back), ['placeholders' => $placeholders]);
     $template = mailer::template($ose->id, $type);
     $form->set_data(['subject' => $template->subject, 'body' => $template->body]);
     if ($form->is_cancelled()) {
-        redirect($pageurl);
+        redirect($returnurl);
     }
     if ($data = $form->get_data()) {
         mailer::save_template($ose->id, $type, $data->subject, $data->body);
         redirect(
-            $pageurl,
+            $returnurl,
             get_string('mailsaved', 'mod_ose', get_string('mailtype_' . $type, 'mod_ose')),
             null,
             \core\output\notification::NOTIFY_SUCCESS
@@ -95,15 +97,18 @@ if ($type !== '') {
 echo ose_page_header($cm, $context, $title);
 echo html_writer::tag('p', get_string('adminemails_help', 'mod_ose'));
 
+// Tableau fixe (un courriel par modèle livré) : ni filtre ni tri, mais les actions reviennent ici.
+$listback = ['returnurl' => $pageurl->out_as_local_url(false)];
 $table = new html_table();
 $table->attributes['class'] = 'generaltable';
 $table->head = [get_string('mailtype', 'mod_ose'), get_string('mailsubject', 'mod_ose'), get_string('status'),
     get_string('actions')];
 foreach (mailer::TEMPLATES as $name) {
     $template = mailer::template($ose->id, $name);
-    $actions = [get_string('edit') => new moodle_url($pageurl, ['type' => $name])];
+    $actions = [get_string('edit') => new moodle_url($pageurl, ['type' => $name] + $listback)];
     if ($template->custom) {
-        $actions[get_string('mailresetaction', 'mod_ose')] = new moodle_url($pageurl, ['type' => $name, 'reset' => 1]);
+        $actions[get_string('mailresetaction', 'mod_ose')] = new moodle_url($pageurl, ['type' => $name, 'reset' => 1]
+            + $listback);
     }
     $table->data[] = [
         get_string('mailtype_' . $name, 'mod_ose'),

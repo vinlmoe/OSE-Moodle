@@ -67,6 +67,14 @@ class proposals {
     /** Écarter. */
     const ACTION_DISMISS = 'dismiss';
 
+    /** Colonnes de tri de la liste des propositions : clé => expressions SQL. */
+    const SORTS = [
+        'agent' => ['a.lastname', 'a.firstname'],
+        'kind' => ['p.kind'],
+        'lines' => ['p.linecount'],
+        'state' => ['p.state'],
+    ];
+
     /**
      * Relève les propositions d'un paquet d'agents.
      *
@@ -552,12 +560,21 @@ class proposals {
      * Propositions d'une campagne, filtrées.
      *
      * @param int $campaignid Campagne.
-     * @param array $filters kind, state, agentid.
+     * @param array $filters kind, state, agentid, search (nom ou prénom de l'agent, sans casse ni accents).
      * @param int $limitfrom Début.
      * @param int $limitnum Nombre.
+     * @param string $sort Colonne de tri, parmi les clés de SORTS ; vide pour l'ordre par règle puis par agent.
+     * @param string $dir ASC ou DESC.
      * @return array [propositions (avec lastname, firstname), total].
      */
-    public static function get_list(int $campaignid, array $filters, int $limitfrom = 0, int $limitnum = 0): array {
+    public static function get_list(
+        int $campaignid,
+        array $filters,
+        int $limitfrom = 0,
+        int $limitnum = 0,
+        string $sort = '',
+        string $dir = 'ASC'
+    ): array {
         global $DB;
 
         $where = 'p.campaignid = :campaignid';
@@ -568,12 +585,25 @@ class proposals {
                 $params[$name] = $filters[$name];
             }
         }
-        $total = $DB->count_records_sql("SELECT COUNT(1) FROM {ose_prefill_proposal} p WHERE $where", $params);
-        $records = $DB->get_records_sql("SELECT p.*, a.lastname, a.firstname
-                                           FROM {ose_prefill_proposal} p
-                                           JOIN {ose_agent} a ON a.id = p.agentid
-                                          WHERE $where
-                                       ORDER BY p.kind, a.lastname, a.firstname, p.id", $params, $limitfrom, $limitnum);
+        if (($filters['search'] ?? '') !== '') {
+            $where .= ' AND (' . $DB->sql_like('a.lastname', ':s1', false, false)
+                . ' OR ' . $DB->sql_like('a.firstname', ':s2', false, false) . ')';
+            $like = '%' . $DB->sql_like_escape($filters['search']) . '%';
+            $params += ['s1' => $like, 's2' => $like];
+        }
+        $order = 'p.kind, a.lastname, a.firstname, p.id';
+        if (isset(self::SORTS[$sort])) {
+            $dir = strtoupper($dir) === 'DESC' ? 'DESC' : 'ASC';
+            $order = implode(' ' . $dir . ', ', self::SORTS[$sort]) . ' ' . $dir . ', ' . $order;
+        }
+        $from = "FROM {ose_prefill_proposal} p JOIN {ose_agent} a ON a.id = p.agentid WHERE $where";
+        $total = $DB->count_records_sql("SELECT COUNT(1) $from", $params);
+        $records = $DB->get_records_sql(
+            "SELECT p.*, a.lastname, a.firstname $from ORDER BY $order",
+            $params,
+            $limitfrom,
+            $limitnum
+        );
         return [$records, $total];
     }
 

@@ -38,6 +38,8 @@ $status = optional_param('status', name_matcher::STATUS_PENDING, PARAM_ALPHA);
 $deletealias = optional_param('deletealias', 0, PARAM_INT);
 $confirm = optional_param('confirm', 0, PARAM_BOOL);
 $page = optional_param('page', 0, PARAM_INT);
+$sort = optional_param('tsort', '', PARAM_ALPHA);
+$dir = optional_param('tdir', 'ASC', PARAM_ALPHA) === 'DESC' ? 'DESC' : 'ASC';
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -48,7 +50,17 @@ require_capability('mod/ose:managesources', $context);
 $campaign = ose_require_campaign($ose, $cm, $campaignid);
 $view = $view === 'aliases' ? 'aliases' : 'queue';
 $baseurl = new moodle_url('/mod/ose/names.php', ['id' => $cm->id, 'campaignid' => $campaign->id, 'view' => $view]);
-$listurl = new moodle_url($baseurl, array_filter(['search' => $search, 'status' => $view === 'queue' ? $status : '']));
+// Tri sur une liste blanche de colonnes ; l'identifiant départage les égalités. L'ordre par défaut
+// reste celui d'avant : nom écrit pour la file, clé pour les alias.
+$sortcolumns = $view === 'queue' ? ['rawname' => 'rawname', 'source' => 'source']
+    : ['normkey' => 'normkey', 'outcome' => 'outcome'];
+$sort = isset($sortcolumns[$sort]) ? $sort : array_key_first($sortcolumns);
+$sorturl = new moodle_url($baseurl, array_filter(['search' => $search, 'status' => $view === 'queue' ? $status : '']));
+$listurl = new moodle_url($sorturl, ['tsort' => $sort, 'tdir' => $dir]);
+$order = $sortcolumns[$sort] . ' ' . $dir . ', id ' . $dir;
+// Les actions reviennent à la page de la liste où elles ont été lancées.
+$listreturn = (new moodle_url($listurl, ['page' => $page]))->out_as_local_url(false);
+$returnurl = ose_get_returnurl($baseurl);
 $PAGE->set_url($listurl);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('names', 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
@@ -61,7 +73,7 @@ if ($deletealias) {
         $DB->delete_records('ose_alias', ['id' => $alias->id]);
         \mod_ose\local\journal::add($ose->id, $campaign->id, 'alias_deleted', 'alias', $alias->id, ['key' => $alias->normkey]);
         redirect(
-            $baseurl,
+            $returnurl,
             get_string('aliasdeleted', 'mod_ose', s($alias->normkey)),
             null,
             \core\output\notification::NOTIFY_SUCCESS
@@ -70,8 +82,9 @@ if ($deletealias) {
     echo ose_page_header($cm, $context, get_string('names', 'mod_ose'));
     echo $OUTPUT->confirm(
         get_string('aliasdeleteconfirm', 'mod_ose', s($alias->normkey)),
-        new moodle_url($baseurl, ['deletealias' => $alias->id, 'confirm' => 1]),
-        $baseurl
+        new moodle_url($baseurl, ['deletealias' => $alias->id, 'confirm' => 1,
+            'returnurl' => $returnurl->out_as_local_url(false)]),
+        $returnurl
     );
     echo $OUTPUT->footer();
     die();
@@ -97,7 +110,7 @@ if ($view === 'queue') {
         name_matcher::STATUS_RESOLVED => get_string('namestatus_resolved', 'mod_ose'),
     ]]];
     $form = new list_filters($baseurl, ['status'], $search, get_string('namesearch', 'mod_ose'), $selects);
-    echo $OUTPUT->render_from_template('mod_ose/list_filters', $form->export_for_template($OUTPUT));
+    echo $OUTPUT->render($form);
 
     $where = 'campaignid = :campaignid AND status = :status AND ' . $DB->sql_like('normkey', ':search', false, false);
     $params = ['campaignid' => $campaign->id, 'status' => $status, 'search' => $like];
@@ -106,7 +119,7 @@ if ($view === 'queue') {
         'ose_unmatched',
         $where,
         $params,
-        'rawname, id',
+        $order,
         '*',
         $page * OSE_LIST_PERPAGE,
         OSE_LIST_PERPAGE
@@ -117,7 +130,8 @@ if ($view === 'queue') {
         $matcher = new name_matcher($campaign->id);
         $table = new html_table();
         $table->attributes['class'] = 'generaltable';
-        $table->head = [get_string('namewritten', 'mod_ose'), get_string('namesource', 'mod_ose'),
+        $table->head = [ose_sort_header($sorturl, 'rawname', get_string('namewritten', 'mod_ose'), $sort, $dir),
+            ose_sort_header($sorturl, 'source', get_string('namesource', 'mod_ose'), $sort, $dir),
             get_string('namelines', 'mod_ose'), get_string('nameproposals', 'mod_ose'), get_string('namestatus', 'mod_ose'),
             get_string('actions')];
         foreach ($entries as $entry) {
@@ -136,7 +150,7 @@ if ($view === 'queue') {
                 ose_render_actions($pending ? [get_string('nameresolve', 'mod_ose') => new moodle_url(
                     '/mod/ose/name_resolve.php',
                     ['id' => $cm->id, 'campaignid' => $campaign->id, 'entryid' => $entry->id,
-                    'returnurl' => $listurl->out_as_local_url(false)]
+                    'returnurl' => $listreturn]
                 )] : []),
             ];
         }
@@ -145,19 +159,20 @@ if ($view === 'queue') {
     }
 } else {
     $form = new list_filters($baseurl, [], $search, get_string('namesearch', 'mod_ose'), []);
-    echo $OUTPUT->render_from_template('mod_ose/list_filters', $form->export_for_template($OUTPUT));
+    echo $OUTPUT->render($form);
 
     $where = 'campaignid = :campaignid AND ' . $DB->sql_like('normkey', ':search', false, false);
     $params = ['campaignid' => $campaign->id, 'search' => $like];
     $total = $DB->count_records_select('ose_alias', $where, $params);
-    $aliases = $DB->get_records_select('ose_alias', $where, $params, 'normkey', '*', $page * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE);
+    $aliases = $DB->get_records_select('ose_alias', $where, $params, $order, '*', $page * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE);
     if (!$aliases) {
         echo $OUTPUT->notification(get_string('aliasesnone', 'mod_ose'), 'info');
     } else {
         $table = new html_table();
         $table->attributes['class'] = 'generaltable';
-        $table->head = [get_string('aliaskey', 'mod_ose'), get_string('aliasoutcome', 'mod_ose'), get_string('agent', 'mod_ose'),
-            get_string('actions')];
+        $table->head = [ose_sort_header($sorturl, 'normkey', get_string('aliaskey', 'mod_ose'), $sort, $dir),
+            ose_sort_header($sorturl, 'outcome', get_string('aliasoutcome', 'mod_ose'), $sort, $dir),
+            get_string('agent', 'mod_ose'), get_string('actions')];
         foreach ($aliases as $alias) {
             $table->data[] = [
                 s($alias->normkey),
@@ -166,7 +181,8 @@ if ($view === 'queue') {
                     $alias->outcome === name_matcher::OUTCOME_AGENT ? 'badge-success' : 'badge-secondary'
                 ),
                 $agentname($alias->agentid),
-                ose_render_actions([get_string('delete') => new moodle_url($baseurl, ['deletealias' => $alias->id])]),
+                ose_render_actions([get_string('delete') => new moodle_url($baseurl, ['deletealias' => $alias->id,
+                    'returnurl' => $listreturn])]),
             ];
         }
         echo html_writer::table($table);

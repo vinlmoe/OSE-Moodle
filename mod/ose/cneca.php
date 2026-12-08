@@ -33,6 +33,7 @@ use mod_ose\local\output\cneca;
 use mod_ose\local\output\individual;
 use mod_ose\local\output\individual_view;
 use mod_ose\local\prefill\settings;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -85,7 +86,11 @@ if (!$own) {
 }
 $name = trim($agent->lastname . ' ' . $agent->firstname);
 
+$canissue = cneca::can_issue($context, $agent, (int) $USER->id);
 if ($issue && confirm_sesskey()) {
+    if (!$canissue) {
+        throw new required_capability_exception($context, 'mod/ose:verify', 'nopermissions', '');
+    }
     $edition = cneca::issue($campaign, $agent, (int) $USER->id);
     redirect(moodle_url::make_pluginfile_url(
         $context->id,
@@ -115,7 +120,6 @@ if ($format === 'png' && class_exists('Imagick')) {
     die();
 }
 $title = get_string('cnecapdftitle', 'mod_ose', format_string($campaign->label));
-$template = ose_cneca_template($table, $title);
 if ($format === 'print') {
     // Gabarit HTML imprimable : le navigateur l'imprime ou l'enregistre en image.
     $PAGE->set_pagelayout('embedded');
@@ -124,8 +128,7 @@ if ($format === 'print') {
     $dept = $agent->deptid ? (string) $DB->get_field('ose_dept', 'name', ['id' => $agent->deptid]) : '';
     echo html_writer::tag('p', html_writer::tag('strong', s($name)) . ($dept !== '' ? ' — ' . s($dept) : ''));
     echo html_writer::tag('p', get_string('cnecaissuedon', 'mod_ose', userdate(time(), get_string('strftimedate', 'langconfig'))));
-    $template['caption'] = '';
-    echo $OUTPUT->render_from_template('mod_ose/cneca_table', $template);
+    echo $OUTPUT->render(new \mod_ose\output\cneca_table($table));
     echo html_writer::tag('p', get_string('cnecaconform', 'mod_ose', format_string($campaign->label)), ['class' => 'font-italic']);
     echo html_writer::tag('p', get_string('cnecaprintnote', 'mod_ose'), ['class' => 'text-muted small d-print-none']);
     echo $OUTPUT->footer();
@@ -140,18 +143,19 @@ echo html_writer::div($OUTPUT->single_button(
     'get'
 ), 'mb-2');
 
-echo $OUTPUT->render_from_template('mod_ose/cneca_table', $template);
+echo $OUTPUT->render(new \mod_ose\output\cneca_table($table, $title));
 
 // Éditer, aperçu, image.
-$buttons = [
-    $OUTPUT->single_button(
+$buttons = [];
+if ($canissue) {
+    $buttons[] = $OUTPUT->single_button(
         new moodle_url($pageurl, ['issue' => 1]),
         get_string('cnecaissue', 'mod_ose'),
         'post',
         ['type' => single_button::BUTTON_PRIMARY]
-    ),
-    $OUTPUT->single_button(new moodle_url($pageurl, ['format' => 'pdf']), get_string('cnecapreviewpdf', 'mod_ose'), 'get'),
-];
+    );
+}
+$buttons[] = $OUTPUT->single_button(new moodle_url($pageurl, ['format' => 'pdf']), get_string('cnecapreviewpdf', 'mod_ose'), 'get');
 if (class_exists('Imagick')) {
     $buttons[] = $OUTPUT->single_button(new moodle_url($pageurl, ['format' => 'png']), get_string('cnecaimage', 'mod_ose'), 'get');
 }
@@ -168,20 +172,39 @@ $editions = $DB->get_records('ose_cneca_edition', $params, 'timecreated DESC, id
 if ($editions) {
     echo $OUTPUT->heading(get_string('cnecaeditions', 'mod_ose'), 3);
     $hash = cneca::hash($table);
-    $rows = new html_table();
-    $rows->attributes['class'] = 'generaltable';
-    $rows->head = [get_string('date'), get_string('cnecacode', 'mod_ose'), get_string('status'),
-        get_string('exportfile', 'mod_ose')];
+    // Deux listes sur la page : éditions (paramètres préfixés « e ») et ventilation (« l »).
+    $editionlist = new data_list($pageurl, [
+        'date' => get_string('date'),
+        'code' => get_string('cnecacode', 'mod_ose'),
+        'status' => get_string('status'),
+        'file' => ['label' => get_string('exportfile', 'mod_ose'), 'sortable' => false],
+    ], [
+        'prefix' => 'e',
+        'caption' => get_string('cnecaeditions', 'mod_ose'),
+        'selects' => ['status' => ['label' => get_string('status'), 'options' => [
+            '' => get_string('all'),
+            'conform' => get_string('cnecacheck_conform', 'mod_ose'),
+            'changed' => get_string('cnecacheck_changed', 'mod_ose'),
+        ]]],
+    ]);
     foreach ($editions as $edition) {
-        $conform = hash_equals((string) $edition->hash, $hash);
-        $rows->data[] = [
-            userdate($edition->timecreated, get_string('strftimedatetimeshort')),
-            html_writer::link(cneca::check_url($edition), s($edition->token)),
-            ose_render_status_badge(
-                get_string($conform ? 'cnecacheck_conform' : 'cnecacheck_changed', 'mod_ose'),
-                $conform ? 'badge-success' : 'badge-warning'
+        $edition->conform = hash_equals((string) $edition->hash, $hash);
+        $state = $edition->conform ? 'conform' : 'changed';
+        $editionlist->add($edition, [
+            'date' => (int) $edition->timecreated,
+            'code' => (string) $edition->token,
+            'status' => get_string('cnecacheck_' . $state, 'mod_ose'),
+        ], (string) $edition->token, ['status' => $state]);
+    }
+    $editionlist->cells(static function ($edition) use ($context, $campaign, $agent): array {
+        return [
+            'date' => userdate($edition->timecreated, get_string('strftimedatetimeshort')),
+            'code' => html_writer::link(cneca::check_url($edition), s($edition->token)),
+            'status' => ose_render_status_badge(
+                get_string($edition->conform ? 'cnecacheck_conform' : 'cnecacheck_changed', 'mod_ose'),
+                $edition->conform ? 'badge-success' : 'badge-warning'
             ),
-            html_writer::link(moodle_url::make_pluginfile_url(
+            'file' => html_writer::link(moodle_url::make_pluginfile_url(
                 $context->id,
                 'mod_ose',
                 cneca::AREA,
@@ -191,41 +214,73 @@ if ($editions) {
                 true
             ), get_string('download')),
         ];
-    }
-    echo html_writer::div(html_writer::table($rows), 'table-responsive');
+    });
+    echo html_writer::div($editionlist->out($OUTPUT), 'table-responsive');
 }
 
 // Rappel de l'année précédente.
 $previous = cneca::previous($campaign, $agent);
 if ($previous) {
     echo $OUTPUT->heading(get_string('cnecaprevious', 'mod_ose', format_string($previous['campaign']->label)), 3);
-    echo $OUTPUT->render_from_template('mod_ose/cneca_table', ose_cneca_template($previous));
+    echo $OUTPUT->render(new \mod_ose\output\cneca_table($previous));
 }
 
 // Ventilation ligne à ligne, pour le validateur.
 if ($verifier) {
     echo $OUTPUT->heading(get_string('cnecalines', 'mod_ose'), 3);
-    $rows = new html_table();
-    $rows->attributes['class'] = 'generaltable';
-    $rows->head = [get_string('verifref', 'mod_ose'), get_string('individualline', 'mod_ose'), get_string('bilaneqtd', 'mod_ose'),
-        get_string('cnecaactivity', 'mod_ose'), get_string('cnecacolumn', 'mod_ose'), get_string('actions')];
+    $linelist = new data_list($pageurl, [
+        'ref' => get_string('verifref', 'mod_ose'),
+        'line' => get_string('individualline', 'mod_ose'),
+        'eqtd' => get_string('bilaneqtd', 'mod_ose'),
+        'activity' => get_string('cnecaactivity', 'mod_ose'),
+        'column' => get_string('cnecacolumn', 'mod_ose'),
+        'actions' => ['label' => get_string('actions'), 'sortable' => false],
+    ], [
+        'prefix' => 'l',
+        'caption' => get_string('cnecalines', 'mod_ose'),
+        'empty' => get_string('none'),
+        'selects' => ['column' => ['label' => get_string('cnecacolumn', 'mod_ose'),
+            'options' => ['' => get_string('all')] + array_map('strval', $table['columns'])]],
+    ]);
     $lines = [];
     foreach ($table['output']->retained() as $line) {
         $lines[$line->id] = $line;
     }
     foreach ($table['lines'] as $verifid => [$row, $column, $fixed]) {
         $line = $lines[$verifid];
-        $place = s($table['rows'][$row][0]);
-        if ($fixed) {
+        $item = (object) [
+            'verifid' => $verifid,
+            'line' => $line,
+            'description' => individual_view::describe($settings, $line),
+            'activity' => (string) $table['rows'][$row][0],
+            'column' => (string) ($table['columns'][$column] ?? $column),
+            'fixed' => $fixed,
+        ];
+        $linelist->add($item, [
+            'ref' => (string) $line->ref,
+            'line' => $item->description,
+            'eqtd' => $line->eqtd !== null ? (float) $line->eqtd : -INF,
+            'activity' => $item->activity,
+            'column' => $item->column,
+        ], implode(' ', [$line->ref, $item->description, $item->activity]), ['column' => (string) $column]);
+    }
+    $linereturn = $linelist->returnurl();
+    $linelist->cells(static function ($item) use ($base, $agent, $linereturn): array {
+        $place = s($item->activity);
+        if ($item->fixed) {
             $place .= ' ' . ose_render_status_badge(get_string('cnecafixed', 'mod_ose'), 'badge-info');
         }
-        $rows->data[] = [s($line->ref), s(individual_view::describe($settings, $line)), bilan::format($line->eqtd), $place,
-            s($table['columns'][$column] ?? $column),
-            html_writer::link(new moodle_url('/mod/ose/cneca_fix.php', $base + ['agentid' => $agent->id, 'verifid' => $verifid,
-                'returnurl' => $pageurl->out_as_local_url(false)]), get_string('cnecafix', 'mod_ose'))];
-    }
-    echo $rows->data ? html_writer::div(html_writer::table($rows), 'table-responsive')
-        : html_writer::tag('p', get_string('none'), ['class' => 'text-muted']);
+        return [
+            'ref' => s($item->line->ref),
+            'line' => s($item->description),
+            'eqtd' => bilan::format($item->line->eqtd),
+            'activity' => $place,
+            'column' => s($item->column),
+            'actions' => html_writer::link(new moodle_url('/mod/ose/cneca_fix.php', $base + ['agentid' => $agent->id,
+                'verifid' => $item->verifid, 'returnurl' => $linereturn]), get_string('cnecafix', 'mod_ose')),
+        ];
+    });
+    echo html_writer::div($linelist->out($OUTPUT), 'table-responsive');
 }
 
 echo $OUTPUT->footer();

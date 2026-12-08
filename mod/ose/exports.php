@@ -28,6 +28,7 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\local\department_manager;
 use mod_ose\local\output\export_manager;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -88,41 +89,74 @@ $form .= html_writer::end_tag('form');
 echo $form;
 
 $exports = export_manager::list((int) $campaign->id);
-if (!$exports) {
-    echo $OUTPUT->notification(get_string('exportsempty', 'mod_ose'), 'info');
-    echo $OUTPUT->footer();
-    die();
-}
-$users = [];
-$table = new html_table();
-$table->attributes['class'] = 'generaltable ose-exports';
-$table->head = [get_string('date'), get_string('exportkind', 'mod_ose'), get_string('department', 'mod_ose'),
-    get_string('bilanauthor', 'mod_ose'), get_string('exportagents', 'mod_ose'), get_string('status'),
-    get_string('exportfile', 'mod_ose')];
 $classes = [export_manager::STATE_PENDING => 'badge-info', export_manager::STATE_RUNNING => 'badge-info',
     export_manager::STATE_DONE => 'badge-success', export_manager::STATE_FAILED => 'badge-danger'];
+$states = [];
+foreach (array_keys($classes) as $value) {
+    $states[$value] = get_string('exportstate_' . $value, 'mod_ose');
+}
+// Paramètres préfixés « x » : « kind » et « deptid » sont déjà ceux du formulaire de création.
+$list = new data_list($pageurl, [
+    'date' => get_string('date'),
+    'kind' => get_string('exportkind', 'mod_ose'),
+    'dept' => get_string('department', 'mod_ose'),
+    'author' => get_string('bilanauthor', 'mod_ose'),
+    'agents' => get_string('exportagents', 'mod_ose'),
+    'state' => get_string('status'),
+    'file' => get_string('exportfile', 'mod_ose'),
+], [
+    'prefix' => 'x',
+    'class' => 'ose-exports',
+    'caption' => get_string('exports', 'mod_ose'),
+    'empty' => get_string('exportsempty', 'mod_ose'),
+    'selects' => [
+        // Libellé distinct de celui du formulaire de création : deux champs « Export » se confondraient.
+        'kind' => ['label' => get_string('exportkindfilter', 'mod_ose'), 'options' => ['' => get_string('all')] + $kinds],
+        'dept' => ['label' => get_string('department', 'mod_ose'), 'options' => ['' => get_string('all'),
+            0 => get_string('exportwhole', 'mod_ose')] + $depts],
+        'state' => ['label' => get_string('status'), 'options' => ['' => get_string('all')] + $states],
+    ],
+]);
+$users = [];
 foreach ($exports as $export) {
     if (!isset($users[$export->userid])) {
         $user = core_user::get_user($export->userid);
         $users[$export->userid] = $user ? fullname($user) : '';
     }
+    $export->author = $users[$export->userid];
+    $export->deptname = $export->deptid ? (string) ($depts[$export->deptid] ?? '') : get_string('exportwhole', 'mod_ose');
+    $list->add($export, [
+        'date' => (int) $export->timecreated,
+        'kind' => get_string('exportkind_' . $export->kind, 'mod_ose'),
+        'dept' => $export->deptname,
+        'author' => $export->author,
+        'agents' => (int) $export->agents,
+        'state' => get_string('exportstate_' . $export->state, 'mod_ose'),
+        'file' => (string) $export->filename,
+    ], implode(' ', [$export->author, $export->deptname, $export->filename]), [
+        'kind' => (string) $export->kind,
+        'dept' => (string) (int) $export->deptid,
+        'state' => (string) $export->state,
+    ]);
+}
+$list->cells(static function ($export) use ($context, $classes): array {
     $url = export_manager::url($context, $export);
     $state = ose_render_status_badge(get_string('exportstate_' . $export->state, 'mod_ose'), $classes[$export->state]);
     if ($export->state === export_manager::STATE_FAILED && $export->error) {
         $state .= html_writer::div(s($export->error), 'small text-danger');
     }
-    $table->data[] = [
-        userdate($export->timecreated, get_string('strftimedatetimeshort')),
-        get_string('exportkind_' . $export->kind, 'mod_ose'),
-        $export->deptid ? s($depts[$export->deptid] ?? '') : get_string('exportwhole', 'mod_ose'),
-        s($users[$export->userid]),
-        (int) $export->agents,
-        $state,
-        $url ? html_writer::link($url, s($export->filename)) . ' ' . html_writer::span(
+    return [
+        'date' => userdate($export->timecreated, get_string('strftimedatetimeshort')),
+        'kind' => get_string('exportkind_' . $export->kind, 'mod_ose'),
+        'dept' => s($export->deptname),
+        'author' => s($export->author),
+        'agents' => (int) $export->agents,
+        'state' => $state,
+        'file' => $url ? html_writer::link($url, s($export->filename)) . ' ' . html_writer::span(
             display_size((int) $export->filesize),
             'text-muted small'
         ) : '–',
     ];
-}
-echo html_writer::div(html_writer::table($table), 'table-responsive');
+});
+echo html_writer::div($list->out($OUTPUT), 'table-responsive');
 echo $OUTPUT->footer();

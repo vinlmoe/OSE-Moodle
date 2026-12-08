@@ -52,8 +52,10 @@ if (!$agent || !$rubric) {
 }
 if (\mod_ose\local\record\record_manager::is_permanent($access->settings, $rubricid)) {
     // Rubrique du dossier permanent : déclarée à tout moment, hors campagne.
+    // La page appelante suit, pour que l'enregistrement y ramène.
+    $back = optional_param('returnurl', '', PARAM_LOCALURL);
     redirect(new moodle_url('/mod/ose/record_edit.php', ['id' => $cm->id, 'campaignid' => $campaign->id,
-        'rubric' => $rubricid]));
+        'rubric' => $rubricid] + ($back !== '' ? ['returnurl' => $back] : [])));
 }
 $declaration = declaration_manager::get((int) $campaign->id, (int) $agent->id);
 $mode = declaration_manager::mode($campaign, $declaration);

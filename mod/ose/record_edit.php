@@ -51,7 +51,9 @@ $settings = new settings((int) $campaign->id);
 if (!record_manager::is_permanent($settings, $rubricid)) {
     throw new moodle_exception('error:recordrubric', 'mod_ose');
 }
-$backurl = new moodle_url('/mod/ose/record.php', $params + ($access->own && !$agentid ? [] : ['agentid' => $agent->id]));
+// Retour à la page appelante (dossier filtré, déclaration), le dossier de l'agent par défaut.
+$backurl = ose_get_returnurl(new moodle_url('/mod/ose/record.php', $params
+    + ($access->own && !$agentid ? [] : ['agentid' => $agent->id])));
 $record = null;
 if ($recordid) {
     $record = $DB->get_record('ose_record', ['id' => $recordid, 'oseid' => $ose->id, 'rubric' => $rubricid], '*', MUST_EXIST);
@@ -65,7 +67,7 @@ if ($recordid) {
 }
 
 $pageurl = new moodle_url('/mod/ose/record_edit.php', $params + ['agentid' => $agentid, 'rubric' => $rubricid,
-    'recordid' => $recordid]);
+    'recordid' => $recordid, 'returnurl' => $backurl->out_as_local_url(false)]);
 $rubric = $settings->rubric($rubricid);
 $heading = get_string($record ? 'recordedit' : 'recordadd', 'mod_ose') . ' · ' . format_string($rubric['label']);
 $PAGE->set_url($pageurl);

@@ -31,6 +31,7 @@ use mod_ose\local\import\preview;
 use mod_ose\local\import\sle_importer;
 use mod_ose\local\import\teacher_importer;
 use mod_ose\local\matching\name_matcher;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -55,7 +56,13 @@ $import = preview::last_done($campaign->id, 'sle');
 // Rattachement d'une ligne du SLE à un agent.
 if ($import && $line && $agentid && confirm_sesskey()) {
     sle_importer::attach($campaign, $import, $line, $agentid);
-    redirect($pageurl, get_string('reconciliationattached', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
+    // Retour à la liste telle qu'elle était affichée (filtres, tri, page).
+    redirect(
+        ose_get_returnurl($pageurl),
+        get_string('reconciliationattached', 'mod_ose'),
+        null,
+        \core\output\notification::NOTIFY_SUCCESS
+    );
 }
 
 echo ose_page_header($cm, $context, get_string('reconciliation', 'mod_ose'));
@@ -80,24 +87,41 @@ if (!$import) {
     echo $OUTPUT->heading(get_string('reconciliationsleonly', 'mod_ose', count($report['unmatched'] ?? [])), 3);
     if (!empty($report['unmatched'])) {
         $index = teacher_importer::index_agents($agents);
-        $table = new html_table();
-        $table->attributes['class'] = 'generaltable';
-        $table->head = [get_string('importline', 'mod_ose'), get_string('reconciliationslename', 'mod_ose'),
-            get_string('agenthrid', 'mod_ose'), get_string('reconciliationproposals', 'mod_ose')];
+        // Sans tri demandé, les lignes restent dans l'ordre du fichier.
+        $list = new data_list($pageurl, [
+            'line' => get_string('importline', 'mod_ose'),
+            'slename' => get_string('reconciliationslename', 'mod_ose'),
+            'hrid' => get_string('agenthrid', 'mod_ose'),
+            'proposals' => ['label' => get_string('reconciliationproposals', 'mod_ose'), 'sortable' => false],
+        ], ['caption' => get_string('reconciliationsleonly', 'mod_ose', count($report['unmatched']))]);
         foreach ($report['unmatched'] as $entry) {
+            $hrid = (string) ($entry['data']['hrid'] ?? '');
+            $list->add($entry, [
+                'line' => (int) $entry['line'],
+                'slename' => (string) $entry['label'],
+                'hrid' => $hrid,
+            ], $entry['label'] . ' ' . $hrid);
+        }
+        $listreturn = $list->returnurl();
+        // Les propositions ne sont cherchées que pour les lignes de la page affichée.
+        $list->cells(static function (array $entry) use ($index, $name, $pageurl, $listreturn, $OUTPUT): array {
             $links = [];
             foreach (sle_importer::proposals($index['name'], name_matcher::sorted_key($entry['label'])) as $proposal => $distance) {
                 $label = get_string('reconciliationattach', 'mod_ose', ['name' => $name($proposal), 'distance' => $distance]);
                 $links[] = $OUTPUT->single_button(
-                    new moodle_url($pageurl, ['line' => $entry['line'], 'agentid' => $proposal]),
+                    new moodle_url($pageurl, ['line' => $entry['line'], 'agentid' => $proposal, 'returnurl' => $listreturn]),
                     $label,
                     'post'
                 );
             }
-            $table->data[] = [$entry['line'], s($entry['label']), s($entry['data']['hrid'] ?? ''),
-                $links ? implode(' ', $links) : get_string('reconciliationnoproposal', 'mod_ose')];
-        }
-        echo html_writer::table($table);
+            return [
+                'line' => (int) $entry['line'],
+                'slename' => s($entry['label']),
+                'hrid' => s($entry['data']['hrid'] ?? ''),
+                'proposals' => $links ? implode(' ', $links) : get_string('reconciliationnoproposal', 'mod_ose'),
+            ];
+        });
+        echo $list->out($OUTPUT);
     } else {
         echo html_writer::tag('p', get_string('reconciliationnothing', 'mod_ose'));
     }

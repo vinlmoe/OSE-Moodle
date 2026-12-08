@@ -40,7 +40,7 @@ require_capability('mod/ose:manageappeals', $context);
 $campaign = ose_require_campaign($ose, $cm, $campaignid);
 $agent = $DB->get_record('ose_agent', ['id' => $agentid, 'campaignid' => $campaign->id], '*', MUST_EXIST);
 $base = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$backurl = new moodle_url('/mod/ose/claims.php', $base);
+$backurl = ose_get_returnurl(new moodle_url('/mod/ose/claims.php', $base));
 $pageurl = new moodle_url('/mod/ose/appeal_extend.php', $base + ['agentid' => $agent->id]);
 $PAGE->set_url($pageurl);
 $PAGE->set_context($context);
@@ -52,7 +52,10 @@ if (!$published || claim_manager::status($agent) !== claim_manager::STATUS_WINDO
     redirect($backurl, get_string('error:individualfinal', 'mod_ose'), null, \core\output\notification::NOTIFY_WARNING);
 }
 $current = max(time(), (int) $published->claimdue);
-$form = new \mod_ose\form\appeal_extend_form($pageurl, ['current' => $current]);
+$form = new \mod_ose\form\appeal_extend_form(
+    new moodle_url($pageurl, ['returnurl' => $backurl->out_as_local_url(false)]),
+    ['current' => $current]
+);
 if ($form->is_cancelled()) {
     redirect($backurl);
 }

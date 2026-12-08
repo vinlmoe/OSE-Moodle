@@ -493,6 +493,18 @@ class line_reassigner {
     }
 
     /**
+     * Exécute une action sur une proposition sous son verrou, dans une transaction validée avant
+     * que le verrou ne soit rendu. L'action relit la proposition : deux dernières réponses
+     * envoyées en même temps ne l'appliquent pas deux fois.
+     *
+     * @param int $proposalid Proposition.
+     * @param callable $action Action.
+     */
+    private static function locked(int $proposalid, callable $action): void {
+        \mod_ose\local\atomic::locked('mod_ose_reassign', 'ose_reassign_' . $proposalid, $action);
+    }
+
+    /**
      * Applique une proposition acceptée : elle remplace les décisions plus anciennes sur les
      * mêmes lignes, puis les lignes des dépôts en vigueur sont réécrites.
      *
@@ -547,31 +559,33 @@ class line_reassigner {
         global $DB, $USER;
 
         campaign_manager::require_not_closed($campaign);
-        $proposal = self::get_proposal($campaign, $proposalid);
-        $ask = $DB->get_record(
-            'ose_reassign_ask',
-            ['proposalid' => $proposal->id, 'userid' => $USER->id, 'answer' => ''],
-            '*',
-            IGNORE_MULTIPLE
-        );
-        if (!$ask || $proposal->state !== self::STATE_PENDING) {
-            throw new \moodle_exception('error:reassignnotpending', 'mod_ose');
-        }
-        $comment = trim($comment);
-        if (!$agree && $comment === '') {
-            throw new \moodle_exception('error:reasonrequired', 'mod_ose');
-        }
-        $DB->update_record('ose_reassign_ask', (object) ['id' => $ask->id, 'answer' => $agree ? 'yes' : 'no',
-            'comment' => $comment, 'timeanswered' => time()]);
-        journal::add(
-            $campaign->oseid,
-            $campaign->id,
-            $agree ? 'reassign_confirmed' : 'reassign_contested',
-            'agent',
-            (int) $ask->agentid,
-            ['proposalid' => (int) $proposal->id, 'comment' => $comment]
-        );
-        self::advance($context, $campaign, $proposal, false);
+        self::locked($proposalid, function () use ($context, $campaign, $proposalid, $agree, $comment, $DB, $USER): void {
+            $proposal = self::get_proposal($campaign, $proposalid);
+            $ask = $DB->get_record(
+                'ose_reassign_ask',
+                ['proposalid' => $proposal->id, 'userid' => $USER->id, 'answer' => ''],
+                '*',
+                IGNORE_MULTIPLE
+            );
+            if (!$ask || $proposal->state !== self::STATE_PENDING) {
+                throw new \moodle_exception('error:reassignnotpending', 'mod_ose');
+            }
+            $comment = trim($comment);
+            if (!$agree && $comment === '') {
+                throw new \moodle_exception('error:reasonrequired', 'mod_ose');
+            }
+            $DB->update_record('ose_reassign_ask', (object) ['id' => $ask->id, 'answer' => $agree ? 'yes' : 'no',
+                'comment' => $comment, 'timeanswered' => time()]);
+            journal::add(
+                $campaign->oseid,
+                $campaign->id,
+                $agree ? 'reassign_confirmed' : 'reassign_contested',
+                'agent',
+                (int) $ask->agentid,
+                ['proposalid' => (int) $proposal->id, 'comment' => $comment]
+            );
+            self::advance($context, $campaign, $proposal, false);
+        });
     }
 
     /**
@@ -594,22 +608,24 @@ class line_reassigner {
 
         require_capability('mod/ose:managesources', $context);
         campaign_manager::require_not_closed($campaign);
-        $proposal = self::get_proposal($campaign, $proposalid);
-        if (!in_array($proposal->state, [self::STATE_PENDING, self::STATE_ARBITRATION], true)) {
-            throw new \moodle_exception('error:reassignnotpending', 'mod_ose');
-        }
-        $DB->update_record('ose_reassign_proposal', (object) ['id' => $proposal->id, 'arbiterid' => $USER->id,
-            'arbitercomment' => trim($comment), 'state' => $accept ? $proposal->state : self::STATE_REFUSED,
-            'timemodified' => time()]);
-        journal::add($campaign->oseid, $campaign->id, 'reassign_arbitrated', 'agent', (int) $proposal->toagentid, [
-            'proposalid' => (int) $proposal->id,
-            'accepted' => (int) $accept,
-            'comment' => trim($comment),
-        ]);
-        if ($accept) {
-            self::apply($campaign, $proposal);
-        }
-        reassign_notifier::outcome($campaign, self::get_proposal($campaign, $proposalid), $accept);
+        self::locked($proposalid, function () use ($campaign, $proposalid, $accept, $comment, $DB, $USER): void {
+            $proposal = self::get_proposal($campaign, $proposalid);
+            if (!in_array($proposal->state, [self::STATE_PENDING, self::STATE_ARBITRATION], true)) {
+                throw new \moodle_exception('error:reassignnotpending', 'mod_ose');
+            }
+            $DB->update_record('ose_reassign_proposal', (object) ['id' => $proposal->id, 'arbiterid' => $USER->id,
+                'arbitercomment' => trim($comment), 'state' => $accept ? $proposal->state : self::STATE_REFUSED,
+                'timemodified' => time()]);
+            journal::add($campaign->oseid, $campaign->id, 'reassign_arbitrated', 'agent', (int) $proposal->toagentid, [
+                'proposalid' => (int) $proposal->id,
+                'accepted' => (int) $accept,
+                'comment' => trim($comment),
+            ]);
+            if ($accept) {
+                self::apply($campaign, $proposal);
+            }
+            reassign_notifier::outcome($campaign, self::get_proposal($campaign, $proposalid), $accept);
+        });
     }
 
     /**
@@ -623,18 +639,20 @@ class line_reassigner {
         global $DB, $USER;
 
         campaign_manager::require_not_closed($campaign);
-        $proposal = self::get_proposal($campaign, $proposalid);
-        if ((int) $proposal->proposerid !== (int) $USER->id && !has_capability('mod/ose:managesources', $context)) {
-            throw new \required_capability_exception($context, 'mod/ose:managesources', 'nopermissions', '');
-        }
-        if (!in_array($proposal->state, [self::STATE_PENDING, self::STATE_ARBITRATION], true)) {
-            throw new \moodle_exception('error:reassignnotpending', 'mod_ose');
-        }
-        $DB->update_record('ose_reassign_proposal', (object) ['id' => $proposal->id, 'state' => self::STATE_CANCELLED,
-            'timemodified' => time()]);
-        journal::add($campaign->oseid, $campaign->id, 'reassign_cancelled', 'agent', (int) $proposal->toagentid, [
-            'proposalid' => (int) $proposal->id,
-        ]);
+        self::locked($proposalid, function () use ($context, $campaign, $proposalid, $DB, $USER): void {
+            $proposal = self::get_proposal($campaign, $proposalid);
+            if ((int) $proposal->proposerid !== (int) $USER->id && !has_capability('mod/ose:managesources', $context)) {
+                throw new \required_capability_exception($context, 'mod/ose:managesources', 'nopermissions', '');
+            }
+            if (!in_array($proposal->state, [self::STATE_PENDING, self::STATE_ARBITRATION], true)) {
+                throw new \moodle_exception('error:reassignnotpending', 'mod_ose');
+            }
+            $DB->update_record('ose_reassign_proposal', (object) ['id' => $proposal->id, 'state' => self::STATE_CANCELLED,
+                'timemodified' => time()]);
+            journal::add($campaign->oseid, $campaign->id, 'reassign_cancelled', 'agent', (int) $proposal->toagentid, [
+                'proposalid' => (int) $proposal->id,
+            ]);
+        });
     }
 
     /**

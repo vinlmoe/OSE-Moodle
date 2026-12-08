@@ -125,12 +125,14 @@ class sourcedef_manager {
         ) {
             throw new \moodle_exception('error:sourcedefhasbatches', 'mod_ose');
         }
+        $transaction = $DB->start_delegated_transaction();
         $DB->delete_records('ose_source_batch', ['sourcedefid' => $sourcedef->id]);
         $DB->delete_records('ose_import_map', ['oseid' => $campaign->oseid,
             'importtype' => source_importer::type_for((int) $sourcedef->id)]);
         $DB->delete_records('ose_source_def', ['id' => $sourcedef->id]);
         journal::add($campaign->oseid, $campaign->id, 'sourcedef_deleted', 'source_def', $sourcedef->id, [
             'title' => $sourcedef->title]);
+        $transaction->allow_commit();
     }
 
     /**

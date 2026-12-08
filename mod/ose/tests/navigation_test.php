@@ -180,8 +180,8 @@ final class navigation_test extends \advanced_testcase {
 
         $this->assertCount(7, $data->steps);
         $this->assertSame([false, false, true, false, false, false, false], array_column($data->steps, 'current'));
-        $this->assertSame(get_string('stepdone', 'mod_ose'), $data->steps[1]['statuslabel']);
-        $this->assertSame(get_string('steptocome', 'mod_ose'), $data->steps[3]['statuslabel']);
+        $this->assertSame(get_string('stepdone', 'mod_ose'), $data->steps[1]['badge']['label']);
+        $this->assertSame(get_string('steptocome', 'mod_ose'), $data->steps[3]['badge']['label']);
         $this->assertStringContainsString(get_string('state_controle', 'mod_ose'), $data->currentsentence);
     }
 

@@ -142,4 +142,20 @@ class responsibility {
 
         $DB->delete_records('ose_dept_head', ['deptid' => $deptid, 'userid' => $userid]);
     }
+
+    /**
+     * Personnes inscrites à l'activité, parmi lesquelles choisir un responsable (déposant,
+     * responsable de département, auteur d'une proposition).
+     *
+     * @param \context $context Contexte de l'activité.
+     * @return string[] Identifiant d'utilisateur => nom complet.
+     */
+    public static function user_menu(\context $context): array {
+        $fields = \core_user\fields::for_name()->get_sql('u', false, '', '', false)->selects;
+        $menu = [];
+        foreach (get_enrolled_users($context, 'mod/ose:view', 0, 'u.id, ' . $fields, 'u.lastname, u.firstname') as $user) {
+            $menu[$user->id] = fullname($user);
+        }
+        return $menu;
+    }
 }

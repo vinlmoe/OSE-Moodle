@@ -46,8 +46,9 @@ if (!$connector instanceof activity_connector) {
     throw new moodle_exception('error:connectorunknown', 'mod_ose');
 }
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$returnurl = new moodle_url('/mod/ose/connectors.php', $params);
-$pageurl = new moodle_url('/mod/ose/connector_options.php', $params + ['connector' => $name]);
+$returnurl = ose_get_returnurl(new moodle_url('/mod/ose/connectors.php', $params));
+$pageurl = new moodle_url('/mod/ose/connector_options.php', $params + ['connector' => $name,
+    'returnurl' => $returnurl->out_as_local_url(false)]);
 $PAGE->set_url($pageurl);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('connector:' . $name, 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
@@ -62,11 +63,11 @@ if ($form->is_cancelled()) {
 }
 if ($data = $form->get_data()) {
     \mod_ose\local\campaign_manager::require_not_closed($campaign);
-    $options['activities'] = array_values(array_map('intval', (array) ($data->activities ?? [])));
+    $changes = ['activities' => array_values(array_map('intval', (array) ($data->activities ?? [])))];
     if (isset($data->minstatus)) {
-        $options['minstatus'] = (int) $data->minstatus;
+        $changes['minstatus'] = (int) $data->minstatus;
     }
-    sync_manager::set_options((int) $campaign->id, $name, $options);
+    sync_manager::set_options((int) $campaign->id, $name, $changes);
     redirect($returnurl, get_string('connectoroptionssaved', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
 }
 

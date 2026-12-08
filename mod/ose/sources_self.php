@@ -28,6 +28,7 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 use mod_ose\local\source\analyser;
 use mod_ose\local\source\batch_manager;
 use mod_ose\local\source\sourcedef_manager;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = required_param('campaignid', PARAM_INT);
@@ -46,7 +47,29 @@ if (!sourcedef_manager::is_self($sourcedef)) {
 }
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
 $title = get_string('selfbatchesof', 'mod_ose', format_string($sourcedef->title));
-$PAGE->set_url('/mod/ose/sources_self.php', $params + ['sourcedefid' => $sourcedef->id]);
+// États d'un lot en vigueur, tels que la liste des sources les nomme.
+$stateoptions = ['' => get_string('all')];
+foreach (
+    [batch_manager::STATE_SUBMITTED, batch_manager::STATE_CHECKED, batch_manager::STATE_ACCEPTED,
+        batch_manager::STATE_REJECTED] as $state
+) {
+    $stateoptions[$state] = get_string('sourcestatus_' . $state, 'mod_ose');
+}
+$pageurl = new moodle_url('/mod/ose/sources_self.php', $params + ['sourcedefid' => $sourcedef->id]);
+$list = new data_list($pageurl, [
+    'teacher' => get_string('selfteacher', 'mod_ose'),
+    'status' => get_string('status'),
+    'lines' => get_string('batchcount_lines', 'mod_ose'),
+    'anomaly' => get_string('batchcount_anomaly', 'mod_ose'),
+    'date' => get_string('date'),
+    'actions' => ['label' => get_string('actions'), 'sortable' => false],
+], [
+    'empty' => get_string('selfnobatch', 'mod_ose'),
+    'selects' => [
+        'status' => ['label' => get_string('status'), 'options' => $stateoptions],
+    ],
+]);
+$PAGE->set_url($list->url());
 $PAGE->set_title(format_string($ose->name) . ' - ' . $title);
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
@@ -63,29 +86,32 @@ echo ose_page_header($cm, $context, $title);
 $restrictions = sourcedef_manager::format_restrictions(sourcedef_manager::restrictions($sourcedef));
 $restrictiontext = $restrictions ?: get_string('selfnorestriction', 'mod_ose');
 echo html_writer::tag('p', get_string('selfrestrictionsare', 'mod_ose', s($restrictiontext)));
-if (!$batches) {
-    echo $OUTPUT->notification(get_string('selfnobatch', 'mod_ose'), 'info');
-} else {
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('selfteacher', 'mod_ose'), get_string('status'), get_string('batchcount_lines', 'mod_ose'),
-        get_string('batchcount_anomaly', 'mod_ose'), get_string('date'), get_string('actions')];
-    foreach ($batches as $batch) {
-        $summary = (array) json_decode((string) ($reports[$batch->id]->report ?? ''), true);
-        $user = $users[$batch->userid] ?? null;
-        $key = $batch->state === batch_manager::STATE_CHECKED ? 'batchcontrol' : 'depositreport';
-        $table->data[] = [
-            $user ? s(fullname($user)) : '–',
-            ose_source_status_badge($batch->state),
-            $summary['lines'] ?? '–',
-            $summary[analyser::STATUS_ANOMALY] ?? '–',
-            $batch->timedecided ? ose_format_date((int) $batch->timedecided) : '–',
-            ose_render_actions([get_string($key, 'mod_ose') => new moodle_url('/mod/ose/batch.php', $params + [
-                'batchid' => $batch->id])]),
-        ];
-    }
-    echo html_writer::table($table);
+$listreturn = $list->returnurl();
+foreach ($batches as $batch) {
+    $summary = (array) json_decode((string) ($reports[$batch->id]->report ?? ''), true);
+    $user = $users[$batch->userid] ?? null;
+    $name = $user ? fullname($user) : '';
+    $list->add((object) ['batch' => $batch, 'summary' => $summary, 'name' => $name], [
+        'teacher' => $name,
+        'status' => $stateoptions[$batch->state] ?? $batch->state,
+        'lines' => (int) ($summary['lines'] ?? -1),
+        'anomaly' => (int) ($summary[analyser::STATUS_ANOMALY] ?? -1),
+        'date' => (int) $batch->timedecided,
+    ], $name, ['status' => $batch->state]);
 }
+$list->cells(static function (stdClass $row) use ($params, $listreturn): array {
+    $key = $row->batch->state === batch_manager::STATE_CHECKED ? 'batchcontrol' : 'depositreport';
+    return [
+        'teacher' => $row->name !== '' ? s($row->name) : '–',
+        'status' => ose_source_status_badge($row->batch->state),
+        'lines' => $row->summary['lines'] ?? '–',
+        'anomaly' => $row->summary[analyser::STATUS_ANOMALY] ?? '–',
+        'date' => $row->batch->timedecided ? ose_format_date((int) $row->batch->timedecided) : '–',
+        'actions' => ose_render_actions([get_string($key, 'mod_ose') => new moodle_url('/mod/ose/batch.php', $params + [
+            'batchid' => $row->batch->id, 'returnurl' => $listreturn])]),
+    ];
+});
+echo $list->out($OUTPUT);
 echo html_writer::div(ose_render_actions(
     [get_string('back') => new moodle_url('/mod/ose/sources.php', $params)],
     'btn btn-secondary'

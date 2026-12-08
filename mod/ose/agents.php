@@ -102,7 +102,7 @@ $selects = [
         '0' => get_string('includedno', 'mod_ose')]],
 ];
 $form = new list_filters($baseurl, ['deptid', 'status', 'included'], $search, get_string('agentsearch', 'mod_ose'), $selects);
-echo $OUTPUT->render_from_template('mod_ose/list_filters', $form->export_for_template($OUTPUT));
+echo $OUTPUT->render($form);
 
 $total = agent_manager::count($campaign->id, $filters);
 $agents = agent_manager::get_list($campaign->id, $filters, $sort, $dir, $page * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE);

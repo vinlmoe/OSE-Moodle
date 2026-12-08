@@ -51,7 +51,10 @@ if (!$agent) {
 }
 $base = ['id' => $cm->id, 'campaignid' => $campaign->id];
 $declarationurl = new moodle_url('/mod/ose/declaration.php', $base);
-$pageurl = new moodle_url('/mod/ose/declaration_submit.php', $base + ($action === 'recall' ? ['action' => 'recall'] : []));
+// Retour à la page appelante, la déclaration par défaut ; transmis dans l'URL pour survivre au POST.
+$returnurl = ose_get_returnurl($declarationurl);
+$pageurl = new moodle_url('/mod/ose/declaration_submit.php', $base + ($action === 'recall' ? ['action' => 'recall'] : [])
+    + ['returnurl' => $returnurl->out_as_local_url(false)]);
 $PAGE->set_url($pageurl);
 $PAGE->set_context($context);
 $PAGE->set_heading(format_string($course->fullname));
@@ -62,7 +65,7 @@ if ($action === 'recall') {
     $PAGE->set_title(format_string($ose->name) . ' - ' . $title);
     if (!declaration_manager::can_recall($campaign, $declaration)) {
         redirect(
-            $declarationurl,
+            $returnurl,
             get_string('error:declarationnotrecallable', 'mod_ose'),
             null,
             \core\output\notification::NOTIFY_WARNING
@@ -70,13 +73,13 @@ if ($action === 'recall') {
     }
     if ($confirm && confirm_sesskey()) {
         declaration_manager::recall($campaign, $agent, (int) $USER->id);
-        redirect($declarationurl, get_string('declarationrecalled', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
+        redirect($returnurl, get_string('declarationrecalled', 'mod_ose'), null, \core\output\notification::NOTIFY_SUCCESS);
     }
     echo ose_page_header($cm, $context, $title);
     echo $OUTPUT->confirm(
         get_string('recalldeclarationconfirm', 'mod_ose', ose_format_date(declaration_manager::due($campaign, $declaration))),
         new single_button(new moodle_url($pageurl, ['confirm' => 1, 'sesskey' => sesskey()]), $title, 'post'),
-        new single_button($declarationurl, get_string('cancel'), 'get')
+        new single_button($returnurl, get_string('cancel'), 'get')
     );
     echo $OUTPUT->footer();
     die();
@@ -86,17 +89,17 @@ $title = get_string('submitdeclaration', 'mod_ose');
 $PAGE->set_title(format_string($ose->name) . ' - ' . $title);
 if (declaration_manager::state($declaration) === declaration_manager::STATE_SUBMITTED) {
     // Un second envoi du formulaire n'est pas une seconde soumission.
-    redirect($declarationurl, get_string('declarationalreadysubmitted', 'mod_ose'), null, \core\output\notification::NOTIFY_INFO);
+    redirect($returnurl, get_string('declarationalreadysubmitted', 'mod_ose'), null, \core\output\notification::NOTIFY_INFO);
 }
 if (declaration_manager::mode($campaign, $declaration) !== declaration_manager::MODE_FULL) {
-    redirect($declarationurl, get_string('error:declarationnotopen', 'mod_ose'), null, \core\output\notification::NOTIFY_WARNING);
+    redirect($returnurl, get_string('error:declarationnotopen', 'mod_ose'), null, \core\output\notification::NOTIFY_WARNING);
 }
 
 $counts = line_store::counts((int) $campaign->id, (int) $agent->id);
 $form = new declaration_submit_form($pageurl);
 $form->set_data($base);
 if ($form->is_cancelled()) {
-    redirect($declarationurl);
+    redirect($returnurl);
 }
 if (($data = $form->get_data()) && !$counts[line_rules::STATUS_TOCONFIRM] && !$counts[line_rules::STATUS_INCOMPLETE]) {
     try {
@@ -107,7 +110,7 @@ if (($data = $form->get_data()) && !$counts[line_rules::STATUS_TOCONFIRM] && !$c
                 === declaration_manager::STATE_SUBMITTED
         ) {
             redirect(
-                $declarationurl,
+                $returnurl,
                 get_string('declarationalreadysubmitted', 'mod_ose'),
                 null,
                 \core\output\notification::NOTIFY_INFO
@@ -116,7 +119,7 @@ if (($data = $form->get_data()) && !$counts[line_rules::STATUS_TOCONFIRM] && !$c
         throw $e;
     }
     redirect(
-        $declarationurl,
+        $returnurl,
         get_string('declarationsubmitted', 'mod_ose', userdate((int) $declaration->timesubmitted)),
         null,
         \core\output\notification::NOTIFY_SUCCESS
@@ -133,7 +136,7 @@ if ($counts[line_rules::STATUS_TOCONFIRM] || $counts[line_rules::STATUS_INCOMPLE
         }
     }
     echo $OUTPUT->notification(get_string('submitblocked', 'mod_ose') . ' ' . implode(' · ', $links), 'error', false);
-    echo html_writer::div(ose_render_actions([get_string('back') => $declarationurl], 'btn btn-secondary mr-1 mb-1'));
+    echo html_writer::div(ose_render_actions([get_string('back') => $returnurl], 'btn btn-secondary mr-1 mb-1'));
     echo $OUTPUT->footer();
     die();
 }

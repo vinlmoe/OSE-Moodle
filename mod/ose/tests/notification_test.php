@@ -285,4 +285,38 @@ final class notification_test extends \advanced_testcase {
         $this->assertSame(0, mailer::send_pending());
         $this->assertSame(mailer::STATUS_SKIPPED, $DB->get_field('ose_notification', 'status', ['refkey' => 42]));
     }
+
+    /**
+     * Un envoi qui échoue par une exception compte une tentative, n'arrête pas les suivants, et
+     * finit abandonné au plafond de tentatives au lieu de bloquer la file à chaque passage.
+     */
+    public function test_failing_send_does_not_block_queue(): void {
+        global $CFG, $DB;
+        require_once(__DIR__ . '/fixtures/failing_string_manager.php');
+
+        $this->campaign = $this->generator->transition($this->campaign, campaign_manager::STATE_COLLECTE);
+        $DB->set_field('user', 'lang', \mod_ose_failing_string_manager::FAILING_LANG, ['id' => $this->head->id]);
+        $this->assertTrue(mailer::queue($this->campaign, mailer::TYPE_MANUAL, $this->sourcedef->id, $this->head->id, 41));
+        $this->assertTrue(mailer::queue($this->campaign, mailer::TYPE_MANUAL, $this->sourcedef->id, $this->second->id, 42));
+        $this->sink->clear();
+        $CFG->config_php_settings['customstringmanager'] = \mod_ose_failing_string_manager::class;
+        get_string_manager(true);
+        try {
+            $this->assertSame(1, mailer::send_pending());
+            $this->assertDebuggingCalled();
+            $failed = $DB->get_record('ose_notification', ['refkey' => 41]);
+            $this->assertSame(mailer::STATUS_PENDING, $failed->status);
+            $this->assertSame(1, (int) $failed->attempts);
+            $this->assertSame(mailer::STATUS_SENT, $DB->get_field('ose_notification', 'status', ['refkey' => 42]));
+            for ($i = 1; $i < mailer::MAX_ATTEMPTS; $i++) {
+                $this->assertSame(0, mailer::send_pending());
+                $this->assertDebuggingCalled();
+            }
+            $this->assertSame(mailer::STATUS_SKIPPED, $DB->get_field('ose_notification', 'status', ['refkey' => 41]));
+            $this->assertSame(0, mailer::send_pending());
+        } finally {
+            unset($CFG->config_php_settings['customstringmanager']);
+            get_string_manager(true);
+        }
+    }
 }

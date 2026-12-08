@@ -29,7 +29,8 @@
     * reseturl - URL sans filtre.
     * hasresults - Vrai s'il y a des lignes.
     * total - Nombre de lignes trouvées.
-    * lines - Liste de {id, selectlabel, date, person, unmatched, source, summary, statuslabel, statusclass, reassigned}.
+    * lines - Liste de {id, selectlabel, date, person, unmatchedbadge, source, summary, badges} ; unmatchedbadge
+      (zéro ou un) et badges sont des contextes de mod_ose/status_badge.
     * targets - Enseignants à qui attribuer : liste de {value, label}.
     * multipage - Vrai si les lignes trouvées tiennent sur plusieurs pages.
     * filterhidden - Filtres courants, renvoyés avec le choix : liste de {name, value}.
@@ -44,9 +45,8 @@
         "sources": [{"value": "0", "label": "All sources", "selected": true}],
         "reseturl": "https://example.com/mod/ose/reassign.php?id=3",
         "hasresults": true, "total": 1,
-        "lines": [{"id": 12, "selectlabel": "Select line 12", "date": "03/02/2026", "person": "Petit Nina", "unmatched": false, "source": "Courses",
-            "summary": "Title : Biostatistics · Hours : 2", "statuslabel": "OK", "statusclass": "badge-success",
-            "reassigned": false}],
+        "lines": [{"id": 12, "selectlabel": "Select line 12", "date": "03/02/2026", "person": "Petit Nina", "unmatchedbadge": [], "source": "Courses",
+            "summary": "Title : Biostatistics · Hours : 2", "badges": [{"label": "OK", "class": "badge-success"}]}],
         "targets": [{"value": "5", "label": "Bernard Luc"}],
         "multipage": false, "filterhidden": [{"name": "q", "value": "biostat"}],
         "sesskey": "abc", "returnurl": "/mod/ose/reassign.php?id=3"
@@ -120,12 +120,11 @@
                         <label for="ose-reassign-line-{{id}}" class="sr-only">{{selectlabel}}</label>
                     </td>
                     <td class="text-nowrap">{{date}}</td>
-                    <td>{{person}}{{#unmatched}} <span class="badge badge-warning">{{#str}} reassignunmatched, mod_ose {{/str}}</span>{{/unmatched}}</td>
+                    <td>{{person}}{{#unmatchedbadge}} {{> mod_ose/status_badge }}{{/unmatchedbadge}}</td>
                     <td>{{source}}</td>
                     <td>{{summary}}</td>
                     <td>
-                        <span class="badge {{statusclass}}">{{statuslabel}}</span>
-                        {{#reassigned}}<span class="badge badge-info">{{#str}} reassignedbadge, mod_ose {{/str}}</span>{{/reassigned}}
+                        {{#badges}}{{> mod_ose/status_badge }} {{/badges}}
                     </td>
                 </tr>
                 {{/lines}}

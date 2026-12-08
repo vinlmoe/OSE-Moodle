@@ -54,8 +54,10 @@ if (!$manages && !\mod_ose\local\responsibility::can_deposit($context, $sourcede
 }
 
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$pageurl = new moodle_url('/mod/ose/deposit_grid.php', $params + ['sourcedefid' => $sourcedef->id]);
-$listurl = new moodle_url($manages ? '/mod/ose/sources.php' : '/mod/ose/deposits.php', $params);
+// La page appelante suit la saisie de page en page : on y revient après une annulation.
+$listurl = ose_get_returnurl(new moodle_url($manages ? '/mod/ose/sources.php' : '/mod/ose/deposits.php', $params));
+$back = ['returnurl' => $listurl->out_as_local_url(false)];
+$pageurl = new moodle_url('/mod/ose/deposit_grid.php', $params + ['sourcedefid' => $sourcedef->id] + $back);
 $title = get_string('depositgridof', 'mod_ose', format_string($sourcedef->title));
 $PAGE->set_url(new moodle_url($pageurl, ['gridpage' => $gridpage, 'extra' => $extra]));
 $PAGE->set_title(format_string($ose->name) . ' - ' . $title);
@@ -120,7 +122,7 @@ $PAGE->requires->js_call_amd('mod_ose/combobox', 'init', [[
     'count' => get_string('gridsuggestions', 'mod_ose'),
     'none' => get_string('gridnosuggestion', 'mod_ose'),
 ]]);
-$table = $OUTPUT->render_from_template('mod_ose/deposit_grid', grid::context(
+$table = $OUTPUT->render(new \mod_ose\output\deposit_grid(
     $type,
     $rows,
     $start,
@@ -208,7 +210,7 @@ if ($data = $form->get_data()) {
         }
         batch_manager::submit((int) $draft->id, $rows);
         redirect(
-            new moodle_url('/mod/ose/batch.php', $params + ['batchid' => $draft->id]),
+            new moodle_url('/mod/ose/batch.php', $params + ['batchid' => $draft->id] + $back),
             get_string('depositdone', 'mod_ose'),
             null,
             \core\output\notification::NOTIFY_SUCCESS

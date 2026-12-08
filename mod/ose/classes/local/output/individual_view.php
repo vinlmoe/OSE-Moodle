@@ -34,9 +34,16 @@ class individual_view {
      *
      * @param \stdClass $campaign Campagne.
      * @param \stdClass $agent Agent.
+     * @param bool $sensitive Le lecteur a droit aux congés, aux arrêts et aux motifs d'arbitrage.
+     * @param bool $confidential Masquer les rubriques sans OSE (responsable de département).
      * @return \stdClass
      */
-    public static function build(\stdClass $campaign, \stdClass $agent): \stdClass {
+    public static function build(
+        \stdClass $campaign,
+        \stdClass $agent,
+        bool $sensitive = true,
+        bool $confidential = false
+    ): \stdClass {
         global $DB;
 
         $settings = new settings((int) $campaign->id);
@@ -76,11 +83,14 @@ class individual_view {
         }
 
         // Répartitions.
-        $view->breakdowns = individual::breakdowns($output, $campaign);
+        $view->breakdowns = individual::breakdowns($output, $campaign, $sensitive);
 
         // Lignes retenues par activité, déclarations non comptées.
         $view->activities = [];
         foreach ($output->retained() as $line) {
+            if (!$sensitive && individual::is_leave($line)) {
+                continue;
+            }
             [$label, $badge] = $output->status_label($line);
             $view->activities[individual::nature($settings, $line)][] = [$line->ref, self::describe($settings, $line), $label,
                 $badge, $f($line->eqtd), $line->paid];
@@ -101,9 +111,16 @@ class individual_view {
                 'timecreated'
             ) as $arbitration
         ) {
+            // Un arbitrage de congé, et le motif de tout arbitrage (qui peut citer une absence ou
+            // une situation personnelle), ne sont lus que par ceux qui ont droit aux données
+            // sensibles.
+            if (!$sensitive && $arbitration->type === \mod_ose\local\verification\vocabulary::ARBITRATION_LEAVE) {
+                continue;
+            }
             $view->arbitrations[] = [$arbitration->ref, get_string('arbitrationtype_' . $arbitration->type, 'mod_ose'),
                 $f($arbitration->eqtd !== null ? decimal::of((string) $arbitration->eqtd) : null),
-                (string) $arbitration->reason, userdate($arbitration->timecreated, get_string('strftimedate', 'langconfig'))];
+                $sensitive ? (string) $arbitration->reason : '',
+                userdate($arbitration->timecreated, get_string('strftimedate', 'langconfig'))];
         }
         foreach (
             $DB->get_records(
@@ -121,10 +138,18 @@ class individual_view {
         foreach (individual::theses($campaign, $agent, $settings) as $these) {
             $view->theses[] = [$these->campaign, $these->role, $these->student, $these->title, $f($these->eqtd)];
         }
-        $view->trainings = self::rows($settings, $agent, $settings->text('rubrique_formations'));
-        $view->mandatory = individual::mandatory($agent, $settings);
-        $view->expertises = self::rows($settings, $agent, $settings->text('rubrique_expertises'));
-        $view->publications = individual::publications($campaign, $agent, $settings);
+        // Rubriques sans OSE (formations, expertises, publications) : masquées au responsable
+        // de département quand le paramétrage les déclare confidentielles, comme dans la
+        // déclaration.
+        $hidden = $confidential ? $settings->words('rubriques_sans_ose') : [];
+        $view->trainings = in_array($settings->text('rubrique_formations'), $hidden, true) ? []
+            : self::rows($settings, $agent, $settings->text('rubrique_formations'));
+        $view->mandatory = in_array($settings->text('rubrique_formations'), $hidden, true) ? []
+            : individual::mandatory($agent, $settings);
+        $view->expertises = in_array($settings->text('rubrique_expertises'), $hidden, true) ? []
+            : self::rows($settings, $agent, $settings->text('rubrique_expertises'));
+        $view->publications = in_array($settings->text('rubrique_publications'), $hidden, true) ? []
+            : individual::publications($campaign, $agent, $settings);
 
         // Tableau CNECA.
         $view->cneca = cneca::applies($settings, $agent) ? cneca::table($output) : null;

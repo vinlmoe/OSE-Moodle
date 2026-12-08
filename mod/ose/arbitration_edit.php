@@ -53,6 +53,9 @@ $agenturl = new moodle_url('/mod/ose/verify_agent.php', $base + ['agentid' => $a
 $pageurl = new moodle_url('/mod/ose/arbitration_edit.php', $base + ['agentid' => $agent->id]);
 $name = s(trim($agent->lastname . ' ' . $agent->firstname));
 $PAGE->set_url($pageurl);
+$returnurl = ose_get_returnurl($agenturl);
+// La page appelante suit le formulaire et le choix d'un modèle, pour y revenir après l'envoi.
+$actionurl = new moodle_url($pageurl, ['returnurl' => $returnurl->out_as_local_url(false)]);
 $PAGE->set_context($context);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('arbitrationnew', 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
@@ -69,7 +72,7 @@ foreach (
         . get_string('verifeqtd', 'mod_ose') . ' ' . verification_view::number($row->declaredeqtd) . ' — '
         . get_string('verifstatus_' . ($row->status !== '' ? $row->status : $row->autostatus), 'mod_ose');
 }
-$form = new arbitration_form($pageurl, ['lines' => $lines, 'rubrics' => verification_view::rubric_menu($tools),
+$form = new arbitration_form($actionurl, ['lines' => $lines, 'rubrics' => verification_view::rubric_menu($tools),
     'circuits' => verification_view::circuit_menu($tools)]);
 $form->set_data(['circuit' => $tools->default]);
 
@@ -90,7 +93,7 @@ if ($modelid && isset($models[$modelid])) {
 }
 
 if ($form->is_cancelled()) {
-    redirect($agenturl);
+    redirect($returnurl);
 }
 if ($data = $form->get_data()) {
     $type = (string) $data->type;
@@ -138,7 +141,7 @@ if ($data = $form->get_data()) {
         !empty($data->model)
     );
     redirect(
-        $agenturl,
+        $returnurl,
         get_string('arbitrationrecorded', 'mod_ose', s($arbitration->ref)),
         null,
         \core\output\notification::NOTIFY_SUCCESS
@@ -146,7 +149,7 @@ if ($data = $form->get_data()) {
 }
 
 echo ose_page_header($cm, $context, get_string('arbitrationfor', 'mod_ose', $name));
-echo html_writer::div(html_writer::link($agenturl, get_string('back')), 'mb-2');
+echo html_writer::div(html_writer::link($returnurl, get_string('back')), 'mb-2');
 
 // Repères du paramétrage : affichés, jamais appliqués.
 $declared = result_store::lines(campaign_calculator::KIND_DECLARED, (int) $campaign->id, (int) $agent->id);
@@ -165,9 +168,9 @@ if ($hints) {
 
 if ($models) {
     echo $OUTPUT->heading(get_string('arbitrationmodels', 'mod_ose'), 4);
-    echo html_writer::alist(array_map(static function ($model) use ($pageurl) {
+    echo html_writer::alist(array_map(static function ($model) use ($actionurl) {
         return get_string('arbitrationtype_' . $model->type, 'mod_ose') . ' — ' . s($model->reason) . ' '
-            . html_writer::link(new moodle_url($pageurl, ['modelid' => $model->id]), get_string(
+            . html_writer::link(new moodle_url($actionurl, ['modelid' => $model->id]), get_string(
                 'arbitrationusemodel',
                 'mod_ose'
             ));

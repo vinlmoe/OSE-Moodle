@@ -16,6 +16,9 @@
 
 namespace mod_ose\local\output;
 
+use OpenSpout\Common\Entity\Cell;
+use OpenSpout\Common\Entity\Cell\FormulaCell;
+use OpenSpout\Common\Entity\Cell\StringCell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\XLSX\Writer;
 
@@ -37,12 +40,19 @@ class xlsx_stream {
     /** @var int Lignes écrites, en-têtes compris. */
     public $rows = 0;
 
+    /** @var string Chemin du fichier. */
+    private $path;
+
+    /** @var bool Une formule a été écrite. */
+    private $formulas = false;
+
     /**
      * Ouvre le classeur.
      *
      * @param string $path Chemin du fichier.
      */
     public function __construct(string $path) {
+        $this->path = $path;
         $this->writer = new Writer();
         $this->writer->openToFile($path);
     }
@@ -63,6 +73,11 @@ class xlsx_stream {
     /**
      * Écrit une ligne. Les décimaux deviennent des nombres.
      *
+     * Un texte est toujours écrit comme une cellule de texte : OpenSpout ferait une formule de
+     * toute chaîne commençant par « = », et un commentaire libre de l'agent s'exécuterait à
+     * l'ouverture du classeur. Une formule n'est écrite que demandée comme telle :
+     * ['formula' => '=…'], produite par le module (excel_formula).
+     *
      * @param array $values Valeurs.
      */
     public function row(array $values): void {
@@ -72,12 +87,21 @@ class xlsx_stream {
                 $value = round($value->to_float(), 4);
             } else if (is_bool($value)) {
                 $value = $value ? 1 : 0;
-            } else if ($value !== null && !is_int($value) && !is_float($value)) {
-                $value = (string) $value;
             }
-            $cells[] = $value;
+            if (is_array($value) && isset($value['formula'])) {
+                // OpenSpout recopie la formule telle quelle dans le XML de la feuille : elle y est
+                // donc échappée ici (« < » d'une comparaison, « & » d'un texte).
+                $cells[] = new FormulaCell('=' . htmlspecialchars(substr((string) $value['formula'], 1), ENT_XML1), null, null);
+                $this->formulas = true;
+                continue;
+            }
+            if ($value === null || is_int($value) || is_float($value)) {
+                $cells[] = Cell::fromValue($value);
+            } else {
+                $cells[] = new StringCell((string) $value, null);
+            }
         }
-        $this->writer->addRow(Row::fromValues($cells));
+        $this->writer->addRow(new Row($cells));
         $this->rows++;
     }
 
@@ -86,5 +110,28 @@ class xlsx_stream {
      */
     public function close(): void {
         $this->writer->close();
+        if ($this->formulas) {
+            self::calculate_on_load($this->path);
+        }
+    }
+
+    /**
+     * Demande au tableur de calculer les formules à l'ouverture : OpenSpout n'écrit pas leur
+     * résultat, et un tableur qui se fierait aux valeurs enregistrées afficherait des cellules
+     * vides.
+     *
+     * @param string $path Classeur.
+     */
+    private static function calculate_on_load(string $path): void {
+        $zip = new \ZipArchive();
+        if ($zip->open($path) !== true) {
+            return;
+        }
+        $workbook = $zip->getFromName('xl/workbook.xml');
+        if ($workbook !== false && strpos($workbook, '<calcPr') === false) {
+            $workbook = str_replace('</workbook>', '<calcPr fullCalcOnLoad="1"/></workbook>', $workbook);
+            $zip->addFromString('xl/workbook.xml', $workbook);
+        }
+        $zip->close();
     }
 }

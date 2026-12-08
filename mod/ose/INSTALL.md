@@ -117,6 +117,22 @@ bord, l'agent sur sa déclaration. Pendant la
 vérification et jusqu'à la clôture, le validateur (`mod/ose:verify`) qui n'a pas de
 déclaration arrive sur la page de la vérification.
 
+### Listes et retours
+
+Toute liste d'enregistrements (campagnes, départements, sources, dépôts, lignes d'un lot,
+règles, appels, éditions, versions du paramétrage, arbitrages, demandes, missions…) a la même
+forme : un formulaire de filtres en GET (recherche sans casse ni accents, listes déroulantes),
+un tableau dont chaque colonne de données se trie (`tsort`, `tdir`), le nombre d'éléments
+retenus et une pagination de 40 éléments. Les listes d'un écran sont filtrées en mémoire
+(`mod_ose\output\data_list`) ; celles qui peuvent compter des dizaines de milliers d'éléments
+(agents, journal, lignes d'un lot, file de vérification, historique, propositions du
+préremplissage) filtrent, trient et paginent en SQL. Deux listes d'une même page ont des
+paramètres préfixés et chacune garde la recherche, le tri et la page de l'autre.
+
+Chaque bouton d'action d'une liste transmet la page appelante en `returnurl` : après
+l'enregistrement, l'annulation ou la confirmation, on revient à la même page de la liste, avec
+les mêmes filtres. Une page d'action ouverte sans `returnurl` revient à sa page habituelle.
+
 ## 3. Mise en place
 
 1. **Cours.** Créer un cours réservé aux OSE, non visible des étudiants de l'établissement.
@@ -134,7 +150,10 @@ déclaration arrive sur la page de la vérification.
 5. **Faire avancer la campagne.** La page « Suivi de la campagne » montre la frise des états,
    les compteurs et les transitions permises. Chaque transition passe par une page de
    confirmation ; un retour en arrière exige un motif, consigné au journal. Une seule campagne
-   peut se trouver entre la collecte et la vérification à un instant donné.
+   peut se trouver entre la collecte et la vérification à un instant donné. Pour le
+   gestionnaire, la page commence par ses actions en attente, la plus pressante d'abord :
+   appels ouverts, arbitrages de réattribution, lots à contrôler, noms non rapprochés,
+   recalculs à confirmer (`classes/local/pending_actions.php`).
 
 ### États d'une campagne
 
@@ -447,8 +466,10 @@ recalcul n'est pas écrasée : son enregistrement l'a déjà recalculée.
 Les propositions d'arbitrage P1 à P5 ne sont jamais des formules. Les repères d'arbitrage sont
 calculés à la demande, pour l'affichage seulement.
 
-Les résultats calculés ne sont pas sauvegardés : après une restauration, un recalcul complet les
-reconstitue. L'export des données personnelles d'un agent comprend ses résultats ; leur
+Avec les données utilisateur, les résultats enregistrés suivent la sauvegarde : une campagne
+clôturée, qui ne se recalcule plus, garde ceux de sa clôture. Dans une campagne ouverte, la
+restauration lance en plus un recalcul complet. À la clôture d'une campagne, un recalcul qui
+attend encore sa confirmation est écarté ; un recalcul déjà confirmé va à son terme. L'export des données personnelles d'un agent comprend ses résultats ; leur
 effacement les supprime. La personne qui a lancé ou confirmé un recalcul en est dissociée.
 
 ## 6. Collecte des sources
@@ -493,7 +514,7 @@ Les colonnes en gras sont obligatoires.
 | S4 | Thèses et soutenances | **étudiant**, titre, **date**, directeur, président, membres du jury | Chaque rôle renseigné donne une ligne d'encadrement ; plusieurs membres séparés par une virgule |
 | S5 | Encadrements | **agent**, **type d'encadrement**, étudiant, intitulé, date, nombre | Le type est une valeur de la liste du paramétrage |
 | S6 | Calendrier des instances | **instance**, **date**, lieu, **durée** | Une ligne par séance |
-| S7 | Composition des instances et groupes de travail | **instance**, **agent**, statut en réunion, campus | Une ligne par membre |
+| S7 | Composition des instances et groupes de travail | **instance**, **agent**, statut en réunion, campus | Une ligne par membre ; un membre déjà inscrit dans les conseils du module (C6, section 18) n'y est plus lu |
 | S8 | Réunions de département ou de groupe de travail | **réunion**, date, lieu, durée, présents, convoqués, agent, période | Une ligne par réunion avec ses présents ou ses convoqués, ou une ligne par agent avec un cumul sans date |
 | S9 | Offre de formation (coordination) | **module**, année, semestre, **heures étudiantes**, **responsables** | Plusieurs responsables séparés par une virgule |
 | S10 | Lettres de mission | **agent**, **mission**, **eqTD accordés** | — |
@@ -812,9 +833,9 @@ $CFG->forced_plugin_settings['mod_ose']['directoryclient'] = '\\local_monetab\\s
 - Vers le service web de l'emploi du temps : rien tant que ses opérations ne sont pas
   renseignées, hormis la demande qui vérifie que l'adresse répond.
 
-L'état des connecteurs (cache, décisions sur les publications, liste des agents toujours
-contrôlés) n'est pas sauvegardé avec l'activité : une synchronisation le refait. Les règles de
-classement, elles, suivent la sauvegarde.
+Avec les données utilisateur, l'état des connecteurs suit la sauvegarde (décisions sur les
+publications, liste des agents toujours contrôlés, réglages), sauf la réponse brute mise en
+cache, que la prochaine synchronisation refait. Les règles de classement suivent toujours.
 
 ## 8. Préremplissage et publication
 
@@ -835,11 +856,11 @@ inchangées, elle produit les mêmes lignes.
 |---|---|---|
 | Heures d'enseignement | `COURS_` | séances de l'emploi du temps (C1) retenues et comptées, S1, S2 hors contextes FC |
 | Heures FC / CHELS | `COURS_` | S3 et cours dont le contexte ou le cursus relève de la liste `contextes_fc` |
-| Réunions | `REU_` | calendrier des instances × composition (S6 × S7), S8, S12 |
+| Réunions | `REU_` | calendrier des instances × composition (S6 × S7, S6 × C6), S8, S12 ; statut en réunion donné par les conseils du module quand la source n'en porte pas |
 | Encadrement | `ENC_` | S4, S5 |
 | Coordination | `MOD_` | S9 ; à défaut, coordinations de la campagne précédente absentes de S9 |
 | Organisation de visite | `VIS_` | S11 ; visites de la campagne précédente, « A confirmer » |
-| Missions | `MIS_` | S10 |
+| Missions | `MIS_` | S10, missions du module (C5) |
 | Publications | `PUB_` | connecteur des publications (C2) |
 | Formations, expertises | `FOR_`, `EXP_` | déclaration validée de la campagne précédente |
 
@@ -1020,8 +1041,19 @@ sont recalculés par une tâche ad hoc (`\mod_ose\task\refresh_lines`).
 une feuille par rubrique, avec les colonnes Identifiant, les champs de la rubrique, eqTD et État.
 Le classeur est envoyé en flux.
 
+L'eqTD de chaque ligne est une formule Excel vivante, traduite de la formule paramétrée de la
+rubrique (`classes/local/calc/excel_formula.php`) : changer les heures, le type d'heure ou un
+coefficient dans le classeur recalcule l'eqTD comme le module le ferait. Les variables et les
+tables de la campagne sont écrites dans une dernière feuille « Paramètres », à laquelle les
+formules renvoient. Une ligne garde sa valeur, sans formule, quand la traduction ne serait pas
+fidèle : rubrique à saisie directe, fonction sans équivalent (listes, agrégats), clé de table
+qu'Excel ne retrouverait pas à l'identique (accents, clés numériques) ou résultat de la formule
+traduite différent de celui du module. Le bilan de paiement exporté (section 17) suit la même
+règle pour ses lignes de détail.
+
 « Importer » lit ce même classeur et montre l'aperçu des différences. Rien n'est enregistré avant
-la confirmation. L'eqTD et l'état sont calculés et ne s'importent pas. Une ligne sans identifiant
+la confirmation. L'eqTD et l'état sont calculés et ne s'importent pas ; la feuille « Paramètres »
+est ignorée. Une ligne sans identifiant
 devient une ligne ajoutée. Une feuille illisible est nommée, comme un identifiant inconnu ou des
 en-têtes changés. Exporter puis réimporter sans rien changer ne produit aucune différence.
 
@@ -1068,6 +1100,12 @@ recherche, un filtre par état et des badges. Le responsable lit chaque déclara
 la modifier. Quand la variable `confidentialite_responsables` vaut `1`, les rubriques de
 `rubriques_sans_ose` lui sont masquées. Chaque lecture de la déclaration d'un autre est
 journalisée (événement `declaration_viewed`), comme son export.
+
+Il ne lit l'OSE individuel d'un collègue qu'une fois celui-ci mis à disposition, comme l'agent,
+et sans ce qui relève des données sensibles : congés spéciaux et arrêts, arbitrages de congé,
+motifs des arbitrages. Il n'édite pas le tableau CNECA conforme d'un collègue (seuls l'agent et
+le validateur en créent une édition), et lit le fil d'un appel sans pouvoir y répondre. Son
+tableau de bord ne montre pas la charge « congés ».
 
 ### Événements
 
@@ -1467,6 +1505,9 @@ l'agent reçoit le courriel « OSE individuel » et chaque responsable de son d�
 copie (textes dans « Courriels »), avec le résumé « X eqTD retenues pour une obligation de Y,
 soit Z heqTD à payer » et la fin du délai d'appel (`delai_appel_jours`, 60 jours ; à défaut,
 l'ancienne variable `delai_reclamation_mois`).
+Au-delà de `seuil_export_differe` agents, la mise à disposition est confiée à la tâche ad hoc
+`publish_individuals`, qui publie puis envoie les courriels ; rejouée après une panne, elle ne
+republie ni ne renvoie rien de ce qui l'a déjà été.
 L'agent ne lit son OSE qu'une fois mis à disposition ; le validateur, `mod/ose:viewall` et le
 responsable de son département le lisent toujours (événement « consulté par un tiers »).
 
@@ -1477,7 +1518,8 @@ L'OSE individuel mis à disposition est le fichier définitif. Sa mise à dispos
 dans le jeu 2025-2026 ; `0` rend l'OSE définitif dès sa mise à disposition).
 
 - **Pendant le délai** : l'agent fait appel (`claim.php`), une fois par mise à disposition ; un
-  fil de messages ; le validateur peut y répondre.
+  fil de messages ; le validateur peut y répondre. Le responsable de département et la
+  direction le lisent sans y écrire.
 - **Décision du gestionnaire** (`mod/ose:manageappeals`, donnée à l'installation à ceux qui ont
   `mod/ose:managecampaign`) : accepter rouvre la vérification de l'agent (réouverture tracée,
   avec la réponse pour motif) ; la nouvelle mise à disposition ouvre un nouveau délai. Rejeter
@@ -1549,7 +1591,12 @@ annuels HTML des enseignants-chercheurs (zip : un extrait par agent des statuts 
 `export`, avec son auteur ; il n'est jamais écrasé. Au-delà de `seuil_export_differe` agents
 (100), il est préparé par la tâche ad hoc `generate_export`. Les fichiers sont écrits en flux
 (OpenSpout), un agent à la fois : l'export de 300 agents prend environ 8 Mo de mémoire. Le
-téléchargement passe par `ose_pluginfile`, qui vérifie la capacité.
+téléchargement passe par `ose_pluginfile`, qui vérifie la capacité. Un export resté « en
+cours » plus de six heures (processus arrêté sans pouvoir noter son échec) est affiché en
+échec, à relancer. Les textes libres (commentaires, motifs) commençant par `=`, `+`, `-` ou `@`
+sont écrits comme du texte, jamais comme des formules. La feuille « Arbitrages manuels » du
+bilan omet les arbitrages de congé et les motifs pour qui n'a ni `mod/ose:verify` ni
+`mod/ose:managehr`.
 
 Événements : `bilan_exported`, `individual_published`, `individual_viewed`, `cneca_issued`,
 `claim_opened`, `claim_decided`.
@@ -1565,7 +1612,7 @@ supprime aussi les exports.
 
 ## 18. Référentiels d'activités
 
-Quatre référentiels tenus dans le module alimentent le préremplissage par le même chemin que
+Cinq référentiels tenus dans le module alimentent le préremplissage par le même chemin que
 les autres sources (lot, contrôle, acceptation) ; aucun n'écrit dans une déclaration.
 
 ### Types de formation
@@ -1630,6 +1677,41 @@ total de points, plafond et montant de l'agent, remarques. Les points C2 n'entre
 service ni dans le bilan de paiement des heures. L'enveloppe du jeu 2025-2026 vaut 0 (à saisir)
 et la valeur fixe du point 100 €, marquées « [À CONFIRMER] ».
 
+### Conseils et élus
+
+Le diviseur du décompte d'une réunion dépend du **statut en réunion** de l'agent (barème B2 du
+jeu livré : 2,1 pour un élu ou un membre de groupe de travail, 4,1 sinon). Un relevé de présences
+(S8) ou une liste de groupe de travail (S12) ne dit pas qui est élu : sans liste des élus, ces
+réunions tombaient toutes au diviseur par défaut. La page `councils.php`
+(`mod/ose:managesources`, *Administration → Conseils et élus*) tient cette liste pour la
+campagne :
+
+- **conseils** : intitulé, autres intitulés reconnus (un par ligne ou séparés par des
+  points-virgules, par exemple « CA » pour « Conseil d'administration »), description. Deux
+  conseils ne peuvent porter le même intitulé, casse, accents et espaces ignorés. Supprimer un
+  conseil passe par une page de confirmation qui dit combien de membres partent avec lui ; la
+  suppression est inscrite au journal (`council_deleted`) ;
+- **membres** : agent, statut en réunion (valeur de la liste `statuts_reunion` du paramétrage,
+  contrôlée côté serveur), début et fin du mandat (facultatifs, bornes comprises), commentaire.
+  Un agent n'a qu'une inscription par conseil ; un statut retiré depuis du paramétrage est
+  signalé par un badge.
+
+Au préremplissage, une réunion sans statut (S8, S12, ou composition S7 sans statut) reçoit celui
+du mandat que l'agent détient dans l'instance **à la date de la réunion** (intitulé ou autre
+intitulé du conseil, casse et accents ignorés ; sans date, tout mandat convient). Un statut porté
+par la source l'emporte toujours. Le calcul de l'eqTD reste celui du paramétrage : le module ne
+fait que remplir la valeur de base de la ligne, que l'agent voit et que le validateur peut
+corriger.
+
+« Verser au préremplissage » lance le connecteur interne `councils` (type C6) : un lot avec une
+ligne par membre (instance, statut, dates du mandat), attribuée à l'agent sans rapprochement de
+nom. Comme la composition déposée (S7), il est croisé avec le calendrier des instances (S6) :
+une réunion par séance comprise dans le mandat. Quand un lot C6 est accepté, un membre que la
+composition S7 désigne aussi n'y est plus lu, pour ne pas compter deux fois ses séances.
+« Reprendre la campagne précédente » copie les conseils et les mandats qui courent encore à
+l'ouverture de la campagne, pour les agents retrouvés par leur identité ; les autres sont
+comptés.
+
 ### Référents de stage et thèses
 
 Les connecteurs `stage` (type C3) et `these` (type C4) lisent les tables de StageCompagnon
@@ -1671,9 +1753,9 @@ Les autres modules les lisent :
 ### Sauvegarde et confidentialité des référentiels d'activités
 
 Avec les données utilisateur, la sauvegarde emporte le catalogue des missions et leurs
-affectations (quotes-parts et points RIPEC C2 compris), les instantanés des référents et des thèses et les preuves jointes aux lignes ;
+affectations (quotes-parts et points RIPEC C2 compris), les conseils et leurs membres, les instantanés des référents et des thèses et les preuves jointes aux lignes ;
 les types de formation suivent avec le paramétrage. L'export des données personnelles d'un
-agent comprend ses affectations, ses lignes d'instantané et ses preuves ; leur effacement les
+agent comprend ses affectations, ses mandats de conseil, ses lignes d'instantané et ses preuves ; leur effacement les
 supprime, et l'auteur d'une modification est dissocié.
 
 ## 19. Tests de charge et de design
@@ -1749,28 +1831,36 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/campaign_seeder_test.php` | Options de reprise par étape de l'assistant ; reprise des départements et des sources attendues ; option annoncée mais pas encore disponible |
 | `tests/responsibility_test.php` | Un agent sans responsabilité ne dépose ni ne lit ; désigné, il le peut dans son seul périmètre ; la responsabilité retirée, il ne le peut plus |
 | `tests/navigation_test.php` | Barre de navigation par rôle et par responsabilité, page courante mise en évidence ; frise des états ; filtres de liste ; boutons d'action et badges |
-| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions, règles de classement, préremplissage, publications, instantanés, historique des lignes, états des déclarations et vérification (lignes, décisions, demandes, arbitrages), sorties (OSE mis à disposition, réclamations, tableaux CNECA édités) et référentiels d'activités (missions, affectations, instantanés des référents et des thèses, preuves) compris ; suppression de l'instance |
+| `tests/data_list_test.php` | Listes : tri par défaut, inversé, numérique et ordre naturel des textes, colonne inconnue ou non triable ignorée ; recherche sans casse ni accents, listes déroulantes, valeur inconnue ignorée ; pagination et page au-delà de la dernière ; URL de retour avec filtres, tri et page ; préfixe de deux listes et paramètres de l'autre liste conservés ; rendu des en-têtes triables, messages vide et sans résultat |
+| `tests/output_test.php` | Une classe de rendu par gabarit ; badge et boutons échappés, tiret sans action ; compteurs, aide aux formules, tableau libre de l'extrait ; détail d'un calcul ; carte d'un connecteur et badges de la recherche de réattribution |
+| `tests/backup_restore_test.php` | Sauvegarde et restauration d'une instance à deux campagnes, avec et sans données utilisateur, référentiels, dépôts, propositions, réattributions, règles de classement, préremplissage, publications, instantanés, historique des lignes, états des déclarations et vérification (lignes, décisions, demandes, arbitrages), sorties (OSE mis à disposition, réclamations, tableaux CNECA édités) et référentiels d'activités (missions, affectations, conseils et membres, instantanés des référents et des thèses, preuves) compris ; campagne clôturée restaurée avec ses résultats et l'état de ses connecteurs, sans cache ; suppression de l'instance |
 | `tests/privacy_provider_test.php` | Contextes et utilisateurs ; export ; suppression d'un agent, d'un gestionnaire, de tous ; fiche d'agent exportée puis effacée ; dépôts d'un déposant ; auteur d'une règle de classement ; réattributions d'un agent et de leur auteur ; propositions et réponses d'un agent exportées puis dissociées ; déclaration, historique des lignes et résultats d'un agent exportés puis effacés ; vérification d'un agent exportée puis effacée, validateur dissocié ; sorties d'un agent exportées puis effacées avec les PDF édités, auteur d'un export dissocié |
 | `tests/name_matcher_test.php` | Normalisation ; accents, noms composés, particules, ordre inversé, civilités ; nom d'usage court ; nom de famille seul, ambigu ou non ; alias ; co-intervention ; file et propositions ; décision du gestionnaire ; reprise des alias |
 | `tests/calc_interpreter_test.php` | Interpréteur sans règle métier : priorités, virgule décimale, fonctions, tables et défaut, agrégats filtrés et listes ; erreurs non bloquantes (valeurs manquantes, clé absente, division par zéro) et leur position ; trace ; analyse statique (identifiants, types, listes, attributs, agrégats interdits) ; ordre de calcul et référence circulaire ; tentatives d'injection ; profondeur, longueur et nombre d'étapes bornés ; décimaux exacts identiques par entiers et par BCMath ; affichage |
 | `tests/calc_preset_test.php` | Jeu livré 2025-2026 contre `tests/fixtures/calc_2025_2026.json` : eqTD de chaque ligne type (CM, TD, TC, asynchrone, NP, déplacement, réunions, encadrement, coordination, innovation et son plafond), obligation de service et plafond d'heures complémentaires à temps plein et à 80 % avec entrée au 1er janvier, indicateurs de synthèse ; par entiers et par BCMath ; changer une formule et une table change les résultats sans toucher au code |
-| `tests/calc_runtime_test.php` | Résultats enregistrés au dix-millième et relus à l'identique, trois jeux séparés ; recalcul à l'enregistrement d'une ligne ; recalcul complet appliqué seul avant la déclaration, en attente de confirmation ensuite, écarté, repris après une panne ; rapport ; tâche ad hoc ; 300 agents et 60 000 lignes dans la mémoire par défaut |
+| `tests/calc_runtime_test.php` | Résultats enregistrés au dix-millième et relus à l'identique, trois jeux séparés ; recalcul à l'enregistrement d'une ligne ; recalcul complet appliqué seul avant la déclaration, en attente de confirmation ensuite, écarté, repris après une panne ; rapport ; tâche ad hoc ; recalcul non confirmé écarté à la clôture, confirmation refusée ensuite ; 300 agents et 60 000 lignes dans la mémoire par défaut |
 | `tests/formula_evaluator_test.php` | Opérateurs, fonctions et tables ; chaque erreur de formule et son message ; validation ; détail du calcul ; aucun code exécuté |
-| `tests/config_test.php` | Jeu livré et fixture valides ; formule invalide et référence circulaire refusées avec un message précis ; export JSON puis import identiques ; versions ; enregistrement concurrent refusé ; motif exigé à partir de la déclaration ; campagne clôturée ; brouillon ; reprise ; synthèse et simulation |
+| `tests/config_test.php` | Jeu livré et fixture valides ; formule invalide et référence circulaire refusées avec un message précis ; export JSON puis import identiques ; versions ; enregistrement concurrent refusé ; motif exigé à partir de la déclaration ; campagne clôturée ; brouillon ; reprise ; synthèse et simulation ; variable de circuit absente refusée |
 | `tests/agent_test.php` | Dates d'absence lues seulement avec `managehr` ou `verify`, ou par l'agent pour les siennes ; journal sans valeur sensible ; seul le responsable d'un département lit les fiches de ses collègues ; règles de saisie ; filtres, agents sans département, doublons ; reprise ; départements |
 | `tests/import_test.php` | Lecture csv et xlsx ; import du SLE et écarts du rapprochement ; SLE aux colonnes dans le désordre, avec accents et lignes vides ; congé saisi à la main conservé ; erreurs ligne par ligne ; correspondance mémorisée ; double confirmation refusée ; liste des enseignants |
 | `tests/source_types_test.php` | Pour chacun des treize types : gabarit rempli puis redéposé accepté sans correspondance manuelle, fichier valide, colonne obligatoire manquante, date hors période, nom inconnu, doublon, cellules fusionnées, colonnes dans le désordre ; scission d'une ligne à deux types d'heure ; feuilles multiples ; colonnes d'heures de la formation continue ; rôles d'une thèse |
 | `tests/batch_test.php` | Vie d'un lot, remplacement sans suppression ; acceptation et rejet refusés hors de l'état « contrôlé » ; brouillon de grille ; analyse différée rejouable sans doubler les lignes ; nouvelle analyse après rapprochement d'un nom ; un déposant ne lit ni ne télécharge le lot d'un autre, un agent non désigné n'accède à aucun dépôt ; fenêtre de dépôt ; sources attendues ; correspondance de colonnes attachée à la source |
-| `tests/notification_test.php` | Ouverture ; rappels jamais envoyés deux fois, y compris après une panne du cron ; plus de rappel une fois le dépôt fait ; acceptation et rejet ; relance manuelle ; modèle personnalisé ; destinataire supprimé ignoré |
+| `tests/notification_test.php` | Ouverture ; rappels jamais envoyés deux fois, y compris après une panne du cron ; plus de rappel une fois le dépôt fait ; acceptation et rejet ; relance manuelle ; modèle personnalisé ; destinataire supprimé ignoré ; envoi en échec par exception compté, sans bloquer les suivants, abandonné au plafond de tentatives |
 | `tests/hp_parser_test.php` | Conversion des durées ; développement des périodes : date simple, numéro de série, plage, plages multiples, plage sur deux années civiles, plage dans un même mois dont le début n'a pas de mois, cellules illisibles ; créneau avec ou sans heure |
 | `tests/hp_rules_test.php` | Jeu de règles 2025-2026 sur quarante séances couvrant chaque règle, résultat attendu ligne à ligne ; ordre, cumul, règle « sinon », règle désactivée ; enregistrement, contrôles, déplacement, export et reprise des règles ; fichier d'extraction et lignes non retenues ; contrôles et signalements ; compteurs, simulation sans écriture, reclassement du lot |
 | `tests/hal_connector_test.php` | Sur réponses enregistrées, sans appel réseau : attribution des publications, dédoublonnage, publications à vérifier et décisions gardées ; réglages par campagne ; bascule sur le cache ; reprise après une panne sans doublon ; rien d'écrit hors des lots ; tâche planifiée, connecteur non réglé, annuaire ; emploi du temps par le service |
-| `tests/prefill_test.php` | Génération complète sur cinq agents fictifs couvrant chaque rubrique, résultat attendu ligne à ligne, propositions P1 à P5, contrôles et synthèse comparée à la campagne précédente ; deux générations donnent les mêmes identifiants ; reprise après une panne au milieu de la génération ; décisions du validateur et mention d'arbitrage ; publication refusée tant qu'un contrôle bloquant reste, puis publiée avec ses envois ; instantané initial qu'aucune API ne modifie ; deux publications simultanées pour le même agent ne créent qu'une initiale et qu'un envoi ; complément après publication sans écraser la copie de travail ; réimport d'une source corrigée : aucune ligne en double, changement en attente, l'agent reprend les valeurs de la source sauf les champs qu'il avait modifiés, ligne retirée de la source signalée sans être supprimée |
+| `tests/prefill_test.php` | Génération complète sur cinq agents fictifs couvrant chaque rubrique, résultat attendu ligne à ligne, propositions P1 à P5, contrôles et synthèse comparée à la campagne précédente ; deux générations donnent les mêmes identifiants ; reprise après une panne au milieu de la génération ; génération reprise après un changement d'état de la campagne notée en échec sans rien écrire ; décisions du validateur et mention d'arbitrage ; publication refusée tant qu'un contrôle bloquant reste, puis publiée avec ses envois ; instantané initial qu'aucune API ne modifie ; deux publications simultanées pour le même agent ne créent qu'une initiale et qu'un envoi ; complément après publication sans écraser la copie de travail ; réimport d'une source corrigée : aucune ligne en double, changement en attente, l'agent reprend les valeurs de la source sauf les champs qu'il avait modifiés, ligne retirée de la source signalée sans être supprimée |
 | `tests/record_test.php` | Dossier permanent : rubriques et contrôle d'une entrée ; expertise en cours reprise l'année suivante sans ressaisie, formation gardée sur son année mais comptée comme formation obligatoire, mêmes résultats avec le préchargement ; entrée de la direction non modifiable par l'agent ; entrée de l'agent modifiable jusqu'à sa validation, verrouillée ensuite (modification et suppression refusées, mise à jour par la direction qui reste validée, « tout valider » limité aux entrées en attente de la personne) ; suppression gardée et tracée, rétablissement ; accès de l'agent, de la direction, refus pour un autre agent ; reprise des lignes d'une campagne, une seule fois, sans doublon dans les sorties |
 | `tests/plan_test.php` | Restrictions des sources saisies par l'enseignant ; un lot par enseignant, aucun ne remplace l'autre, accepté d'office s'il est conforme, anomalie hors des valeurs permises, ligne toujours attribuée au déposant ; prévisionnel amont : préremplissage administratif idempotent, modification rendue à l'origine, ajout, suppression, soumission, refus qui rétablit la proposition, validation ; fin d'année : ligne prévue retrouvée non doublée, ligne non retrouvée préremplie avec ses drapeaux, reprise qui ne double pas le prévisionnel, rien de changé sans prévisionnel validé ; machine d'états ; paramètres du gestionnaire (rubriques, droits, date limite, trois modes de validation, fin d'année, reconduction) |
 | `tests/no_hardcoded_values_test.php` | Aucun libellé, aucun nombre distinctif ni aucune formule du jeu livré dans le code (hors langues, tests et fichier de paramétrage) |
 | `tests/recette_regression_test.php` | Défauts révélés par le rejeu du préremplissage 2025-2026 sur les fichiers réels, reproduits sur des données fictives : formule illisible d'un classeur gardée à sa valeur enregistrée sans rejeter le fichier ; SLE tel qu'il est livré (« id_personne », campus « Véto », corps de plus de 50 caractères, plusieurs arrêts dans une cellule) ; campus et statut de la liste des enseignants ramenés à leur liste ; clés des tables de paramètres sans casse ni accents ; « Localisation » reconnue comme lieu de réunion |
-| `tests/lang_test.php` | Chaînes françaises et anglaises : mêmes clés, même ordre, mêmes variables ; chaque état a ses libellés |
+| `tests/atomic_test.php` | Verrou et transaction : transaction validée avant que le verrou ne soit rendu, annulée si l'action échoue, verrou d'un agent repris sans attendre dans la même requête, transaction de l'appelant rejointe sans être validée ; deux requêtes simulées par deux connexions : l'autre voit tout ou rien, attente puis refus explicite quand le verrou est tenu ailleurs |
+| `tests/excel_formula_test.php` | Formules d'eqTD des classeurs : valeurs identiques à celles du module, recalcul quand les heures, le type d'heure ou un coefficient changent, valeur gardée quand la formule serait infidèle, feuille « Paramètres » ignorée à l'import, lignes de détail du bilan |
+| `tests/sesskey_links_test.php` | Aucune clé de session dans un lien, une redirection ou un bouton en GET du module ; le détecteur lui-même sur des cas positifs et négatifs |
+| `tests/pending_actions_test.php` | Actions en attente du gestionnaire dans l'ordre de priorité, bornées par ses capabilities |
+| `tests/behat/record.feature` | Un agent déclare une expertise, le gestionnaire la valide après confirmation, l'agent ne peut plus la modifier, le gestionnaire la supprime puis la rétablit |
+| `tests/spreadsheet_text_test.php` | Textes libres des exports : préfixés d'une apostrophe dans les exports dataformat, écrits comme texte dans les classeurs xlsx en flux ; nombres inchangés |
+| `tests/lang_test.php` | Chaînes françaises et anglaises : mêmes clés, même ordre, mêmes variables ; chaque état a ses libellés ; chaque action écrite au journal a son libellé |
 | `tests/behat/campaign.feature` | Un gestionnaire crée une campagne, l'ouvre en collecte puis la ramène en préparation ; chaque rôle arrive sur sa page et ne voit que ce qui le concerne |
 | `tests/behat/parameters.feature` | Un gestionnaire modifie un coefficient et une formule (une formule fautive est refusée), utilise le banc d'essai, lance la simulation, enregistre ; la version précédente reste consultable ; chargement du jeu livré et import JSON ; un agent voit sa situation et pas le paramétrage |
 | `tests/behat/referentials.feature` | Département et affectation d'un agent ; import du SLE et rapprochement ; correspondance des colonnes saisie puis mémorisée ; rapprochement d'un nom et alias ; import sans fichier refusé ; le responsable d'un département lit ses collègues et eux seuls |
@@ -1786,9 +1876,11 @@ vendor/bin/behat --config <dataroot_behat>/behatrun/behat/behat.yml --tags=@mod_
 | `tests/behat/calc.feature` | Un gestionnaire lance un recalcul complet en déclaration, lit le rapport qui attend sa confirmation, confirme, et le recalcul s'applique ; un autre rapport est écarté ; un agent n'atteint pas la page ; un agent ouvre le détail du calcul d'un indicateur de sa synthèse |
 | `tests/payment_test.php` | Paramétrage de paiement 2025-2026 sur fixtures : agent sous son service, au-delà du plafond HC, dérogatoires imputées sur un solde négatif et au-delà, TC été au-delà de 20, circuits pour information hors montant, congés, refus hors bilan ; cohérence lignes retenues = sous_plafond + CongSpe + TC été + dérogatoires + nonverif à 0,01 près ; colonnes déduites du paramétrage ; rôles contrôlés ; comparatif avec la campagne précédente |
 | `tests/annual_extract_test.php` | Extrait annuel HTML autonome (aucune ressource extérieure, contenu déclaré échappé), chiffres identiques à ceux de l'OSE individuel ; logo de l'extrait puis des PDF, SVG admis, fichier non image ignoré ; tableau CNECA en image conforme filigranée au logo, aperçu sans édition avant la mise à disposition, une seule édition par version des chiffres ; archive des enseignants-chercheurs et export « extraits » ; graphiques SVG |
-| `tests/outputs_test.php` | Ventilation CNECA d'un agent fictif couvrant chaque ligne et chaque colonne, sous-totaux, totaux, congés exclus ; « Non classé » et corrections tracées ; édition, code unique, page de vérification muette pour un code inconnu et « modifié » après changement ; PDF CNECA et OSE individuel fidèles à la page ; accès de l'agent à son seul OSE et à son seul tableau, par les pages et par l'adresse des fichiers ; mise à disposition et notifications une fois par version, appel accepté qui rouvre l'agent et retient la clôture ; délai d'appel de 60 jours, appel déposé par le gestionnaire pour le compte de l'agent, rejet, un seul appel par mise à disposition, prolongation motivée, OSE définitif à l'échéance (ni appel, ni prolongation, ni réouverture de la vérification ou de la déclaration, ni republication), clôture refusée puis permise ; fin du délai en jours, en mois à défaut, situation de chaque cas ; extrait et archive CNECA ; export du bilan de 300 agents en tâche ad hoc dans la mémoire par défaut ; tableaux de bord ; charges enregistrées avec le bilan identiques au calcul de chaque agent |
+| `tests/outputs_test.php` | Ventilation CNECA d'un agent fictif couvrant chaque ligne et chaque colonne, sous-totaux, totaux, congés exclus ; « Non classé » et corrections tracées ; édition, code unique, page de vérification muette pour un code inconnu et « modifié » après changement ; PDF CNECA et OSE individuel fidèles à la page ; accès de l'agent à son seul OSE et à son seul tableau, par les pages et par l'adresse des fichiers ; mise à disposition et notifications une fois par version, appel accepté qui rouvre l'agent et retient la clôture ; délai d'appel de 60 jours, appel déposé par le gestionnaire pour le compte de l'agent, rejet, un seul appel par mise à disposition, prolongation motivée, OSE définitif à l'échéance (ni appel, ni prolongation, ni réouverture de la vérification ou de la déclaration, ni republication), clôture refusée puis permise ; fin du délai en jours, en mois à défaut, situation de chaque cas ; extrait et archive CNECA ; export du bilan de 300 agents en tâche ad hoc dans la mémoire par défaut ; tableaux de bord ; charges enregistrées avec le bilan identiques au calcul de chaque agent ; responsable de département : OSE lu après sa mise à disposition, sans congés ni motifs d'arbitrage, pas d'édition conforme, pas de charge « congés » ; une édition conforme par version des chiffres ; export resté en cours au-delà du délai affiché en échec ; mise à disposition en tâche de fond |
 | `tests/behat/outputs.feature` | Un agent ne voit son OSE qu'une fois mis à disposition, le lit et télécharge son PDF ; un gestionnaire consulte le bilan et l'exporte |
-| `tests/activity_test.php` | Formation obligatoire réalisée dans l'OSE individuel ; preuve de l'agent manquante puis versée ; lot S13 en lignes de formation à preuve versée ; deux affectations de mission en deux lignes préremplies avec leurs eqTD ; quotes-parts (eqTD et points C2 au prorata, valeur saisie prioritaire, quote-part refusée hors de ]0 ; 100], somme au-delà de 100 %), RIPEC C2 (plafond le plus élevé des groupes de l'agent, montant plafonné, enveloppe répartie au prorata des points avec report de ce que les plafonds retiennent, reliquat), export RH, quote-part dans la ligne préremplie ; reprise des missions ; instantané des référents sur deux activités `mod_stage`, rejoué sans nouveau lot, enseignant sans fiche signalé ; thèses filtrées par période et état minimal, titre confidentiel non copié ; confidentialité ; services web refusés à un tiers |
+| `tests/council_test.php` | Conseils et membres : intitulé en double (alias, casse) refusé, renommage, statut hors liste et mandat inversé refusés, réinscription sans doublon, suppression journalisée avec ses membres, campagne close ; statut selon l'intitulé ou l'alias et la date, bornes du mandat comprises ; reprise des seuls mandats en cours, rejouée sans doublon ; versement C6 rejoué sans nouveau lot ; préremplissage : réunion S8 sans statut au diviseur des élus dans le mandat et au diviseur par défaut après, membre C6 limité aux séances de son mandat et non compté deux fois avec S7 |
+| `tests/activity_test.php` | Formation obligatoire réalisée dans l'OSE individuel ; preuve de l'agent manquante puis versée ; lot S13 en lignes de formation à preuve versée ; deux affectations de mission en deux lignes préremplies avec leurs eqTD ; quotes-parts (eqTD et points C2 au prorata, valeur saisie prioritaire, quote-part refusée hors de ]0 ; 100], somme au-delà de 100 %), RIPEC C2 (plafond le plus élevé des groupes de l'agent, montant plafonné, enveloppe répartie au prorata des points avec report de ce que les plafonds retiennent, reliquat), export RH, quote-part dans la ligne préremplie ; reprise des missions ; instantané des référents sur deux activités `mod_stage` (faux module de cours et tables temporaires, `tests/fixtures/fakeplugins`), rejoué sans nouveau lot, enseignant sans fiche signalé ; thèses filtrées par période et état minimal, titre confidentiel non copié ; confidentialité ; services web refusés à un tiers |
+| `tests/behat/councils.feature` | Un gestionnaire crée un conseil avec ses autres intitulés, se voit refuser un intitulé en double, inscrit un élu avec son mandat, se voit refuser un mandat inversé, verse au préremplissage ; la suppression d'un conseil passe par une confirmation, annulable, et emporte ses membres |
 | `tests/behat/activities.feature` | Un gestionnaire constitue le catalogue des missions, affecte deux agents (eqTD par défaut et accordé), verse au préremplissage puis rejoue sans nouveau lot ; une mission partagée à 60/40 donne eqTD, points C2 et montant par quote-part, un montant au-delà du plafond G1 est ramené à 18 000 € ; tableaux partagés vides puis onglet des thèses ; un agent ne voit que ses lignes et n'atteint pas les missions |
 
 Les scénarios Behat n'utilisent pas JavaScript, sauf celui marqué `@javascript` dans

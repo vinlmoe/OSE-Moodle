@@ -17,6 +17,7 @@
 namespace mod_ose\local\activity;
 
 use mod_ose\local\campaign_manager;
+use mod_ose\local\journal;
 use mod_ose\local\prefill\run_context;
 
 /**
@@ -89,8 +90,15 @@ class mission_manager {
         global $DB;
 
         campaign_manager::require_not_closed($campaign);
+        $mission = $DB->get_record('ose_mission', ['campaignid' => $campaign->id, 'id' => $missionid], '*', MUST_EXIST);
+        $transaction = $DB->start_delegated_transaction();
+        $assigned = $DB->count_records('ose_mission_agent', ['campaignid' => $campaign->id, 'missionid' => $missionid]);
         $DB->delete_records('ose_mission_agent', ['campaignid' => $campaign->id, 'missionid' => $missionid]);
         $DB->delete_records('ose_mission', ['campaignid' => $campaign->id, 'id' => $missionid]);
+        // La suppression retire des eqTD à des agents : elle est tracée comme toute écriture du référentiel.
+        journal::add($campaign->oseid, $campaign->id, 'mission_deleted', 'mission', $missionid, [
+            'label' => (string) ($mission->label ?? ''), 'assigned' => $assigned]);
+        $transaction->allow_commit();
     }
 
     /**

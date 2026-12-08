@@ -1,0 +1,348 @@
+% Guide de l'agent : lire, corriger et soumettre sa déclaration, lire son OSE validé.
+% Compilation : latexmk -pdf guide-agent.tex (ou pdflatex deux fois).
+\documentclass[11pt,a4paper]{article}
+\newcommand{\titreguide}{Guide de l'agent}
+\newcommand{\versionguide}{1.0}
+\newcommand{\dateguide}{8 décembre 2026}
+\newcommand{\versionose}{0.20.1}
+\usepackage{guide-commun}
+
+\begin{document}
+
+\pagedegarde{Pour les enseignants soumis aux obligations de service}{agent-03-synthese.jpg}
+
+\section*{Historique des versions}
+\begin{tabularx}{\linewidth}{@{}llX@{}}
+  \toprule
+  Version & Date & Modifications \\
+  \midrule
+  1.0 & 8 décembre 2026 & Première version, pour \texttt{mod\_ose} 0.20.1. \\
+  \bottomrule
+\end{tabularx}
+
+\tableofcontents
+\newpage
+
+\section{À qui s'adresse ce guide}
+
+Ce guide s'adresse à vous si vous êtes enseignant soumis aux obligations de service (EC, PRAG,
+PCEA ou AERC). Il explique comment :
+\begin{itemize}
+  \item lire la déclaration que l'établissement a préremplie pour vous ;
+  \item la corriger et la compléter, réalisé et prévisionnel ;
+  \item la soumettre avant l'échéance ;
+  \item répondre à une demande de confirmation du validateur ;
+  \item lire votre OSE individuel validé et votre tableau CNECA ;
+  \item faire appel si un chiffre vous paraît inexact.
+\end{itemize}
+
+Si vous déposez une source ou si vous êtes responsable d'un département, lisez aussi le
+\emph{Guide du chef de service}.
+
+\begin{astuce}
+Les captures de ce guide viennent d'un site de démonstration. Les noms, les départements et les
+chiffres sont fictifs.
+\end{astuce}
+
+\section{Le calendrier d'une campagne}
+
+Une campagne couvre une année universitaire, du 1\textsuperscript{er} septembre au 31 août. Elle
+porte le \emph{réalisé} de l'année et le \emph{prévisionnel} de l'année suivante. Elle passe par
+sept étapes ; votre page d'accueil vous dit toujours où elle en est.
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+  \toprule
+  Étape & Ce que vous faites \\
+  \midrule
+  \statut{Préparation} & Rien : l'établissement règle les barèmes. \\
+  \statut{Collecte des sources} & Rien, sauf si vous déposez une source. \\
+  \statut{Contrôle} & Rien : l'établissement prépare votre déclaration. \\
+  \statut{Déclaration} & Vous vérifiez, corrigez, complétez et soumettez. \\
+  \statut{Vérification} & Vous répondez aux demandes de confirmation. \\
+  \statut{Validée} & Vous lisez votre OSE individuel ; vous pouvez faire appel. \\
+  \statut{Clôturée} & Vous consultez l'historique. \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Ouvrir l'activité}
+
+\begin{enumerate}
+  \item Ouvrez le cours de votre établissement dans Moodle.
+  \item Cliquez sur l'activité \chemin{Obligations de service}.
+\end{enumerate}
+
+Vous arrivez sur la page \chemin{Ma déclaration}. Pendant la collecte des sources, elle vous dit
+que votre déclaration préremplie vous sera envoyée ensuite (figure~\ref{fig:agent-01-accueil-collecte.jpg}).
+
+\capture{agent-01-accueil-collecte.jpg}{Page d'accueil pendant la collecte des sources.}
+
+La page montre aussi \og Ma situation \fg{} : votre statut, votre département et votre quotité.
+Si l'un d'eux est faux, écrivez au gestionnaire : ces données viennent de la RH et vous ne
+pouvez pas les modifier.
+
+\subsection*{Un cours mal attribué ?}
+
+Si un cours qui est le vôtre est attribué à un collègue, ou l'inverse :
+\begin{enumerate}
+  \item Cliquez sur \bouton{Proposer une correction}.
+  \item Désignez la ligne en cause et le collègue concerné.
+  \item Envoyez la proposition.
+\end{enumerate}
+Le collègue concerné confirme ; en cas de désaccord, le gestionnaire arbitre.
+
+\section{Lire sa déclaration préremplie}
+
+Quand l'établissement publie les déclarations, vous recevez ce courriel :
+
+\begin{courriel}{\var{campaign} : votre déclaration préremplie est à vérifier avant le \var{duedate}}
+Bonjour \var{firstname},\par\medskip
+Votre déclaration de services pour \var{campaign} est préremplie (\var{count} lignes) à partir
+des sources de l'établissement. Elle est à vérifier et à compléter avant le \var{duedate} :
+\var{url}\par\medskip
+À savoir :\par
+-- la synthèse n'est pas modifiable : elle se recalcule à partir de vos lignes ;\par
+-- seules les rubriques sont à vérifier et à compléter ;\par
+-- les formations, expertises et publications n'ouvrent pas droit à des OSE ;\par
+-- un dépôt dans les délais conditionne le paiement des heures complémentaires.\par\medskip
+Cordialement
+\end{courriel}
+
+Votre page d'accueil indique alors la date de publication et le nombre de lignes
+(figure~\ref{fig:agent-02-accueil-declaration.jpg}).
+
+\capture{agent-02-accueil-declaration.jpg}{La déclaration préremplie est publiée.}
+
+\begin{enumerate}
+  \item Cliquez sur \bouton{Ouvrir ma déclaration}.
+\end{enumerate}
+
+La déclaration s'ouvre sur sa \chemin{Synthèse} (figure~\ref{fig:agent-03-synthese.jpg}) :
+\begin{itemize}
+  \item en tête, l'état de votre déclaration, l'échéance et ce qui reste à faire ;
+  \item puis un onglet par rubrique, avec le nombre de lignes à confirmer ;
+  \item puis vos indicateurs : obligation de service, plafond d'heures complémentaires, totaux
+  réalisés et prévisionnels ;
+  \item enfin, le décompte des heures par rubrique et par contexte.
+\end{itemize}
+
+\capture{agent-03-synthese.jpg}{La synthèse de la déclaration.}
+
+\begin{attention}
+Vous ne saisissez jamais un eqTD. Le module le recalcule à chaque enregistrement, à partir des
+heures, du type d'heure et des barèmes de la campagne. Si un eqTD vous paraît faux, corrigez la
+valeur de base de la ligne (heures, type, contexte), pas le résultat.
+\end{attention}
+
+\section{Corriger une rubrique}
+
+\begin{enumerate}
+  \item Cliquez sur l'onglet d'une rubrique, par exemple \chemin{Heures d'enseignement}.
+  \item Parcourez les lignes de la grille (figure~\ref{fig:agent-04-enseignement.jpg}).
+  \item Corrigez une cellule fausse : heures, type d'heure, contexte de décompte, réalisé.
+  \item Écrivez dans \chemin{Commentaire} la raison de chaque changement.
+  \item Cliquez sur \bouton{Enregistrer}.
+\end{enumerate}
+
+\capture{agent-04-enseignement.jpg}{La rubrique « Heures d'enseignement ».}
+
+Les colonnes marquées d'un astérisque sont obligatoires. Le filtre \chemin{État} montre les
+lignes \statut{À confirmer}, \statut{Incomplètes}, \statut{Modifiées} ou \statut{Ajoutées par
+l'agent}.
+
+\begin{astuce}
+L'enregistrement porte sur la page affichée. Si la rubrique tient sur plusieurs pages,
+enregistrez avant de changer de page.
+\end{astuce}
+
+\subsection*{Les lignes « A confirmer »}
+
+Une ligne \statut{A confirmer} n'entre dans aucun total réalisé. Pour chacune :
+\begin{enumerate}
+  \item Choisissez \og Oui \fg{}, \og Non \fg{} ou \og Par un autre enseignant \fg{} dans la colonne
+  \chemin{Réalisé} (\chemin{Présence} pour une réunion).
+  \item Ajoutez un commentaire si vous changez la valeur préremplie.
+  \item Cliquez sur \bouton{Enregistrer}.
+\end{enumerate}
+
+\begin{attention}
+Vous ne pouvez pas soumettre tant qu'il reste une ligne à confirmer ou incomplète. Le compteur
+\og Reste à faire \fg{}, en haut de la page, vous le rappelle.
+\end{attention}
+
+\subsection*{Travailler dans un tableur}
+
+\begin{enumerate}
+  \item Cliquez sur \bouton{Exporter (xlsx)}.
+  \item Corrigez le classeur sans changer les identifiants de ligne.
+  \item Cliquez sur \bouton{Importer (xlsx)} et choisissez le fichier.
+  \item Lisez l'aperçu, puis confirmez.
+\end{enumerate}
+Rien n'est écrit avant votre confirmation.
+
+\section{Ajouter une ligne}
+
+Ajoutez ce que l'établissement n'a pas repris : un jury, un encadrement, une visite.
+\begin{enumerate}
+  \item Ouvrez la rubrique concernée.
+  \item Cliquez sur \bouton{Ajouter une ligne}.
+  \item Remplissez le formulaire (figure~\ref{fig:agent-05-ajouter.jpg}).
+  \item Dites dans \chemin{Commentaire} d'où vient l'activité.
+  \item Cliquez sur \bouton{Enregistrer}.
+\end{enumerate}
+
+\capture{agent-05-ajouter.jpg}{Ajouter une ligne d'encadrement.}
+
+La ligne est marquée \statut{Ajoutée par l'agent}. Le validateur la vérifiera.
+
+\section{Le prévisionnel de l'année suivante}
+
+Chaque ligne a une colonne \chemin{Prévisionnel}. Elle dit si l'activité sera reconduite l'an
+prochain.
+\begin{enumerate}
+  \item Choisissez \og Oui \fg{} pour une activité reconduite.
+  \item Choisissez \og Pas cette année \fg{} pour une activité arrêtée.
+  \item Pour une activité nouvelle l'an prochain, cliquez sur \bouton{Ajouter une ligne du seul
+  prévisionnel}.
+\end{enumerate}
+Les totaux prévisionnels figurent dans la colonne \og Prévisionnel de l'an prochain \fg{} de la
+synthèse.
+
+\section{Le dossier permanent}
+
+Vos formations suivies, vos expertises et vos publications n'ouvrent pas droit à des OSE. Elles
+se déclarent dans le \chemin{Dossier permanent}, à tout moment de l'année, et sont gardées d'une
+campagne à l'autre (figure~\ref{fig:agent-07-dossier-permanent.jpg}).
+\begin{enumerate}
+  \item Cliquez sur \bouton{Dossier permanent}.
+  \item Cliquez sur \bouton{Déclarer} sous la section voulue.
+  \item Remplissez le formulaire, puis enregistrez.
+\end{enumerate}
+
+\capture{agent-07-dossier-permanent.jpg}{Le dossier permanent.}
+
+\section{Soumettre sa déclaration}
+
+\begin{enumerate}
+  \item Vérifiez que \og Reste à faire \fg{} indique 0 ligne à confirmer et 0 ligne incomplète.
+  \item Cliquez sur \bouton{Soumettre ma déclaration}.
+  \item Cochez \og J'atteste sur l'honneur l'exactitude de cette déclaration \fg{}.
+  \item Cliquez sur \bouton{Soumettre}.
+\end{enumerate}
+
+La déclaration passe à l'état \statut{Soumise} (figure~\ref{fig:agent-06-soumise.jpg}) et vous
+recevez un accusé de réception :
+
+\begin{courriel}{\var{campaign} : déclaration reçue}
+Bonjour \var{firstname},\par\medskip
+Nous avons bien reçu votre déclaration de services pour \var{campaign} (\var{count} lignes).
+Vous pouvez la rappeler pour la modifier jusqu'au \var{duedate} :
+\var{url}\par\medskip
+Cordialement
+\end{courriel}
+
+\capture{agent-06-soumise.jpg}{Une déclaration soumise.}
+
+Pour la modifier avant l'échéance, cliquez sur \bouton{Rappeler ma déclaration}, corrigez, puis
+soumettez de nouveau.
+
+\begin{attention}
+Après l'échéance, la déclaration est fermée. Une déclaration non soumise est traitée sur la base
+de l'initiale préremplie : vos corrections non soumises ne sont pas prises en compte.
+\end{attention}
+
+\section{Répondre à une demande de confirmation}
+
+Pendant la vérification, le validateur peut vous demander de confirmer une ligne. Vous recevez
+ce courriel :
+
+\begin{courriel}{\var{campaign} : une ligne de la déclaration de \var{agent} à confirmer}
+Bonjour \var{firstname},\par\medskip
+Le validateur vous demande de confirmer une ligne de la déclaration de \var{agent} pour
+\var{campaign} :\par
+\var{question}\par\medskip
+Répondez dans Moodle (Confirmé, Refusé ou À modifier) :\par
+\var{url}\par\medskip
+Cordialement
+\end{courriel}
+
+Un bandeau le rappelle sur votre page d'accueil (figure~\ref{fig:agent-08-accueil-verification.jpg}).
+
+\capture{agent-08-accueil-verification.jpg}{Une demande de confirmation attend votre réponse.}
+
+\begin{enumerate}
+  \item Cliquez sur \bouton{Répondre}.
+  \item Lisez la question et comparez les valeurs initiale, déclarée et validée
+  (figure~\ref{fig:agent-09-repondre-confirmation.jpg}).
+  \item Choisissez \og Confirmé \fg{}, \og Refusé \fg{} ou \og À modifier \fg{}.
+  \item Écrivez un commentaire ; il est obligatoire, sauf pour « Confirmé ».
+  \item Envoyez la réponse.
+\end{enumerate}
+
+\capture{agent-09-repondre-confirmation.jpg}{Répondre à une demande de confirmation.}
+
+\section{Lire son OSE individuel}
+
+Quand votre déclaration est validée, l'établissement met votre OSE individuel à disposition.
+Vous recevez ce courriel :
+
+\begin{courriel}{\var{campaign} : votre OSE individuel validé}
+Bonjour \var{firstname},\par\medskip
+Votre OSE individuel de la campagne \var{campaign} est validé et consultable :\par
+\var{url}\par\medskip
+\var{retained} eqTD retenues pour une obligation de \var{obligation}, soit \var{topay} heqTD à
+payer.\par\medskip
+Vous pouvez faire appel dans Moodle jusqu'au \var{claimdue} ; au-delà, l'OSE est définitif.
+\end{courriel}
+
+\begin{enumerate}
+  \item Cliquez sur \bouton{Mon OSE}.
+  \item Lisez les heures retenues, l'obligation de service et les heures à payer
+  (figure~\ref{fig:agent-10-ose-individuel.jpg}).
+  \item Cliquez sur \bouton{Télécharger le PDF} pour garder une copie.
+\end{enumerate}
+
+\capture{agent-10-ose-individuel.jpg}{L'OSE individuel validé.}
+
+La section \og Détail du calcul \fg{} montre chaque étape, du réalisé aux heures payées. Chaque
+graphique est suivi du tableau de ses valeurs (\bouton{Afficher les données du graphique}).
+
+\subsection*{Le tableau CNECA}
+
+Si vous êtes enseignant-chercheur, cliquez sur \bouton{Tableau CNECA}. Le tableau ventile votre
+activité par niveau (licence, master, doctorat, formation continue) ; il rappelle celui de
+l'année précédente (figure~\ref{fig:agent-11-cneca.jpg}).
+\begin{enumerate}
+  \item Cliquez sur \bouton{Éditer le tableau conforme (PDF)}.
+  \item Joignez ce PDF à votre dossier CNECA.
+\end{enumerate}
+
+\capture{agent-11-cneca.jpg}{Le tableau CNECA.}
+
+\begin{astuce}
+Chaque édition porte un code de vérification. Quiconque le saisit sur la page de vérification
+voit si le tableau est authentique et si ses chiffres ont changé depuis.
+\end{astuce}
+
+\section{Faire appel}
+
+Si un chiffre de votre OSE vous paraît inexact, faites appel avant la date indiquée.
+\begin{enumerate}
+  \item Ouvrez \bouton{Mon OSE}.
+  \item Cliquez sur \bouton{Faire appel}.
+  \item Expliquez ce qui vous paraît inexact (figure~\ref{fig:agent-12-appel.jpg}).
+  \item Envoyez l'appel.
+\end{enumerate}
+
+\capture{agent-12-appel.jpg}{Faire appel.}
+
+Le gestionnaire vous répond dans le même fil. S'il accepte l'appel, votre vérification est
+rouverte et un nouvel OSE vous est remis.
+
+\begin{attention}
+Un seul appel est possible par OSE mis à disposition. Après la date limite, l'OSE est
+définitif.
+\end{attention}
+
+\end{document}

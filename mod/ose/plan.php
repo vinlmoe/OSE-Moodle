@@ -31,6 +31,7 @@ use mod_ose\local\declaration\line_rules;
 use mod_ose\local\plan\plan_manager;
 use mod_ose\local\plan\plan_options;
 use mod_ose\local\prefill\settings;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -64,7 +65,11 @@ if (!$own && !$director && !has_capability('mod/ose:managecampaign', $context)) 
 }
 
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$pageurl = new moodle_url('/mod/ose/plan.php', $params + ($own && !$agentid ? [] : ['agentid' => $agent->id]));
+// Le bouton « Retour » ramène à la page appelante (liste filtrée du suivi) ; les actions de la
+// page y restent, car on y décide ligne après ligne.
+$returnurl = ose_get_returnurl(new moodle_url('/mod/ose/plan_admin.php', $params));
+$pageurl = new moodle_url('/mod/ose/plan.php', $params + ($own && !$agentid ? [] : ['agentid' => $agent->id,
+    'returnurl' => $returnurl->out_as_local_url(false)]));
 $title = $own ? get_string('planmine', 'mod_ose') : get_string('planof', 'mod_ose', s($agent->firstname . ' ' . $agent->lastname));
 $PAGE->set_url($pageurl);
 $PAGE->set_title(format_string($ose->name) . ' - ' . $title);
@@ -176,6 +181,12 @@ $showeqtd = $options['showeqtd'] || !$own;
 $total = 0.0;
 $pending = 0;
 $addable = [];
+$states = ['' => get_string('all')];
+$linestates = [plan_manager::LINE_ADMIN, plan_manager::LINE_PENDING, plan_manager::LINE_VALIDATED, plan_manager::LINE_REJECTED];
+foreach ($linestates as $state) {
+    $states[$state] = get_string('planline_' . $state, 'mod_ose');
+}
+$index = 0;
 foreach ($settings->rubrics() as $rubricid => $rubric) {
     if ($editable && plan_manager::allowed($campaign, 'add', $rubricid)) {
         $addable[$rubricid] = format_string($rubric['label']);
@@ -184,40 +195,77 @@ foreach ($settings->rubrics() as $rubricid => $rubric) {
     if (!$rows) {
         continue;
     }
+    $index++;
     $fields = plan_manager::fields($rules, $rubricid);
     echo $OUTPUT->heading(format_string($rubric['label']), 3);
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable table-sm';
-    $table->head = array_map(static function (array $field): string {
-        return format_string($field['label']);
-    }, $fields);
-    if ($showeqtd) {
-        $table->head[] = get_string('prefilleqtd', 'mod_ose');
+    $columns = [];
+    foreach ($fields as $field) {
+        // Texte brut : les intitulés de colonnes sont échappés par le gabarit.
+        $columns['f_' . $field['id']] = format_string($field['label'], true, ['escape' => false]);
     }
-    $table->head = array_merge($table->head, [get_string('status'), get_string('actions')]);
+    if ($showeqtd) {
+        $columns['eqtd'] = get_string('prefilleqtd', 'mod_ose');
+    }
+    $columns['state'] = get_string('status');
+    $columns['actions'] = ['label' => get_string('actions'), 'sortable' => false];
+    // Une liste par rubrique sur la même page : chacune a son préfixe de paramètres.
+    $list = new data_list($pageurl, $columns, [
+        'prefix' => 'r' . $index,
+        'class' => 'table-sm',
+        'caption' => format_string($rubric['label'], true, ['escape' => false]),
+        'selects' => ['state' => ['label' => get_string('status'), 'options' => $states]],
+    ]);
     foreach ($rows as $line) {
         $data = (array) json_decode((string) $line->data, true);
-        $cells = [];
-        foreach ($fields as $field) {
-            $value = s((string) ($data[$field['id']] ?? ''));
-            $cells[] = $line->deleted ? html_writer::tag('del', $value) : $value;
-        }
         $eqtd = plan_manager::eqtd($rules, $rubricid, $data, $agent);
         $counted = !$line->deleted && in_array($line->state, [plan_manager::LINE_ADMIN, plan_manager::LINE_VALIDATED,
             plan_manager::LINE_PENDING], true);
+        // Le total et le compte des lignes à décider portent sur toutes les lignes, pas sur la page affichée.
         if ($eqtd !== null && $counted) {
             $total += $eqtd;
         }
-        if ($showeqtd) {
-            $cells[] = $eqtd === null ? '–' : format_float($eqtd, 2);
+        if ($decidable && $line->state === plan_manager::LINE_PENDING) {
+            $pending++;
         }
-        $cells[] = plan_line_status($line);
+        $sort = ['eqtd' => $eqtd ?? -INF, 'state' => $states[$line->state] ?? (string) $line->state];
+        $search = [];
+        foreach ($fields as $field) {
+            $value = (string) ($data[$field['id']] ?? '');
+            $sort['f_' . $field['id']] = is_numeric($value) ? (float) $value : $value;
+            $search[] = $value;
+        }
+        $entry = (object) ['line' => $line, 'data' => $data, 'eqtd' => $eqtd];
+        $list->add($entry, $sort, implode(' ', $search), ['state' => (string) $line->state]);
+    }
+    $listreturn = $list->returnurl();
+    $list->cells(static function (stdClass $entry) use (
+        $fields,
+        $showeqtd,
+        $editable,
+        $decidable,
+        $campaign,
+        $rubricid,
+        $params,
+        $pageurl,
+        $listreturn
+    ): array {
+        $line = $entry->line;
+        $cells = [];
+        foreach ($fields as $field) {
+            $value = s((string) ($entry->data[$field['id']] ?? ''));
+            $cells['f_' . $field['id']] = $line->deleted ? html_writer::tag('del', $value) : $value;
+        }
+        if ($showeqtd) {
+            $cells['eqtd'] = $entry->eqtd === null ? '–' : format_float($entry->eqtd, 2);
+        }
+        $cells['state'] = plan_line_status($line);
         $actions = '';
         if ($editable) {
             $links = [];
             $canedit = plan_manager::allowed($campaign, 'edit', $rubricid, $line);
             if ($canedit && !$line->deleted && $line->state !== plan_manager::LINE_REJECTED) {
-                $links[get_string('edit')] = new moodle_url('/mod/ose/plan_line.php', $params + ['lineid' => $line->id]);
+                $links[get_string('edit')] = new moodle_url('/mod/ose/plan_line.php', $params + ['lineid' => $line->id,
+                    'returnurl' => $listreturn]);
             }
             $actions .= ose_render_actions($links, 'btn btn-sm btn-secondary mr-1 mb-1');
             if ($line->deleted || ($line->origin === plan_manager::ORIGIN_ADMIN && $line->state !== plan_manager::LINE_ADMIN)) {
@@ -227,7 +275,6 @@ foreach ($settings->rubrics() as $rubricid => $rubric) {
             }
         }
         if ($decidable && $line->state === plan_manager::LINE_PENDING) {
-            $pending++;
             $actions .= plan_post_button($pageurl, 'accept', $line->id, get_string('planaccept', 'mod_ose'), 'btn-success');
             $actions .= html_writer::start_tag('form', ['method' => 'post', 'action' => $pageurl->out(false),
                 'class' => 'form-inline d-inline-flex mb-1']);
@@ -241,9 +288,10 @@ foreach ($settings->rubrics() as $rubricid => $rubric) {
                 'class' => 'btn btn-sm btn-outline-danger']);
             $actions .= html_writer::end_tag('form');
         }
-        $table->data[] = array_merge($cells, [$actions]);
-    }
-    echo html_writer::div(html_writer::table($table), 'table-responsive', ['tabindex' => 0, 'role' => 'region',
+        $cells['actions'] = $actions;
+        return $cells;
+    });
+    echo html_writer::div($list->out($OUTPUT), 'table-responsive', ['tabindex' => 0, 'role' => 'region',
         'aria-label' => format_string($rubric['label'])]);
 }
 if (!$lines) {
@@ -256,7 +304,7 @@ if (!$lines) {
 if ($addable) {
     $html = html_writer::start_tag('form', ['method' => 'get', 'action' => (new moodle_url('/mod/ose/plan_line.php'))->out(false),
         'class' => 'form-inline mb-3']);
-    foreach ($params as $name => $value) {
+    foreach ($params + ['returnurl' => $pageurl->out_as_local_url(false)] as $name => $value) {
         $html .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => $name, 'value' => $value]);
     }
     if (count($addable) > 1) {
@@ -292,7 +340,7 @@ if ($decidable) {
 }
 if (!$own) {
     $buttons .= ose_render_actions(
-        [get_string('back') => new moodle_url('/mod/ose/plan_admin.php', $params)],
+        [get_string('back') => $returnurl],
         'btn btn-secondary mr-1 mb-1'
     );
 }

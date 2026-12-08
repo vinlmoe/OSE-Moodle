@@ -25,6 +25,7 @@ namespace mod_ose;
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers    ::ose_state_label
  * @covers    ::ose_forecast_label
+ * @covers    \mod_ose\local\journal
  */
 final class lang_test extends \advanced_testcase {
     /**
@@ -74,6 +75,30 @@ final class lang_test extends \advanced_testcase {
         foreach (\mod_ose\local\campaign_manager::FORECAST_STATES as $state) {
             $this->assertNotSame('', ose_forecast_label($state));
             $this->assertTrue($manager->string_exists('forecast_' . $state . '_desc', 'mod_ose'));
+        }
+    }
+
+    /**
+     * Chaque action écrite dans le journal a son libellé : la page Journal l'affiche en clair, et
+     * non sous son identifiant technique (régression : les actions de la vérification n'en avaient pas).
+     */
+    public function test_every_journal_action_is_labelled(): void {
+        global $CFG;
+
+        $en = $this->strings('en');
+        $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($CFG->dirroot . '/mod/ose'));
+        $actions = [];
+        foreach ($files as $file) {
+            if ($file->getExtension() !== 'php' || strpos($file->getPathname(), '/tests/') !== false) {
+                continue;
+            }
+            // Le troisième argument de journal::add, quand c'est un littéral complet (sans concaténation).
+            preg_match_all("/journal::add\\([^;',]*,[^;',]*,\\s*'([a-z_]+)'\\s*,/s", file_get_contents($file->getPathname()), $m);
+            $actions = array_merge($actions, $m[1]);
+        }
+        $this->assertNotEmpty($actions);
+        foreach (array_unique($actions) as $action) {
+            $this->assertArrayHasKey('action_' . $action, $en, $action);
         }
     }
 }

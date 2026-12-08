@@ -37,6 +37,7 @@ use mod_ose\local\declaration\line_editor;
 use mod_ose\local\declaration\line_presenter;
 use mod_ose\local\declaration\line_rules;
 use mod_ose\local\declaration\line_store;
+use mod_ose\output\data_list;
 use mod_ose\output\list_filters;
 
 $id = required_param('id', PARAM_INT);
@@ -155,12 +156,12 @@ foreach ($bystatus as $rubricid => $rubriccounts) {
         }
     }
 }
-echo declaration_view::header($cm, $campaign, $access, $declaration, $counts);
+echo declaration_view::header($cm, $campaign, $access, $declaration, $counts, $pageurl);
 // Un document réimporté après la publication n'a rien changé à la déclaration : l'agent décide.
 $sourcechanges = \mod_ose\local\prefill\source_changes::pending_count((int) $campaign->id, (int) $agent->id);
 if ($sourcechanges) {
     $changesurl = new moodle_url('/mod/ose/line_changes.php', ['id' => $cm->id, 'campaignid' => $campaign->id]
-        + ($access->own ? [] : ['agentid' => $agent->id]));
+        + ($access->own ? [] : ['agentid' => $agent->id]) + ['returnurl' => $pageurl->out_as_local_url(false)]);
     $bannerkey = $access->own ? 'linechanges_banner' : 'linechanges_bannerreader';
     $openlink = html_writer::link($changesurl, get_string('linechanges_open', 'mod_ose'), ['class' => 'btn btn-sm btn-primary']);
     echo $OUTPUT->notification(get_string($bannerkey, 'mod_ose', $sourcechanges) . ' ' . $openlink, 'warning', false);
@@ -174,7 +175,7 @@ if ($tab === declaration_view::TAB_SUMMARY) {
     $sensitive = agent_manager::can_view_sensitive($context, $agent, (int) $USER->id);
     $detail = new moodle_url('/mod/ose/declaration_calc.php', ['id' => $cm->id, 'campaignid' => $campaign->id]
         + ($access->own ? [] : ['agentid' => $agent->id]));
-    echo $OUTPUT->render_from_template('mod_ose/declaration_summary', declaration_view::summary($access, $sensitive, $detail));
+    echo $OUTPUT->render(new \mod_ose\output\declaration_summary($access, $sensitive, $detail));
     // Arbitrages du validateur, dans l'OSE individuel de l'agent.
     $arbitrations = array_filter(
         \mod_ose\local\verification\arbitration_manager::register((int) $campaign->id, (int) $agent->id),
@@ -184,21 +185,60 @@ if ($tab === declaration_view::TAB_SUMMARY) {
     );
     if ($arbitrations) {
         $vtools = \mod_ose\local\verification\verification_manager::tools((int) $campaign->id);
-        $table = new html_table();
-        $table->attributes['class'] = 'generaltable ose-agent-arbitrations';
-        $table->caption = get_string('arbitrationsofagent', 'mod_ose');
-        $table->head = [get_string('verifref', 'mod_ose'), get_string('arbitrationtype', 'mod_ose'),
-            get_string('arbitrationmodule', 'mod_ose'), get_string('arbitrationtitle', 'mod_ose'),
-            get_string('verifeqtd', 'mod_ose'), get_string('verifcircuit', 'mod_ose'), get_string('verifreason', 'mod_ose'),
-            get_string('date')];
+        $types = [];
         foreach ($arbitrations as $arbitration) {
-            $table->data[] = [s($arbitration->ref), get_string('arbitrationtype_' . $arbitration->type, 'mod_ose'),
-                s($arbitration->module), s($arbitration->title),
-                \mod_ose\local\verification\verification_view::number($arbitration->eqtd),
-                \mod_ose\local\verification\verification_view::circuit_label($vtools, (string) $arbitration->circuit),
-                s($arbitration->reason), userdate($arbitration->timecreated)];
+            $types[$arbitration->type] = get_string('arbitrationtype_' . $arbitration->type, 'mod_ose');
         }
-        echo html_writer::table($table);
+        // Préfixe propre : les paramètres sans préfixe sont ceux de la grille des rubriques.
+        $list = new data_list(new moodle_url('/mod/ose/declaration.php', $base + ['tab' => $tab]), [
+            'ref' => get_string('verifref', 'mod_ose'),
+            'type' => get_string('arbitrationtype', 'mod_ose'),
+            'module' => get_string('arbitrationmodule', 'mod_ose'),
+            'title' => get_string('arbitrationtitle', 'mod_ose'),
+            'eqtd' => get_string('verifeqtd', 'mod_ose'),
+            'circuit' => get_string('verifcircuit', 'mod_ose'),
+            'reason' => get_string('verifreason', 'mod_ose'),
+            'date' => get_string('date'),
+        ], [
+            'prefix' => 'arb',
+            'class' => 'ose-agent-arbitrations',
+            'caption' => get_string('arbitrationsofagent', 'mod_ose'),
+            'selects' => [
+                'type' => ['label' => get_string('arbitrationtype', 'mod_ose'),
+                    'options' => ['' => get_string('arbitrationtypeall', 'mod_ose')] + $types],
+            ],
+        ]);
+        foreach ($arbitrations as $arbitration) {
+            $circuit = \mod_ose\local\verification\verification_view::circuit_label($vtools, (string) $arbitration->circuit);
+            $list->add($arbitration, [
+                'ref' => (string) $arbitration->ref,
+                'type' => $types[$arbitration->type],
+                'module' => (string) $arbitration->module,
+                'title' => (string) $arbitration->title,
+                'eqtd' => $arbitration->eqtd !== null ? (float) $arbitration->eqtd : -INF,
+                'circuit' => $circuit,
+                'reason' => (string) $arbitration->reason,
+                'date' => (int) $arbitration->timecreated,
+            ], implode(' ', [$arbitration->ref, $arbitration->module, $arbitration->title, $arbitration->reason]), [
+                'type' => $arbitration->type,
+            ]);
+        }
+        $list->cells(static function ($arbitration) use ($vtools, $types): array {
+            return [
+                'ref' => s($arbitration->ref),
+                'type' => $types[$arbitration->type],
+                'module' => s($arbitration->module),
+                'title' => s($arbitration->title),
+                'eqtd' => \mod_ose\local\verification\verification_view::number($arbitration->eqtd),
+                'circuit' => \mod_ose\local\verification\verification_view::circuit_label(
+                    $vtools,
+                    (string) $arbitration->circuit
+                ),
+                'reason' => s($arbitration->reason),
+                'date' => userdate($arbitration->timecreated),
+            ];
+        });
+        echo $list->out($OUTPUT);
     }
     echo $OUTPUT->footer();
     die();
@@ -218,27 +258,54 @@ if ($tab === declaration_view::TAB_TODO) {
         $inparams + ['campaignid' => $campaign->id, 'agentid' => $agent->id],
         'rubric, ref'
     );
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('lineref', 'mod_ose'), get_string('rubric', 'mod_ose'), get_string('linestate', 'mod_ose'),
-        get_string('actions')];
+    $todo = [];
+    $rubrics = [];
     foreach ($lines as $line) {
         $rubric = $settings->rubric((string) $line->rubric);
         if (!$rubric || in_array($line->rubric, $access->hidden, true)) {
             continue;
         }
-        $table->data[] = [
-            s($line->ref),
-            html_writer::link(new moodle_url('/mod/ose/declaration.php', $base + ['tab' => $line->rubric,
-                'filter' => $line->status]), format_string($rubric['label'])),
-            $OUTPUT->render_from_template('mod_ose/declaration_line_state', $presenter->state($line, $agent)),
-            ose_render_actions([get_string('linedetails', 'mod_ose') => new moodle_url(
+        // Texte brut : les libellés des listes déroulantes sont échappés par le gabarit.
+        $rubrics[$line->rubric] = format_string($rubric['label'], true, ['escape' => false]);
+        $todo[] = $line;
+    }
+    if (!$todo) {
+        echo $OUTPUT->notification(get_string('todonone', 'mod_ose'), 'success');
+        echo $OUTPUT->footer();
+        die();
+    }
+    $list = new data_list(new moodle_url('/mod/ose/declaration.php', $base + ['tab' => $tab, 'filter' => $filter]), [
+        'ref' => get_string('lineref', 'mod_ose'),
+        'rubric' => get_string('rubric', 'mod_ose'),
+        'state' => get_string('linestate', 'mod_ose'),
+        'actions' => ['label' => get_string('actions'), 'sortable' => false],
+    ], [
+        'search' => get_string('gridsearch', 'mod_ose'),
+        'selects' => [
+            'rubric' => ['label' => get_string('rubric', 'mod_ose'), 'options' => ['' => get_string('all')] + $rubrics],
+        ],
+    ]);
+    foreach ($todo as $line) {
+        $list->add($line, [
+            'ref' => (string) $line->ref,
+            'rubric' => $rubrics[$line->rubric],
+            'state' => get_string('gridfilter_' . $line->status, 'mod_ose'),
+        ], $line->ref . ' ' . $rubrics[$line->rubric], ['rubric' => (string) $line->rubric]);
+    }
+    $listreturn = $list->returnurl();
+    $list->cells(static function ($line) use ($base, $rubrics, $presenter, $agent, $listreturn, $OUTPUT): array {
+        return [
+            'ref' => s($line->ref),
+            'rubric' => html_writer::link(new moodle_url('/mod/ose/declaration.php', $base + ['tab' => $line->rubric,
+                'filter' => $line->status]), s($rubrics[$line->rubric])),
+            'state' => $OUTPUT->render(new \mod_ose\output\declaration_line_state($presenter, $line, $agent)),
+            'actions' => ose_render_actions([get_string('linedetails', 'mod_ose') => new moodle_url(
                 '/mod/ose/declaration_line.php',
-                $base + ['lineid' => $line->id, 'returnurl' => $returnurl]
+                $base + ['lineid' => $line->id, 'returnurl' => $listreturn]
             )]),
         ];
-    }
-    echo $table->data ? html_writer::table($table) : $OUTPUT->notification(get_string('todonone', 'mod_ose'), 'success');
+    });
+    echo $list->out($OUTPUT);
     echo $OUTPUT->footer();
     die();
 }
@@ -252,7 +319,7 @@ if (!$rules->counts_for_service($rubricid)) {
 $permanent = \mod_ose\local\record\record_manager::is_permanent($settings, $rubricid);
 if ($permanent) {
     // Dossier permanent : les entrées de l'année, déclarées à tout moment et gardées d'une année sur l'autre.
-    echo ose_record_summary($cm, $campaign, $access, $rubricid);
+    echo \mod_ose\output\record_summary::html($cm, $campaign, $access, $rubricid);
 }
 if ($mode === declaration_manager::MODE_FORECAST && !$permanent) {
     echo $OUTPUT->notification(get_string('declarationforecastonly', 'mod_ose'), 'info', false);
@@ -334,21 +401,15 @@ echo html_writer::tag('p', get_string('gridcount', 'mod_ose', (object) ['shown' 
     'all' => count($all)]), ['class' => 'small text-muted']);
 echo $OUTPUT->paging_bar($total, $page, $perpage, new moodle_url('/mod/ose/declaration.php', $listparams));
 if ($rows) {
-    $hidden = [];
-    foreach ($listparams + ['page' => $page, 'sesskey' => sesskey()] as $name => $value) {
-        $hidden[] = ['name' => $name, 'value' => $value];
-    }
-    echo $OUTPUT->render_from_template('mod_ose/declaration_grid', [
-        'formurl' => (new moodle_url('/mod/ose/declaration.php'))->out(false),
-        'hidden' => $hidden,
-        'editable' => $editable,
-        'refheader' => ose_sort_header($sorturl, 'ref', get_string('lineref', 'mod_ose'), $sort, $dir),
-        'eqtdheader' => ose_sort_header($sorturl, 'eqtd', get_string('eqtd', 'mod_ose'), $sort, $dir),
-        'columns' => $columns,
-        'rows' => $rows,
-        'colspan' => count($columns) + 4,
-        'cmid' => $cm->id,
-    ]);
+    echo $OUTPUT->render(new \mod_ose\output\declaration_grid(
+        $listparams + ['page' => $page, 'sesskey' => sesskey()],
+        $editable,
+        ose_sort_header($sorturl, 'ref', get_string('lineref', 'mod_ose'), $sort, $dir),
+        ose_sort_header($sorturl, 'eqtd', get_string('eqtd', 'mod_ose'), $sort, $dir),
+        $columns,
+        $rows,
+        (int) $cm->id
+    ));
     if ($editable) {
         $PAGE->requires->js_call_amd('mod_ose/declaration_grid', 'init', ['[data-ose-declaration-grid]']);
     }

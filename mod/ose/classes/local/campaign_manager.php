@@ -446,6 +446,9 @@ class campaign_manager {
                 \mod_ose\local\verification\verification_manager::queue((int) $campaign->id);
             } else if ($isstate && $from === self::STATE_VERIFICATION && $to === self::STATE_DECLARATION) {
                 \mod_ose\local\declaration\declaration_manager::reopen_all($campaign);
+            } else if ($isstate && $to === self::STATE_CLOTUREE) {
+                // Un recalcul en attente de confirmation ne pourra plus l'être : il est écarté.
+                \mod_ose\local\calc\recalc_manager::discard_pending((int) $campaign->id);
             }
             $transaction->allow_commit();
         } finally {

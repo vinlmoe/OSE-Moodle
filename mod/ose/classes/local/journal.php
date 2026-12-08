@@ -26,6 +26,18 @@ namespace mod_ose\local;
  */
 class journal {
     /**
+     * Colonnes de tri permises : clé => expressions SQL. Une ligne sans acteur ou sans campagne
+     * (tâche système, action hors campagne) vaut une chaîne vide, jamais NULL : elle se trie au
+     * même endroit sous PostgreSQL et sous MariaDB.
+     */
+    const SORTS = [
+        'date' => ['l.timecreated'],
+        'actor' => ["COALESCE(u.lastname, '')", "COALESCE(u.firstname, '')"],
+        'campaign' => ["COALESCE(c.label, '')"],
+        'action' => ['l.action'],
+    ];
+
+    /**
      * Ajoute une ligne au journal.
      *
      * @param int $oseid Instance du module.
@@ -76,20 +88,41 @@ class journal {
     }
 
     /**
-     * Lignes du journal d'une instance, la plus récente en tête.
+     * Lignes du journal d'une instance, la plus récente en tête par défaut.
      *
      * @param int $oseid Instance du module.
      * @param int $campaignid Campagne, 0 pour toutes.
      * @param string $search Texte recherché dans l'action.
      * @param int $limitfrom Première ligne.
      * @param int $limitnum Nombre de lignes.
+     * @param string $sort Colonne de tri, parmi les clés de SORTS ; une autre valeur trie par date.
+     * @param string $dir ASC ou DESC.
      * @return \stdClass[]
      */
-    public static function get(int $oseid, int $campaignid = 0, string $search = '', int $limitfrom = 0, int $limitnum = 0): array {
+    public static function get(
+        int $oseid,
+        int $campaignid = 0,
+        string $search = '',
+        int $limitfrom = 0,
+        int $limitnum = 0,
+        string $sort = 'date',
+        string $dir = 'DESC'
+    ): array {
         global $DB;
 
-        [$where, $params] = self::filter_sql($oseid, $campaignid, $search);
-        return $DB->get_records_select('ose_log', $where, $params, 'timecreated DESC, id DESC', '*', $limitfrom, $limitnum);
+        [$where, $params] = self::filter_sql($oseid, $campaignid, $search, 'l.');
+        $dir = strtoupper($dir) === 'ASC' ? 'ASC' : 'DESC';
+        $order = [];
+        // L'identifiant départage les lignes égales, dans le sens demandé.
+        foreach (array_merge(self::SORTS[$sort] ?? self::SORTS['date'], ['l.id']) as $expression) {
+            $order[] = $expression . ' ' . $dir;
+        }
+        return $DB->get_records_sql("SELECT l.*
+                                       FROM {ose_log} l
+                                  LEFT JOIN {user} u ON u.id = l.userid
+                                  LEFT JOIN {ose_campaign} c ON c.id = l.campaignid
+                                      WHERE $where
+                                   ORDER BY " . implode(', ', $order), $params, $limitfrom, $limitnum);
     }
 
     /**
@@ -98,19 +131,21 @@ class journal {
      * @param int $oseid Instance du module.
      * @param int $campaignid Campagne, 0 pour toutes.
      * @param string $search Texte recherché dans l'action.
+     * @param string $alias Préfixe des colonnes (« l. » dans une jointure).
      * @return array [clause, paramètres].
      */
-    private static function filter_sql(int $oseid, int $campaignid, string $search): array {
+    private static function filter_sql(int $oseid, int $campaignid, string $search, string $alias = ''): array {
         global $DB;
 
-        $where = 'oseid = :oseid';
+        $where = $alias . 'oseid = :oseid';
         $params = ['oseid' => $oseid];
         if ($campaignid) {
-            $where .= ' AND campaignid = :campaignid';
+            $where .= ' AND ' . $alias . 'campaignid = :campaignid';
             $params['campaignid'] = $campaignid;
         }
         if ($search !== '') {
-            $where .= ' AND ' . $DB->sql_like('action', ':search', false);
+            // Ni la casse ni les accents ne comptent, quelle que soit la collation de la base.
+            $where .= ' AND ' . $DB->sql_like($alias . 'action', ':search', false, false);
             $params['search'] = '%' . $DB->sql_like_escape($search) . '%';
         }
         return [$where, $params];

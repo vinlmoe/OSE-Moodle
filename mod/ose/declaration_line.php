@@ -34,6 +34,7 @@ use mod_ose\local\declaration\declaration_view;
 use mod_ose\local\declaration\line_editor;
 use mod_ose\local\declaration\line_presenter;
 use mod_ose\local\declaration\line_rules;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -168,12 +169,12 @@ $pendingchange = ['lineid' => $line->id, 'state' => \mod_ose\local\prefill\sourc
 if ($DB->record_exists('ose_line_change', $pendingchange)) {
     // La source a changé depuis la publication : la ligne garde les valeurs de l'agent tant qu'il n'a pas décidé.
     echo $OUTPUT->notification(get_string('linechange_online', 'mod_ose') . ' ' . html_writer::link(
-        new moodle_url('/mod/ose/line_changes.php', $base),
+        new moodle_url('/mod/ose/line_changes.php', $base + ['returnurl' => $pageurl->out_as_local_url(false)]),
         get_string('linechanges_open', 'mod_ose')
     ), 'warning', false);
 }
 $presenter = (new line_presenter($rules))->with_proofs((int) $context->id);
-echo $OUTPUT->render_from_template('mod_ose/declaration_line_state', $presenter->state($line, $agent));
+echo $OUTPUT->render(new \mod_ose\output\declaration_line_state($presenter, $line, $agent));
 if (!$rules->counts_for_service((string) $line->rubric)) {
     echo $OUTPUT->notification(get_string('rubricnoose', 'mod_ose'), 'info', false);
 }
@@ -199,7 +200,7 @@ echo html_writer::div(html_writer::table($table), 'table-responsive');
 // Trace du calcul.
 echo $OUTPUT->heading(get_string('linetrace', 'mod_ose'), 3);
 $trace = $settings->trace((string) $line->rubric, $current, $agent);
-echo $trace ? ose_render_calc_trace($trace)
+echo $trace ? $OUTPUT->render(new \mod_ose\output\calc_trace($trace))
     : html_writer::tag('p', get_string('linenotrace', 'mod_ose'), ['class' => 'text-muted']);
 
 if ($form) {
@@ -222,29 +223,57 @@ if ($proofhtml !== '') {
 $history = $DB->get_records('ose_line_history', ['lineid' => $line->id], 'timecreated DESC, id DESC');
 if ($history) {
     echo $OUTPUT->heading(get_string('linehistory', 'mod_ose'), 3);
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('date'), get_string('linehistoryaction', 'mod_ose'), get_string('linehistorychanges', 'mod_ose'),
-        get_string('eqtd', 'mod_ose')];
+    $actions = [];
+    foreach ($history as $entry) {
+        $actions[$entry->action] = get_string('linehistory_' . $entry->action, 'mod_ose');
+    }
+    $list = new data_list($pageurl, [
+        'date' => get_string('date'),
+        'action' => get_string('linehistoryaction', 'mod_ose'),
+        'changes' => get_string('linehistorychanges', 'mod_ose'),
+        'eqtd' => get_string('eqtd', 'mod_ose'),
+    ], [
+        // Préfixe propre : la page porte aussi les paramètres des formulaires de la ligne.
+        'prefix' => 'h',
+        'sort' => 'date',
+        'dir' => 'DESC',
+        'caption' => get_string('linehistory', 'mod_ose'),
+        'selects' => [
+            'action' => ['label' => get_string('linehistoryaction', 'mod_ose'),
+                'options' => ['' => get_string('all')] + $actions],
+        ],
+    ]);
     foreach ($history as $entry) {
         $before = (array) json_decode((string) $entry->olddata, true);
         $after = (array) json_decode((string) $entry->newdata, true);
         $changes = [];
+        $plain = [];
         foreach ($rubric['fields'] as $field) {
             $old = (string) ($before[$field['id']] ?? '');
             $new = (string) ($after[$field['id']] ?? '');
             if ($old !== $new && $entry->action === 'update') {
                 $changes[] = get_string('linehistorychange', 'mod_ose', (object) ['field' => format_string($field['label']),
                     'old' => s($old), 'new' => s($new)]);
+                $plain[] = $field['label'] . ' ' . $old . ' ' . $new;
             }
         }
-        $table->data[] = [
-            userdate((int) $entry->timecreated),
-            get_string('linehistory_' . $entry->action, 'mod_ose'),
-            $changes ? html_writer::alist($changes) : '',
-            line_presenter::eqtd($entry->neweqtd),
-        ];
+        $label = $actions[$entry->action];
+        $entry->changes = $changes;
+        $list->add($entry, [
+            'date' => (int) $entry->timecreated,
+            'action' => $label,
+            'changes' => implode(' ', $plain),
+            'eqtd' => $entry->neweqtd !== null ? (float) $entry->neweqtd : -INF,
+        ], $label . ' ' . implode(' ', $plain), ['action' => $entry->action]);
     }
-    echo html_writer::table($table);
+    $list->cells(static function ($entry): array {
+        return [
+            'date' => userdate((int) $entry->timecreated),
+            'action' => get_string('linehistory_' . $entry->action, 'mod_ose'),
+            'changes' => $entry->changes ? html_writer::alist($entry->changes) : '',
+            'eqtd' => line_presenter::eqtd($entry->neweqtd),
+        ];
+    });
+    echo $list->out($OUTPUT);
 }
 echo $OUTPUT->footer();

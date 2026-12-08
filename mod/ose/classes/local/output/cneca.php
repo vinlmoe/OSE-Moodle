@@ -276,7 +276,25 @@ class cneca {
     }
 
     /**
+     * Qui peut éditer le tableau conforme d'un agent : l'agent lui-même et le validateur. Le
+     * responsable de département et la direction le lisent, mais une édition certifiée engage
+     * l'établissement : elle ne se crée pas à leur nom.
+     *
+     * @param \context_module $context Contexte de l'activité.
+     * @param \stdClass $agent Agent.
+     * @param int $userid Utilisateur.
+     * @return bool
+     */
+    public static function can_issue(\context_module $context, \stdClass $agent, int $userid): bool {
+        return individual::is_own($agent, $userid) || has_capability('mod/ose:verify', $context, $userid);
+    }
+
+    /**
      * Édite le tableau conforme d'un agent : code de vérification, empreinte et PDF conservé.
+     *
+     * Une seule édition par version des chiffres : si une édition de même empreinte existe
+     * avec son PDF, c'est elle qui est rendue. Cliquer deux fois, relancer une archive après
+     * une panne ou ouvrir l'extrait ne multiplie pas les codes de vérification en circulation.
      *
      * @param \stdClass $campaign Campagne.
      * @param \stdClass $agent Agent.
@@ -284,22 +302,45 @@ class cneca {
      * @return \stdClass Édition.
      */
     public static function issue(\stdClass $campaign, \stdClass $agent, int $userid): \stdClass {
-        global $DB;
-
         $table = self::for_agent($agent);
-        do {
-            $token = bin2hex(random_bytes(16));
-        } while ($DB->record_exists('ose_cneca_edition', ['token' => $token]));
-        $edition = (object) ['campaignid' => $campaign->id, 'agentid' => $agent->id, 'token' => $token,
-            'hash' => self::hash($table), 'userid' => $userid, 'timecreated' => time()];
-        $edition->id = $DB->insert_record('ose_cneca_edition', $edition);
-        $pdf = new \mod_ose\pdf\cneca_pdf($campaign, $agent, $table, $edition);
+        $hash = self::hash($table);
         $context = campaign_manager::context((int) $campaign->oseid);
-        get_file_storage()->create_file_from_string([
-            'contextid' => $context->id, 'component' => 'mod_ose', 'filearea' => self::AREA, 'itemid' => $edition->id,
-            'filepath' => '/', 'filename' => self::filename($campaign, $agent), 'userid' => $userid,
-        ], $pdf->render_string());
-        verification_manager::trigger(\mod_ose\event\cneca_issued::class, $campaign, (int) $agent->id, (int) $edition->id);
+        [$edition, $new] = \mod_ose\local\atomic::locked('mod_ose_cneca', 'ose_cneca_' . $agent->id, function () use (
+            $campaign,
+            $agent,
+            $userid,
+            $table,
+            $hash,
+            $context
+        ): array {
+            global $DB;
+
+            $storage = get_file_storage();
+            $existing = $DB->get_records('ose_cneca_edition', ['campaignid' => $campaign->id, 'agentid' => $agent->id,
+                'hash' => $hash], 'timecreated DESC, id DESC', '*', 0, 1);
+            if ($existing) {
+                $edition = reset($existing);
+                $name = self::filename($campaign, $agent);
+                if ($storage->file_exists($context->id, 'mod_ose', self::AREA, $edition->id, '/', $name)) {
+                    return [$edition, false];
+                }
+            }
+            do {
+                $token = bin2hex(random_bytes(16));
+            } while ($DB->record_exists('ose_cneca_edition', ['token' => $token]));
+            $edition = (object) ['campaignid' => $campaign->id, 'agentid' => $agent->id, 'token' => $token,
+                'hash' => $hash, 'userid' => $userid, 'timecreated' => time()];
+            $edition->id = $DB->insert_record('ose_cneca_edition', $edition);
+            $pdf = new \mod_ose\pdf\cneca_pdf($campaign, $agent, $table, $edition);
+            $storage->create_file_from_string([
+                'contextid' => $context->id, 'component' => 'mod_ose', 'filearea' => self::AREA, 'itemid' => $edition->id,
+                'filepath' => '/', 'filename' => self::filename($campaign, $agent), 'userid' => $userid,
+            ], $pdf->render_string());
+            return [$edition, true];
+        });
+        if ($new) {
+            verification_manager::trigger(\mod_ose\event\cneca_issued::class, $campaign, (int) $agent->id, (int) $edition->id);
+        }
         return $edition;
     }
 
@@ -374,6 +415,7 @@ class cneca {
     ): \stdClass {
         global $DB;
 
+        campaign_manager::require_not_closed($campaign);
         if (trim($reason) === '') {
             throw new \moodle_exception('error:reasonrequired', 'mod_ose');
         }

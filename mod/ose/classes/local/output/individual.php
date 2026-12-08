@@ -145,9 +145,9 @@ class individual {
     }
 
     /**
-     * Un utilisateur peut-il lire l'OSE individuel (et le tableau CNECA) d'un agent ? L'agent
-     * lui-même une fois l'OSE mis à disposition ; sinon le validateur, qui lit tout, ou le
-     * responsable du département de l'agent.
+     * Un utilisateur peut-il lire l'OSE individuel (et le tableau CNECA) d'un agent ? Le
+     * validateur et la direction, qui lisent tout ; l'agent lui-même et le responsable de son
+     * département, une fois l'OSE mis à disposition.
      *
      * @param \context_module $context Contexte de l'activité.
      * @param \stdClass $agent Agent.
@@ -158,13 +158,16 @@ class individual {
         if (!has_capability('mod/ose:view', $context, $userid)) {
             return false;
         }
-        if (self::is_own($agent, $userid)) {
-            return self::published((int) $agent->campaignid, (int) $agent->id) !== null;
-        }
         if (has_capability('mod/ose:verify', $context, $userid) || has_capability('mod/ose:viewall', $context, $userid)) {
             return true;
         }
-        return $agent->deptid && responsibility::can_view_department($context, (int) $agent->deptid, $userid);
+        // L'agent et son responsable de département ne lisent l'OSE qu'une fois mis à
+        // disposition : le responsable ne découvre pas les chiffres d'un collègue avant lui.
+        $published = self::published((int) $agent->campaignid, (int) $agent->id) !== null;
+        if (self::is_own($agent, $userid)) {
+            return $published;
+        }
+        return $published && $agent->deptid && responsibility::can_view_department($context, (int) $agent->deptid, $userid);
     }
 
     /**
@@ -260,6 +263,9 @@ class individual {
         if (!in_array($campaign->state, self::STATES, true)) {
             throw new \moodle_exception('error:individualstate', 'mod_ose');
         }
+        // Une campagne clôturée est en lecture seule : une mise à disposition y ouvrirait un
+        // délai d'appel qu'aucune décision ne pourrait plus clore.
+        campaign_manager::require_not_closed($campaign);
         $settings = new settings((int) $campaign->id);
         $calculator = new campaign_calculator($settings);
         $count = 0;
@@ -271,22 +277,41 @@ class individual {
             $output = agent_output::compute($calculator, $agent);
             $figures = self::figures($output);
             $hash = self::hash($figures);
-            if ($DB->record_exists('ose_individual', ['campaignid' => $campaign->id, 'agentid' => $agent->id, 'hash' => $hash])) {
-                continue;
-            }
-            $now = time();
-            $record = (object) ['campaignid' => $campaign->id, 'agentid' => $agent->id, 'hash' => $hash,
-                'figures' => json_encode($figures), 'userid' => $userid, 'timepublished' => $now,
-                'claimdue' => claim_manager::due($settings, $now)];
-            $record->id = $DB->insert_record('ose_individual', $record);
-            if ($agent->userid) {
-                mailer::queue($campaign, mailer::TYPE_INDIVIDUAL, 0, (int) $agent->userid, (int) $record->id);
-            }
-            if ($agent->deptid) {
-                $heads = $DB->get_fieldset_select('ose_dept_head', 'userid', 'deptid = :deptid', ['deptid' => $agent->deptid]);
-                foreach ($heads as $headid) {
-                    mailer::queue($campaign, mailer::TYPE_INDIVIDUALCOPY, 0, (int) $headid, (int) $record->id);
+            // La mise à disposition et ses courriels s'écrivent ensemble, sous le verrou de
+            // l'agent : un double envoi ou une panne entre les deux ne laisse ni OSE sans courriel,
+            // ni deux mises à disposition des mêmes chiffres.
+            $record = \mod_ose\local\declaration\declaration_manager::locked((int) $agent->id, function () use (
+                $campaign,
+                $agent,
+                $settings,
+                $figures,
+                $hash,
+                $userid
+            ): ?\stdClass {
+                global $DB;
+
+                $key = ['campaignid' => $campaign->id, 'agentid' => $agent->id, 'hash' => $hash];
+                if ($DB->record_exists('ose_individual', $key)) {
+                    return null;
                 }
+                $now = time();
+                $record = (object) ['campaignid' => $campaign->id, 'agentid' => $agent->id, 'hash' => $hash,
+                    'figures' => json_encode($figures), 'userid' => $userid, 'timepublished' => $now,
+                    'claimdue' => claim_manager::due($settings, $now)];
+                $record->id = $DB->insert_record('ose_individual', $record);
+                if ($agent->userid) {
+                    mailer::queue($campaign, mailer::TYPE_INDIVIDUAL, 0, (int) $agent->userid, (int) $record->id);
+                }
+                if ($agent->deptid) {
+                    $heads = $DB->get_fieldset_select('ose_dept_head', 'userid', 'deptid = :deptid', ['deptid' => $agent->deptid]);
+                    foreach ($heads as $headid) {
+                        mailer::queue($campaign, mailer::TYPE_INDIVIDUALCOPY, 0, (int) $headid, (int) $record->id);
+                    }
+                }
+                return $record;
+            });
+            if (!$record) {
+                continue;
             }
             verification_manager::trigger(
                 \mod_ose\event\individual_published::class,
@@ -336,9 +361,10 @@ class individual {
      *
      * @param agent_output $output Jeu validé.
      * @param \stdClass $campaign Campagne.
+     * @param bool $sensitive Le lecteur a droit aux congés et arrêts (sinon ils sont omis).
      * @return array nature, type, month (libellé => decimal), module (module => [heures, eqTD]).
      */
-    public static function breakdowns(agent_output $output, \stdClass $campaign): array {
+    public static function breakdowns(agent_output $output, \stdClass $campaign, bool $sensitive = true): array {
         $settings = $output->settings;
         $result = ['nature' => [], 'type' => [], 'month' => [], 'module' => []];
         $months = [];
@@ -355,6 +381,9 @@ class individual {
         $datefield = $settings->text('champ_date');
         $modulefield = $settings->text('champ_module');
         foreach ($output->retained() as $line) {
+            if (!$sensitive && self::is_leave($line)) {
+                continue;
+            }
             $add($result['nature'], self::nature($settings, $line), $line->eqtd);
             $type = $typefield !== '' ? (string) ($line->data[$typefield] ?? '') : '';
             $add($result['type'], $type !== '' ? $type : get_string('individualnotype', 'mod_ose'), $line->eqtd);
@@ -370,12 +399,23 @@ class individual {
                 $result['module'][$module] = [$current[0]->add($hours ?? decimal::zero()), $current[1]->add($line->eqtd)];
             }
         }
-        $leave = decimal::of((string) ($output->seen->leaveeqtd ?? '')) ?? null;
+        $leave = $sensitive ? decimal::of((string) ($output->seen->leaveeqtd ?? '')) : null;
         if ($leave !== null && !$leave->is_zero()) {
             $add($result['nature'], get_string('individualleave', 'mod_ose'), $leave);
         }
         ksort($result['module']);
         return $result;
+    }
+
+    /**
+     * La ligne retenue est-elle un congé spécial ou un arrêt (colonne des congés) ? Ces lignes
+     * disent une absence, souvent de santé : seuls l'agent, le validateur et la RH les lisent.
+     *
+     * @param \stdClass $line Ligne retenue.
+     * @return bool
+     */
+    public static function is_leave(\stdClass $line): bool {
+        return ($line->column ?? '') === vocabulary::BILAN_LEAVE;
     }
 
     /**

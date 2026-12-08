@@ -30,6 +30,7 @@ use mod_ose\local\campaign_manager;
 use mod_ose\local\responsibility;
 use mod_ose\local\source\batch_manager;
 use mod_ose\local\source\sourcedef_manager;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -48,7 +49,23 @@ if (!$sourcedefs) {
 }
 
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$PAGE->set_url('/mod/ose/deposits.php', $params);
+$statusoptions = ['' => get_string('all')];
+foreach (['missing', 'late', 'submitted', 'checked', 'accepted', 'rejected'] as $option) {
+    $statusoptions[$option] = get_string('sourcestatus_' . $option, 'mod_ose');
+}
+// Pas de tri par défaut : la liste garde l'ordre des échéances calculé plus bas.
+$list = new data_list(new moodle_url('/mod/ose/deposits.php', $params), [
+    'source' => get_string('source', 'mod_ose'),
+    'duedate' => get_string('sourceduedate', 'mod_ose'),
+    'status' => get_string('status'),
+    'actions' => ['label' => get_string('actions'), 'sortable' => false],
+], [
+    'search' => get_string('source', 'mod_ose'),
+    'selects' => [
+        'status' => ['label' => get_string('status'), 'options' => $statusoptions],
+    ],
+]);
+$PAGE->set_url($list->url());
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('navdeposits', 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
@@ -72,17 +89,25 @@ uasort($sourcedefs, static function (stdClass $a, stdClass $b): int {
 });
 $current = batch_manager::current_for(array_keys($sourcedefs));
 
-$table = new html_table();
-$table->attributes['class'] = 'generaltable';
-$table->head = [get_string('source', 'mod_ose'), get_string('sourceduedate', 'mod_ose'), get_string('status'),
-    get_string('actions')];
 foreach ($sourcedefs as $sourcedef) {
     $self = sourcedef_manager::is_self($sourcedef);
     $batch = $self ? batch_manager::current_own((int) $sourcedef->id, (int) $USER->id) : ($current[$sourcedef->id] ?? null);
     $status = sourcedef_manager::status($sourcedef, $batch);
-    $depositurl = new moodle_url($self ? '/mod/ose/deposit_grid.php' : '/mod/ose/deposit.php', $params + [
-        'sourcedefid' => $sourcedef->id]);
-    $reporturl = $batch ? new moodle_url('/mod/ose/batch.php', $params + ['batchid' => $batch->id]) : null;
+    $list->add((object) ['sourcedef' => $sourcedef, 'self' => $self, 'batch' => $batch, 'status' => $status], [
+        'source' => format_string($sourcedef->title),
+        // Les sources sans échéance ferment la liste, comme dans l'ordre par défaut.
+        'duedate' => $sourcedef->duedate ? (int) $sourcedef->duedate : PHP_INT_MAX,
+        'status' => $statusoptions[$status] ?? $status,
+    ], $sourcedef->title . ' ' . $sourcedef->sourcetype, ['status' => $status]);
+}
+$listreturn = $list->returnurl();
+$list->cells(static function (stdClass $row) use ($params, $open, $listreturn): array {
+    $sourcedef = $row->sourcedef;
+    $batch = $row->batch;
+    $back = ['returnurl' => $listreturn];
+    $depositurl = new moodle_url($row->self ? '/mod/ose/deposit_grid.php' : '/mod/ose/deposit.php', $params + [
+        'sourcedefid' => $sourcedef->id] + $back);
+    $reporturl = $batch ? new moodle_url('/mod/ose/batch.php', $params + ['batchid' => $batch->id] + $back) : null;
     // Une seule action principale par ligne, selon l'état.
     $actions = [];
     $more = [];
@@ -94,22 +119,22 @@ foreach ($sourcedefs as $sourcedef) {
         $actions[get_string('depositreport', 'mod_ose')] = $reporturl;
         if ($open && !in_array($sourcedef->sourcetype, \mod_ose\local\source\source_type::connector_codes(), true)) {
             $more[get_string('depositeditgrid', 'mod_ose')] = new moodle_url('/mod/ose/deposit_grid.php', $params + [
-                'sourcedefid' => $sourcedef->id]);
+                'sourcedefid' => $sourcedef->id] + $back);
         }
     }
-    $table->data[] = [
-        format_string($sourcedef->title) . html_writer::empty_tag('br')
+    return [
+        'source' => format_string($sourcedef->title) . html_writer::empty_tag('br')
             . html_writer::span(
                 s($sourcedef->sourcetype) . ($sourcedef->mandatory ? '' : ' - ' . get_string('sourceoptional', 'mod_ose'))
-                    . ($self ? ' - ' . get_string('sourceselfdeposit', 'mod_ose') : ''),
+                    . ($row->self ? ' - ' . get_string('sourceselfdeposit', 'mod_ose') : ''),
                 'text-muted small'
             ),
-        $sourcedef->duedate ? ose_format_date($sourcedef->duedate) : '–',
-        ose_source_status_badge($status),
-        ose_render_actions($actions, 'btn btn-sm btn-primary mr-1 mb-1')
+        'duedate' => $sourcedef->duedate ? ose_format_date($sourcedef->duedate) : '–',
+        'status' => ose_source_status_badge($row->status),
+        'actions' => ose_render_actions($actions, 'btn btn-sm btn-primary mr-1 mb-1')
             . ($more ? ose_render_actions($more, 'btn btn-sm btn-secondary mr-1 mb-1') : ''),
     ];
-}
-echo html_writer::table($table);
+});
+echo $list->out($OUTPUT);
 
 echo $OUTPUT->footer();

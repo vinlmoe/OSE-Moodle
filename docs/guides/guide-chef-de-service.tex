@@ -1,0 +1,300 @@
+% Guide du chef de service et du responsable de département : déposer une source, lire le
+% rapport d'analyse, corriger un dépôt rejeté, suivre son département.
+% Compilation : latexmk -pdf guide-chef-de-service.tex (ou pdflatex deux fois).
+\documentclass[11pt,a4paper]{article}
+\newcommand{\titreguide}{Guide du chef de service}
+\newcommand{\versionguide}{1.0}
+\newcommand{\dateguide}{8 décembre 2026}
+\newcommand{\versionose}{0.20.1}
+\usepackage{guide-commun}
+
+\begin{document}
+
+\pagedegarde{Pour les déposants de sources et les responsables de département}{chef-05-rapport.jpg}
+
+\section*{Historique des versions}
+\begin{tabularx}{\linewidth}{@{}llX@{}}
+  \toprule
+  Version & Date & Modifications \\
+  \midrule
+  1.0 & 8 décembre 2026 & Première version, pour \texttt{mod\_ose} 0.20.1. \\
+  \bottomrule
+\end{tabularx}
+
+\tableofcontents
+\newpage
+
+\section{À qui s'adresse ce guide}
+
+Ce guide s'adresse à vous si l'établissement vous a confié l'une de ces responsabilités :
+\begin{itemize}
+  \item \emph{déposant d'une source} : vous fournissez, pour votre service, un relevé que
+  l'emploi du temps ne contient pas (cours hors emploi du temps, planning clinique, réunions
+  de département\dots) ;
+  \item \emph{responsable de département} : vous suivez les déclarations des agents de votre
+  département.
+\end{itemize}
+
+Ces responsabilités s'ajoutent à votre propre déclaration : pour celle-ci, lisez le
+\emph{Guide de l'agent}. Elles vous sont attribuées par le gestionnaire, dans l'administration
+du module. Si une source ou un département vous manque, écrivez-lui.
+
+\begin{astuce}
+Les captures de ce guide viennent d'un site de démonstration. Les noms, les départements et les
+chiffres sont fictifs.
+\end{astuce}
+
+\section{Votre page d'accueil}
+
+\begin{enumerate}
+  \item Ouvrez l'activité \chemin{Obligations de service} de votre cours.
+\end{enumerate}
+
+L'encadré \og Mes responsabilités \fg{} vous dit combien de sources vous avez à déposer et de
+quels départements vous êtes responsable (figure~\ref{fig:chef-01-accueil.jpg}). La barre de
+boutons vous donne deux pages de plus qu'aux autres agents : \chemin{Mes dépôts} et
+\chemin{Mon département}.
+
+\capture{chef-01-accueil.jpg}{La page d'accueil d'un déposant responsable de département.}
+
+\section{Déposer une source}
+
+\subsection{Le courriel d'ouverture}
+
+À l'ouverture de la collecte, vous recevez ce courriel :
+
+\begin{courriel}{\var{campaign} : la collecte des sources est ouverte}
+Bonjour \var{firstname},\par\medskip
+La collecte des sources de la campagne \var{campaign} est ouverte. Vous êtes chargé(e) de
+déposer :\par
+\var{sources}\par\medskip
+Vos dépôts : \var{url}
+\end{courriel}
+
+Si une source n'est pas déposée à l'approche de l'échéance, un rappel part automatiquement :
+
+\begin{courriel}{\var{campaign} : « \var{source} » est attendue pour le \var{duedate}}
+Bonjour \var{firstname},\par\medskip
+La source « \var{source} » de la campagne \var{campaign} n'a pas encore été déposée. Son
+échéance est le \var{duedate}.\par\medskip
+Vos dépôts : \var{url}
+\end{courriel}
+
+\subsection{Vos dépôts}
+
+\begin{enumerate}
+  \item Cliquez sur \bouton{Mes dépôts}.
+\end{enumerate}
+
+La page liste vos sources, leur échéance et leur état (figure~\ref{fig:chef-02-mes-depots.jpg}).
+
+\capture{chef-02-mes-depots.jpg}{La page « Mes dépôts ».}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+  \toprule
+  État & Signification \\
+  \midrule
+  \statut{À déposer} & Rien n'a encore été déposé. \\
+  \statut{En retard} & L'échéance est passée et rien n'a été déposé. \\
+  \statut{Déposé, analyse en cours} & Le module lit votre fichier. \\
+  \statut{À contrôler} & L'analyse est faite ; le gestionnaire va contrôler le dépôt. \\
+  \statut{Accepté} & Le dépôt est retenu : ses lignes iront au préremplissage. \\
+  \statut{Rejeté} & Le gestionnaire vous demande une correction. \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Déposer un fichier}
+
+\begin{enumerate}
+  \item Sur la ligne de la source, cliquez sur \bouton{Déposer}.
+  \item Lisez les colonnes attendues ; celles marquées d'un astérisque sont obligatoires
+  (figure~\ref{fig:chef-03-deposer.jpg}).
+  \item Cliquez sur \bouton{Télécharger le gabarit} si vous n'avez pas encore de fichier.
+  \item Remplissez le gabarit, une ligne par activité.
+  \item Glissez le fichier dans \chemin{Fichier (xlsx ou csv)}.
+  \item Ajoutez, si besoin, des pièces jointes (PDF, images) dans \chemin{Pièces jointes}.
+  \item Enregistrez le dépôt.
+\end{enumerate}
+
+\capture{chef-03-deposer.jpg}{Déposer une source : colonnes attendues et fichier.}
+
+\begin{astuce}
+Les intitulés de colonnes sont reconnus dans n'importe quel ordre, avec ou sans accents ni
+majuscules. Seule la première feuille du classeur est lue ; les lignes vides sont ignorées.
+Vous pouvez aussi coller le contenu dans \chemin{Ou contenu collé}.
+\end{astuce}
+
+\subsection{Saisir en ligne}
+
+Pour quelques lignes, la saisie en ligne évite le tableur.
+\begin{enumerate}
+  \item Cliquez sur \bouton{Saisir ou corriger en ligne}.
+  \item Remplissez une ligne de la grille par activité (figure~\ref{fig:chef-04-saisie-en-ligne.jpg}).
+  \item Cochez \chemin{Recopier} pour reprendre la ligne du dessus.
+  \item Cochez \chemin{Supprimer} pour retirer une ligne.
+  \item Cliquez sur \bouton{Ajouter des lignes} s'il en manque.
+  \item Cliquez sur \bouton{Enregistrer et vérifier}.
+  \item Relisez, puis cliquez sur \bouton{Déposer}.
+\end{enumerate}
+
+Rien n'est déposé avant \bouton{Déposer} ; le dépôt précédent reste consultable.
+
+\capture{chef-04-saisie-en-ligne.jpg}{La grille de saisie en ligne.}
+
+\section{Lire le rapport d'analyse}
+
+Après chaque dépôt, le module analyse les lignes. Pour lire le résultat :
+\begin{enumerate}
+  \item Dans \chemin{Mes dépôts}, cliquez sur \bouton{Voir le rapport}.
+\end{enumerate}
+
+Le rapport commence par ses compteurs : lignes lues, lignes produites, anomalies, noms à
+rapprocher (figure~\ref{fig:chef-05-rapport.jpg}). Il liste ensuite les lignes à examiner, avec
+la raison de chacune.
+
+\capture{chef-05-rapport.jpg}{Le rapport d'analyse d'un dépôt.}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+  \toprule
+  Statut d'une ligne & Ce qu'il faut faire \\
+  \midrule
+  \statut{Sans anomalie} & Rien. \\
+  \statut{Anomalie} & Corriger la ligne : un champ obligatoire manque ou une valeur est
+  illisible. \\
+  \statut{Nom à rapprocher} & Rien : le gestionnaire relie le nom à un agent. \\
+  \statut{Hors périmètre} & Vérifier : la personne n'est pas un agent de la campagne. \\
+  \statut{Ignorée} & Rien : la ligne n'est pas reprise. \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{astuce}
+Un nom écrit autrement que dans la liste des agents (\og Perrin N. \fg{} pour Nora Perrin) part
+dans la file des noms à rapprocher. Le gestionnaire le relie une fois ; le module s'en souvient
+pour les dépôts suivants.
+\end{astuce}
+
+\section{Corriger un dépôt rejeté}
+
+Quand le gestionnaire rejette un dépôt, vous recevez ce courriel :
+
+\begin{courriel}{\var{campaign} : votre dépôt « \var{source} » est à corriger}
+Bonjour \var{firstname},\par\medskip
+Votre dépôt « \var{source} » a été rejeté. Motif :\par
+\var{reason}\par\medskip
+Le rapport d'analyse et le dépôt d'une version corrigée : \var{url}
+\end{courriel}
+
+Dans \chemin{Mes dépôts}, la source porte l'état \statut{Rejeté} (figure~\ref{fig:chef-06-depot-rejete.jpg}).
+
+\capture{chef-06-depot-rejete.jpg}{Un dépôt rejeté.}
+
+\begin{enumerate}
+  \item Cliquez sur \bouton{Corriger}.
+  \item Lisez le motif du rejet, en tête du rapport (figure~\ref{fig:chef-07-rapport-rejet.jpg}).
+  \item Repérez les lignes en \statut{Anomalie} et leur raison.
+  \item Corrigez votre fichier, puis cliquez sur \bouton{Déposer un fichier corrigé}.
+  \item Ou bien cliquez sur \bouton{Corriger ou compléter en ligne} et corrigez dans la grille.
+\end{enumerate}
+
+\capture{chef-07-rapport-rejet.jpg}{Le rapport d'un dépôt rejeté, avec son motif.}
+
+Le nouveau dépôt repasse par l'analyse puis par le contrôle du gestionnaire. Quand il est
+accepté, vous recevez ce courriel :
+
+\begin{courriel}{\var{campaign} : votre dépôt « \var{source} » est accepté}
+Bonjour \var{firstname},\par\medskip
+Votre dépôt « \var{source} » a été accepté. Merci.\par\medskip
+Son rapport d'analyse : \var{url}
+\end{courriel}
+
+\begin{attention}
+Une fois la collecte fermée, vous ne pouvez plus déposer. Une ligne oubliée devra alors être
+ajoutée par l'agent lui-même dans sa déclaration.
+\end{attention}
+
+\subsection*{Réattribuer des lignes}
+
+Si une ligne de votre source est attribuée au mauvais agent :
+\begin{enumerate}
+  \item Cliquez sur \bouton{Réattribuer des lignes}.
+  \item Cochez les lignes en cause.
+  \item Choisissez l'agent qui les a faites.
+  \item Confirmez.
+\end{enumerate}
+
+\section{Suivre son département}
+
+\begin{enumerate}
+  \item Cliquez sur \bouton{Mon département}.
+\end{enumerate}
+
+La page montre deux tableaux (figure~\ref{fig:chef-08-departement.jpg}) :
+\begin{itemize}
+  \item \chemin{Déclarations} : l'état de la déclaration de chaque agent, et ce qui lui reste à
+  confirmer ou à compléter ;
+  \item \chemin{Agents} : le statut, le corps et la quotité de chacun.
+\end{itemize}
+
+\capture{chef-08-departement.jpg}{La page « Mon département » pendant la déclaration.}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+  \toprule
+  État de la déclaration & Signification \\
+  \midrule
+  \statut{Non publiée} & La déclaration préremplie n'est pas encore envoyée à l'agent. \\
+  \statut{À compléter} & L'agent ne l'a pas encore soumise. \\
+  \statut{Soumise} & L'agent l'a soumise. \\
+  \statut{En vérification} & Le validateur l'examine. \\
+  \statut{En attente de confirmation} & Une demande de confirmation attend une réponse. \\
+  \statut{Validée} & Le validateur l'a validée. \\
+  \statut{Rouverte} & Elle a été rouverte, par exemple après un appel. \\
+  \statut{Non déposée} & L'échéance est passée sans soumission. \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Relancer un agent}
+
+Le filtre \chemin{État de la déclaration} isole, par exemple, les déclarations
+\statut{À compléter}. Pendant la déclaration, une copie du rappel automatique vous est envoyée
+pour chaque agent de votre département qui n'a pas soumis :
+
+\begin{courriel}{\var{campaign} : déclaration de \var{agent} non soumise}
+Bonjour \var{firstname},\par\medskip
+Pour information, la déclaration de \var{agent} pour \var{campaign} n'est pas encore soumise ;
+l'échéance est le \var{duedate}.\par
+\var{url}\par\medskip
+Cordialement
+\end{courriel}
+
+\subsection{Lire la déclaration d'un agent}
+
+\begin{enumerate}
+  \item Sur la ligne de l'agent, cliquez sur \bouton{Voir la déclaration}.
+\end{enumerate}
+
+La déclaration s'ouvre en lecture seule (figure~\ref{fig:chef-09-declaration-collegue.jpg}).
+Vous voyez la synthèse, les indicateurs et chaque rubrique. Vous ne pouvez rien y modifier.
+
+\capture{chef-09-declaration-collegue.jpg}{La déclaration d'un agent du département, en lecture seule.}
+
+\begin{attention}
+Vous ne voyez que les agents des départements dont vous êtes responsable. Les dates de congé ou
+d'arrêt maladie et les rubriques sans OSE (formations, expertises, publications) ne vous sont
+pas montrées : ce sont des données personnelles.
+\end{attention}
+
+\subsection{Après la validation}
+
+Quand la campagne est validée, le tableau \chemin{Déclarations} montre l'état final de chaque
+agent (figure~\ref{fig:chef-10-departement-valide.jpg}). Vous recevez une copie de chaque OSE
+individuel mis à disposition dans votre département.
+
+\capture{chef-10-departement-valide.jpg}{Le département après la validation.}
+
+\end{document}

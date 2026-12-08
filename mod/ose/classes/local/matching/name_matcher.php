@@ -260,16 +260,20 @@ class name_matcher {
         global $DB;
 
         $entry = $DB->get_record('ose_unmatched', ['id' => $unmatchedid, 'campaignid' => $this->campaignid], '*', MUST_EXIST);
-        if ($entry->status !== self::STATUS_PENDING) {
-            throw new \moodle_exception('error:namealreadyresolved', 'mod_ose');
-        }
-        $transaction = $DB->start_delegated_transaction();
-        $this->set_alias($entry->rawname, $outcome, $agentid);
-        // Le même nom peut attendre dans plusieurs sources : la décision vaut pour toutes.
-        $DB->set_field('ose_unmatched', 'status', self::STATUS_RESOLVED, ['campaignid' => $this->campaignid,
-            'normkey' => $entry->normkey, 'status' => self::STATUS_PENDING]);
-        $DB->set_field('ose_unmatched', 'timemodified', time(), ['campaignid' => $this->campaignid, 'normkey' => $entry->normkey]);
-        $transaction->allow_commit();
+        // Deux gestionnaires peuvent trancher le même nom en même temps : l'état est relu sous un
+        // verrou propre au nom, et le second est refusé au lieu de remplacer l'alias en silence.
+        $resource = 'ose_name_' . $this->campaignid . '_' . sha1($entry->normkey);
+        \mod_ose\local\atomic::locked('mod_ose_names', $resource, function () use ($entry, $outcome, $agentid, $DB): void {
+            if ($DB->get_field('ose_unmatched', 'status', ['id' => $entry->id]) !== self::STATUS_PENDING) {
+                throw new \moodle_exception('error:namealreadyresolved', 'mod_ose');
+            }
+            $this->set_alias($entry->rawname, $outcome, $agentid);
+            // Le même nom peut attendre dans plusieurs sources : la décision vaut pour toutes.
+            $DB->set_field('ose_unmatched', 'status', self::STATUS_RESOLVED, ['campaignid' => $this->campaignid,
+                'normkey' => $entry->normkey, 'status' => self::STATUS_PENDING]);
+            $DB->set_field('ose_unmatched', 'timemodified', time(), ['campaignid' => $this->campaignid,
+                'normkey' => $entry->normkey]);
+        });
     }
 
     /**

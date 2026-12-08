@@ -67,8 +67,10 @@ if (!plan_manager::allowed($campaign, $line ? 'edit' : 'add', $rubricid, $line))
 }
 
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$returnurl = new moodle_url('/mod/ose/plan.php', $params);
-$pageurl = new moodle_url('/mod/ose/plan_line.php', $params + ($line ? ['lineid' => $line->id] : ['rubric' => $rubricid]));
+// Retour à la page appelante, le prévisionnel par défaut ; transmis dans l'URL pour survivre au POST.
+$returnurl = ose_get_returnurl(new moodle_url('/mod/ose/plan.php', $params));
+$pageurl = new moodle_url('/mod/ose/plan_line.php', $params + ($line ? ['lineid' => $line->id] : ['rubric' => $rubricid])
+    + ['returnurl' => $returnurl->out_as_local_url(false)]);
 $title = get_string($line ? 'planedittitle' : 'planaddtitle', 'mod_ose', format_string($rubric['label']));
 $PAGE->set_url($pageurl);
 $PAGE->set_title(format_string($ose->name) . ' - ' . $title);

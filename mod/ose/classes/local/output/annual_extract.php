@@ -17,6 +17,7 @@
 namespace mod_ose\local\output;
 
 use mod_ose\local\calc\decimal;
+use mod_ose\local\campaign_manager;
 use mod_ose\pdf\base_pdf;
 
 /**
@@ -65,8 +66,14 @@ class annual_extract {
     public static function render(\stdClass $campaign, \stdClass $agent, ?\stdClass $view = null, int $userid = 0): string {
         global $OUTPUT;
 
-        $view = $view ?? individual_view::build($campaign, $agent);
-        return $OUTPUT->render_from_template('mod_ose/annual_extract', self::context($view, $userid));
+        // L'archive d'un département ne contient les congés et les motifs d'arbitrage que si
+        // celui qui la demande y a droit.
+        if (!$view) {
+            $context = campaign_manager::context((int) $campaign->oseid);
+            $sensitive = !$userid || \mod_ose\local\agent_manager::can_view_sensitive($context, $agent, $userid);
+            $view = individual_view::build($campaign, $agent, $sensitive);
+        }
+        return $OUTPUT->render(new \mod_ose\output\annual_extract($view, $userid));
     }
 
     /**
@@ -224,7 +231,11 @@ class annual_extract {
         if ($view->cneca) {
             // Une fois l'OSE mis à disposition, le tableau de l'extrait est une édition conforme,
             // avec son code de vérification : la même que le PDF si elle existe déjà.
-            $edition = self::edition($campaign, $view->agent, $view->cneca, $published ? $userid : 0);
+            // Seuls l'agent et le validateur créent une édition ; les autres lecteurs reçoivent
+            // l'édition existante, ou un tableau sans code.
+            $author = $published && cneca::can_issue(campaign_manager::context((int) $campaign->oseid), $view->agent, $userid)
+                ? $userid : 0;
+            $edition = self::edition($campaign, $view->agent, $view->cneca, $author);
             $context['cneca'] = self::cneca(
                 $campaign,
                 $view->agent,
@@ -381,14 +392,16 @@ class annual_extract {
         }
         $svg = cneca_svg::render($campaign, $name, $department, $table, $edition, $logo, $institution, $watermark);
         $file = pathinfo(cneca::filename($campaign, $agent), PATHINFO_FILENAME);
-        return [
-            'id' => 'cneca-' . (int) $campaign->id,
+        $image = new \mod_ose\output\annual_extract_cneca_image(
+            'cneca-' . (int) $campaign->id,
+            $svg,
+            $file,
+            get_string('extractcnecaalt', 'mod_ose', format_string($campaign->label)),
+            $edition !== null
+        );
+        return $image->export_for_template() + [
             'columns' => $columns,
             'rows' => $rows,
-            'image' => cneca_svg::data_uri($svg),
-            'imagefile' => $file,
-            'imagealt' => get_string('extractcnecaalt', 'mod_ose', format_string($campaign->label)),
-            'conform' => $edition !== null,
             'code' => $edition ? get_string('cnecacheckcode', 'mod_ose', (object) ['code' => $edition->token,
                 'url' => cneca::check_url($edition)->out(false)]) : '',
         ];
@@ -450,27 +463,9 @@ class annual_extract {
             'declaredpubs' => $declaredrows,
             'haldocs' => $halrows,
             'mandatory' => $mandatory,
-            'trainings' => self::table($view->trainings),
-            'expertises' => self::table($view->expertises),
+            'trainings' => (new \mod_ose\output\annual_extract_table($view->trainings))->export_for_template(),
+            'expertises' => (new \mod_ose\output\annual_extract_table($view->expertises))->export_for_template(),
         ];
-    }
-
-    /**
-     * Tableau libre (en-têtes et lignes de textes) pour le gabarit.
-     *
-     * @param array $table head, rows.
-     * @return array head, rows (cells), empty.
-     */
-    private static function table(array $table): array {
-        $rows = [];
-        foreach ($table['rows'] as $row) {
-            $rows[] = ['cells' => array_map(static function ($cell): array {
-                return ['value' => (string) $cell];
-            }, array_values($row))];
-        }
-        return ['head' => array_map(static function ($label): array {
-            return ['label' => (string) $label];
-        }, array_values($table['head'])), 'rows' => $rows, 'empty' => !$rows];
     }
 
     /**

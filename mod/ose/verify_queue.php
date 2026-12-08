@@ -114,7 +114,6 @@ if (!$rows) {
 
 $writable = verification_manager::writable($campaign);
 $returnurl = $pageurl->out_as_local_url(false);
-$sorturl = new moodle_url($listurl, ['tdir' => $dir]);
 $header = static function (string $column, string $label) use ($listurl, $sort, $dir): string {
     return ose_sort_header($listurl, $column, $label, $sort, $dir);
 };
@@ -126,11 +125,11 @@ $table->head = [
     $header('ref', get_string('verifref', 'mod_ose')),
     $header('rubric', get_string('verifrubric', 'mod_ose')),
     $header('nature', get_string('verifnature', 'mod_ose')),
-    get_string('verifinitial', 'mod_ose'),
+    $header('initial', get_string('verifinitial', 'mod_ose')),
     $header('declared', get_string('verifdeclared', 'mod_ose')),
     get_string('verifgap', 'mod_ose'),
     $header('status', get_string('verifstatus', 'mod_ose')),
-    get_string('verifcircuit', 'mod_ose'),
+    $header('circuit', get_string('verifcircuit', 'mod_ose')),
     get_string('actions'),
 ];
 foreach ($rows as $row) {

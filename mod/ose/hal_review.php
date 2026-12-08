@@ -35,12 +35,16 @@ use mod_ose\local\connector\sync_manager;
 use mod_ose\local\journal;
 use mod_ose\local\source\analyser;
 use mod_ose\local\source\c2;
+use mod_ose\output\list_filters;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
 $lineid = optional_param('lineid', 0, PARAM_INT);
 $decision = optional_param('decision', '', PARAM_ALPHA);
 $page = optional_param('page', 0, PARAM_INT);
+$search = trim(optional_param('search', '', PARAM_TEXT));
+$sort = optional_param('tsort', 'rawname', PARAM_ALPHA);
+$dir = optional_param('tdir', 'ASC', PARAM_ALPHA) === 'DESC' ? 'DESC' : 'ASC';
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -51,7 +55,13 @@ require_capability('mod/ose:managesources', $context);
 $campaign = ose_require_campaign($ose, $cm, $campaignid);
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
 $pageurl = new moodle_url('/mod/ose/hal_review.php', $params);
-$PAGE->set_url($pageurl);
+// Les autres colonnes sont lues dans le contenu JSON de la ligne : seul l'agent se trie en SQL.
+$sortcolumns = ['rawname' => 'rawname'];
+$sort = isset($sortcolumns[$sort]) ? $sort : 'rawname';
+$sorturl = new moodle_url($pageurl, array_filter(['search' => $search]));
+$listurl = new moodle_url($sorturl, ['tsort' => $sort, 'tdir' => $dir]);
+$returnurl = ose_get_returnurl($listurl);
+$PAGE->set_url($listurl);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('halreview', 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
@@ -62,9 +72,9 @@ if ($lineid && confirm_sesskey()) {
     try {
         hal_connector::decide($campaign, $lineid, $decision);
     } catch (moodle_exception $error) {
-        redirect($pageurl, $error->getMessage(), null, notification::NOTIFY_ERROR);
+        redirect($returnurl, $error->getMessage(), null, notification::NOTIFY_ERROR);
     }
-    redirect($pageurl, get_string('haldecision_' . $decision, 'mod_ose'), null, notification::NOTIFY_SUCCESS);
+    redirect($returnurl, get_string('haldecision_' . $decision, 'mod_ose'), null, notification::NOTIFY_SUCCESS);
 }
 
 $agents = [];
@@ -75,14 +85,16 @@ $options = sync_manager::options((int) $campaign->id, 'hal');
 $form = new hal_options_form($pageurl, ['agents' => $agents]);
 $form->set_data(['startdate' => (int) ($options['startdate'] ?? 0), 'alwaysagents' => (array) ($options['alwaysagents'] ?? [])]);
 if (!$closed && ($data = $form->get_data())) {
-    $options['startdate'] = (int) ($data->startdate ?? 0);
-    $options['alwaysagents'] = array_values(array_intersect(
-        array_map('intval', (array) ($data->alwaysagents ?? [])),
-        array_keys($agents)
-    ));
-    sync_manager::set_options((int) $campaign->id, 'hal', $options);
+    $changes = [
+        'startdate' => (int) ($data->startdate ?? 0),
+        'alwaysagents' => array_values(array_intersect(
+            array_map('intval', (array) ($data->alwaysagents ?? [])),
+            array_keys($agents)
+        )),
+    ];
+    sync_manager::set_options((int) $campaign->id, 'hal', $changes);
     journal::add($ose->id, $campaign->id, 'hal_options_saved', 'campaign', $campaign->id, [
-        'alwaysagents' => count($options['alwaysagents'])]);
+        'alwaysagents' => count($changes['alwaysagents'])]);
     redirect($pageurl, get_string('changessaved'), null, notification::NOTIFY_SUCCESS);
 }
 
@@ -101,21 +113,37 @@ $where = 'campaignid = :campaignid AND sourcetype = :type AND status = :status A
 $sqlparams = ['campaignid' => $campaign->id, 'campaignid2' => $campaign->id, 'type' => c2::CODE,
     'status' => analyser::STATUS_TOCHECK, 'draft' => 'draft', 'replaced' => 'replaced'];
 $total = $DB->count_records_select('ose_source_line', $where, $sqlparams);
-
 echo $OUTPUT->heading(get_string('haltocheck', 'mod_ose', $total), 3);
+if ($total) {
+    echo $OUTPUT->render(new list_filters($pageurl, [], $search, get_string('listsearch', 'mod_ose')));
+}
+if ($search !== '') {
+    // Recherche sur l'agent et sur le contenu de la publication (titre, auteurs, revue, identifiant).
+    $where .= ' AND (' . $DB->sql_like('rawname', ':search1', false, false) . ' OR '
+        . $DB->sql_like('data', ':search2', false, false) . ')';
+    $sqlparams['search1'] = $sqlparams['search2'] = '%' . $DB->sql_like_escape($search) . '%';
+}
+$matching = $search !== '' ? $DB->count_records_select('ose_source_line', $where, $sqlparams) : $total;
+
 if (!$total) {
     echo $OUTPUT->notification(get_string('haltochecknone', 'mod_ose'), 'info');
+} else if (!$matching) {
+    echo $OUTPUT->notification(get_string('listnomatch', 'mod_ose'), 'info');
 } else {
+    // Après une décision, la dernière page peut s'être vidée : on affiche alors la précédente.
+    $page = min($page, intdiv($matching - 1, OSE_LIST_PERPAGE));
+    $listreturn = (new moodle_url($listurl, ['page' => $page]))->out_as_local_url(false);
     $table = new html_table();
     $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('agent', 'mod_ose'), get_string('sourcefield:title', 'mod_ose'),
+    $table->head = [ose_sort_header($sorturl, 'rawname', get_string('agent', 'mod_ose'), $sort, $dir),
+        get_string('sourcefield:title', 'mod_ose'),
         get_string('sourcefield:authors', 'mod_ose'), get_string('sourcefield:journal', 'mod_ose'),
         get_string('sourcefield:year', 'mod_ose'), get_string('sourcefield:halid', 'mod_ose'), get_string('actions')];
     $lines = $DB->get_records_select(
         'ose_source_line',
         $where,
         $sqlparams,
-        'rawname ASC, id ASC',
+        $sortcolumns[$sort] . ' ' . $dir . ', id ' . $dir,
         '*',
         $page * OSE_LIST_PERPAGE,
         OSE_LIST_PERPAGE
@@ -127,7 +155,7 @@ if (!$total) {
             foreach ([hal_connector::DECISION_CONFIRMED, hal_connector::DECISION_DISMISSED] as $choice) {
                 $label = get_string('halaction_' . $choice, 'mod_ose');
                 $button = new single_button(new moodle_url($pageurl, ['lineid' => $line->id, 'decision' => $choice,
-                    'sesskey' => sesskey()]), $label, 'post');
+                    'sesskey' => sesskey(), 'returnurl' => $listreturn]), $label, 'post');
                 $button->class = 'd-inline-block mr-1 mb-1';
                 $button->set_attribute('aria-label', $label . ' : ' . ($data['halid'] ?? ''));
                 $actions .= $OUTPUT->render($button);
@@ -137,7 +165,7 @@ if (!$total) {
             s($data['year'] ?? ''), s($data['halid'] ?? ''), $actions !== '' ? $actions : '–'];
     }
     echo html_writer::table($table);
-    echo $OUTPUT->paging_bar($total, $page, OSE_LIST_PERPAGE, $pageurl);
+    echo $OUTPUT->paging_bar($matching, $page, OSE_LIST_PERPAGE, $listurl);
 }
 
 if (!$closed) {

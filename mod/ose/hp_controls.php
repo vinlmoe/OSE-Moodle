@@ -29,11 +29,11 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\local\connector\hp_controls;
 use mod_ose\local\connector\hp_rules;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
 $control = optional_param('control', hp_controls::CONTROLS[0], PARAM_ALPHA);
-$page = optional_param('page', 0, PARAM_INT);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -84,17 +84,24 @@ if (!$rows) {
     die();
 }
 
-$table = new html_table();
-$table->attributes['class'] = 'generaltable';
+// Les colonnes dépendent du contrôle ; pas de tri par défaut, la liste garde l'ordre du contrôle.
+$columns = [];
 foreach (array_keys(reset($rows)) as $column) {
-    $table->head[] = get_string('hpcolumn_' . $column, 'mod_ose');
+    $columns[$column] = get_string('hpcolumn_' . $column, 'mod_ose');
 }
-foreach (array_slice($rows, $page * OSE_LIST_PERPAGE, OSE_LIST_PERPAGE) as $row) {
-    $table->data[] = array_map(static function ($cell): string {
+$list = new data_list($pageurl, $columns);
+foreach ($rows as $row) {
+    $sortvalues = array_map(static function ($cell) {
+        // Numéros de ligne et heures arrivent parfois en texte : ils se trient comme des nombres.
+        return is_numeric($cell) ? (float) $cell : (string) $cell;
+    }, $row);
+    $list->add($row, $sortvalues, implode(' ', array_map('strval', $row)));
+}
+$list->cells(static function (array $row): array {
+    return array_map(static function ($cell): string {
         return is_float($cell) ? format_float($cell, 2) : s((string) $cell);
-    }, array_values($row));
-}
-echo html_writer::table($table);
-echo $OUTPUT->paging_bar(count($rows), $page, OSE_LIST_PERPAGE, $pageurl);
+    }, $row);
+});
+echo $list->out($OUTPUT);
 
 echo $OUTPUT->footer();

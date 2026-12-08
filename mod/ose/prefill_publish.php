@@ -45,12 +45,13 @@ require_capability('mod/ose:prefill', $context);
 
 $campaign = ose_require_campaign($ose, $cm, $campaignid);
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$pageurl = new moodle_url('/mod/ose/prefill_publish.php', $params);
+// La page d'origine suit le choix du périmètre puis la confirmation : annuler ou publier y ramène.
+$backurl = ose_get_returnurl(new moodle_url('/mod/ose/prefill.php', $params));
+$pageurl = new moodle_url('/mod/ose/prefill_publish.php', $params + ['returnurl' => $backurl->out_as_local_url(false)]);
 $PAGE->set_url($pageurl);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('prefillpublish', 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
-$backurl = new moodle_url('/mod/ose/prefill.php', $params);
 
 $scope = in_array($scope, publisher::SCOPES, true) ? $scope : '';
 $targetid = $scope === publisher::SCOPE_DEPT ? $deptid : ($scope === publisher::SCOPE_AGENT ? $agentid : 0);

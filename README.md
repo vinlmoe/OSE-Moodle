@@ -95,11 +95,14 @@ Le détail (rôles, capacités, mise en place, tests) est dans [`mod/ose/INSTALL
 Le workflow [`ci.yml`](.github/workflows/ci.yml) s'exécute à chaque `push` sur `main` et à chaque
 demande de fusion :
 
-- **Style Moodle** : `phpcs --standard=phpcs.xml`, bloquant, sans écart toléré.
+- **Style Moodle** : `phpcs --standard=phpcs.xml` (`moodlehq/moodle-cs` 3.9 ou plus récent),
+  bloquant, sans écart toléré.
 - **moodle-plugin-ci** sur trois combinaisons — Moodle 4.5 / PHP 8.1 / PostgreSQL (borne basse),
   Moodle 4.5 / PHP 8.3 / PostgreSQL (couverture et Behat), Moodle 4.5 / PHP 8.3 / MariaDB :
   `phplint`, `validate`, `savepoints`, `phpdoc`, `mustache`, `grunt`, `phpunit`, `behat`
-  (navigateur Chrome pour les scénarios `@javascript`).
+  (navigateur Chrome pour les scénarios `@javascript`). L'extension PHP BCMath est installée
+  pour que les tests comparent les deux calculs décimaux du module (par BCMath et par entiers) ;
+  le module lui-même n'en a pas besoin.
 
 ## Avant une mise en production
 
@@ -109,11 +112,31 @@ demande de fusion :
   reprises d'une année sur l'autre en dépendent.
 - Ne créer aucun rôle propre au module ; si la RH ne doit pas avoir les droits du gestionnaire,
   poser la dérogation décrite dans `INSTALL.md` §2.
+- Données personnelles : congés spéciaux, arrêts et motifs des arbitrages ne sont lus que par
+  l'agent, le validateur (`mod/ose:verify`) et la RH (`mod/ose:managehr`) ; le responsable de
+  département lit l'OSE d'un collègue sans eux, et seulement après sa mise à disposition
+  (`INSTALL.md` §9).
+- Sauvegarde : avec les données utilisateur, elle emporte les résultats enregistrés et l'état
+  des connecteurs, ce qui permet de restaurer une campagne clôturée telle qu'elle a été close.
 - Ce qui sort de Moodle : le connecteur des publications envoie à l'archive ouverte le code de
   la collection et, pour la requête par auteur, le prénom et le nom de l'agent ; le connecteur
   de l'emploi du temps n'envoie rien d'autre qu'une demande vérifiant que l'adresse répond. Rien
   ne sort tant que les réglages des connecteurs sont vides (`INSTALL.md` §7).
 - Le module est en version alpha : il ne permet pas encore de mener une campagne jusqu'au bout.
+
+## Guides
+
+Trois guides par public, en LaTeX, avec leur PDF à côté, dans [`docs/guides/`](docs/guides/) :
+
+| Guide | Public | Contenu |
+|---|---|---|
+| [Paramétrage et campagne](docs/guides/guide-parametrage.pdf) | Gestionnaire, RH, administrateurs | Mise en place et rôles, campagnes, référentiels, paramétrage des calculs et langage de formules, sources attendues, connecteurs, collecte, préremplissage et publication, vérification et arbitrages, sorties, appels, clôture, courriels, journal |
+| [Agent](docs/guides/guide-agent.pdf) | Enseignants soumis aux OSE | Lire sa déclaration, corriger, ajouter, prévisionnel, dossier permanent, soumettre, répondre à une demande de confirmation, lire son OSE validé et son tableau CNECA, faire appel |
+| [Chef de service](docs/guides/guide-chef-de-service.pdf) | Déposants de sources, responsables de département | Déposer une source, saisir en ligne, lire le rapport d'analyse, corriger un dépôt rejeté, suivre son département |
+
+Les captures d'écran sont produites par un site de démonstration fictif et un navigateur piloté
+([`docs/guides/captures/`](docs/guides/captures/README.md)) : quand l'interface change, on relance
+les outils et on recompile.
 
 ## Développement
 

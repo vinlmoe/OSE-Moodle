@@ -29,11 +29,11 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 use mod_ose\local\campaign_manager;
 use mod_ose\local\plan\plan_manager;
 use mod_ose\local\plan\plan_options;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
 $action = optional_param('action', '', PARAM_ALPHA);
-$filter = optional_param('filter', '', PARAM_ALPHA);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -48,7 +48,7 @@ $campaign = ose_require_campaign($ose, $cm, $campaignid);
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
 $pageurl = new moodle_url('/mod/ose/plan_admin.php', $params);
 $title = get_string('planadmin', 'mod_ose', format_string($campaign->label));
-$PAGE->set_url(new moodle_url($pageurl, array_filter(['filter' => $filter])));
+$PAGE->set_url($pageurl);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('navplanadmin', 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
@@ -101,7 +101,7 @@ if ($options['rubrics']) {
 $summary[] = get_string($options['useinprefill'] ? 'planopt_usedinprefill' : 'planopt_notusedinprefill', 'mod_ose');
 $settingslink = $manages ? ose_render_actions([get_string('planoptionsedit', 'mod_ose') => new moodle_url(
     '/mod/ose/plan_settings.php',
-    $params
+    $params + ['returnurl' => $PAGE->url->out_as_local_url(false)]
 )], 'btn btn-sm btn-secondary') : '';
 echo $OUTPUT->box(
     $OUTPUT->heading(get_string('planoptions', 'mod_ose'), 4) . html_writer::alist($summary) . $settingslink,
@@ -161,41 +161,49 @@ foreach ($rs as $row) {
 }
 $rs->close();
 
+// « À examiner » n'est pas un état : un agent peut être à la fois « soumis » et « à examiner ».
 $filters = ['' => get_string('all'), 'pending' => get_string('planfilterpending', 'mod_ose'),
     'submitted' => get_string('planagent_submitted', 'mod_ose'), 'draft' => get_string('planagent_draft', 'mod_ose')];
-$links = [];
-foreach ($filters as $key => $label) {
-    $links[] = $key === $filter ? html_writer::tag('strong', $label)
-        : html_writer::link(new moodle_url($pageurl, array_filter(['filter' => $key])), $label);
-}
-echo html_writer::div(implode(' · ', $links), 'mb-2');
-
-$table = new html_table();
-$table->attributes['class'] = 'generaltable';
-$table->head = [get_string('agent', 'mod_ose'), get_string('status'), get_string('planlines', 'mod_ose'),
-    get_string('planline_pending', 'mod_ose'), get_string('actions')];
+$list = new data_list($pageurl, [
+    'agent' => get_string('agent', 'mod_ose'),
+    'state' => get_string('status'),
+    'lines' => get_string('planlines', 'mod_ose'),
+    'pending' => get_string('planline_pending', 'mod_ose'),
+    'actions' => ['label' => get_string('actions'), 'sortable' => false],
+], [
+    'search' => get_string('agentsearch', 'mod_ose'),
+    'empty' => get_string('plannoagent', 'mod_ose'),
+    'caption' => get_string('navplanadmin', 'mod_ose'),
+    'selects' => ['filter' => ['label' => get_string('status'), 'options' => $filters]],
+]);
 foreach ($agents as $agent) {
     $plan = $plans[$agent->id] ?? null;
     // Sans prévisionnel : l'enseignant n'a encore rien ouvert, il est compté avec ceux en saisie.
     $state = $plan->state ?? 'none';
     $pending = $counts[$agent->id][plan_manager::LINE_PENDING] ?? 0;
     $filterstate = $state === 'none' ? plan_manager::PLAN_DRAFT : $state;
-    if (($filter === 'pending' && !$pending) || (in_array($filter, ['submitted', 'draft'], true) && $filterstate !== $filter)) {
-        continue;
-    }
-    $table->data[] = [
-        s($agent->lastname . ' ' . $agent->firstname),
-        ose_render_status_badge(get_string('planagent_' . $state, 'mod_ose'), $state === plan_manager::PLAN_VALIDATED
-            ? 'badge-success' : ($state === plan_manager::PLAN_SUBMITTED ? 'badge-info' : 'badge-light')),
-        array_sum($counts[$agent->id] ?? []),
-        $pending ?: '–',
-        ose_render_actions([get_string('planopen', 'mod_ose') => new moodle_url('/mod/ose/plan.php', $params + [
-            'agentid' => $agent->id])]),
+    $name = $agent->lastname . ' ' . $agent->firstname;
+    $entry = (object) ['agent' => $agent, 'name' => $name, 'state' => $state, 'pending' => $pending,
+        'lines' => array_sum($counts[$agent->id] ?? [])];
+    $list->add($entry, [
+        'agent' => $name,
+        'state' => get_string('planagent_' . $state, 'mod_ose'),
+        'lines' => $entry->lines,
+        'pending' => $pending,
+    ], $name, ['filter' => array_merge([$filterstate], $pending ? ['pending'] : [])]);
+}
+$listreturn = $list->returnurl();
+$list->cells(static function (stdClass $entry) use ($params, $listreturn): array {
+    $class = $entry->state === plan_manager::PLAN_VALIDATED ? 'badge-success'
+        : ($entry->state === plan_manager::PLAN_SUBMITTED ? 'badge-info' : 'badge-light');
+    return [
+        'agent' => s($entry->name),
+        'state' => ose_render_status_badge(get_string('planagent_' . $entry->state, 'mod_ose'), $class),
+        'lines' => (string) $entry->lines,
+        'pending' => $entry->pending ?: '–',
+        'actions' => ose_render_actions([get_string('planopen', 'mod_ose') => new moodle_url('/mod/ose/plan.php', $params + [
+            'agentid' => $entry->agent->id, 'returnurl' => $listreturn])]),
     ];
-}
-if ($table->data) {
-    echo html_writer::table($table);
-} else {
-    echo $OUTPUT->notification(get_string('plannoagent', 'mod_ose'), 'info');
-}
+});
+echo $list->out($OUTPUT);
 echo $OUTPUT->footer();

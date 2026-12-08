@@ -28,6 +28,7 @@ require_once($CFG->dirroot . '/mod/ose/locallib.php');
 
 use mod_ose\local\prefill\proposals;
 use mod_ose\local\prefill\publisher;
+use mod_ose\output\list_filters;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -36,6 +37,9 @@ $state = optional_param('state', proposals::STATE_PENDING, PARAM_ALPHA);
 $action = optional_param('action', '', PARAM_ALPHA);
 $ids = optional_param_array('ids', [], PARAM_INT);
 $page = optional_param('page', 0, PARAM_INT);
+$search = trim(optional_param('search', '', PARAM_TEXT));
+$sort = optional_param('tsort', '', PARAM_ALPHA);
+$dir = optional_param('tdir', 'ASC', PARAM_ALPHA);
 
 [$cm, $course, $ose] = ose_get_page($id);
 require_login($course, true, $cm);
@@ -47,43 +51,43 @@ $campaign = ose_require_campaign($ose, $cm, $campaignid);
 $kind = in_array($kind, proposals::KINDS, true) ? $kind : '';
 $states = [proposals::STATE_PENDING, proposals::STATE_ACCEPTED, proposals::STATE_DISMISSED];
 $state = in_array($state, $states, true) ? $state : '';
+$sort = array_key_exists($sort, proposals::SORTS) ? $sort : '';
+$dir = strtoupper($dir) === 'DESC' ? 'DESC' : 'ASC';
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id];
-$listparams = $params + array_filter(['kind' => $kind, 'state' => $state]);
-$pageurl = new moodle_url('/mod/ose/prefill_proposals.php', $listparams);
-$PAGE->set_url($pageurl);
+// L'état reste dans l'adresse même vide : « tous les états » ne doit pas redevenir « en attente »
+// au retour d'une décision.
+$listparams = $params + array_filter(['kind' => $kind, 'search' => $search]) + ['state' => $state];
+$sorturl = new moodle_url('/mod/ose/prefill_proposals.php', $listparams);
+$pageurl = new moodle_url($sorturl, $sort !== '' ? ['tsort' => $sort, 'tdir' => $dir] : []);
+// La liste telle qu'elle est affichée, page comprise : l'annulation d'une décision y ramène.
+$currenturl = new moodle_url($pageurl, $page ? ['page' => $page] : []);
+$PAGE->set_url($currenturl);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('prefillproposals', 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
 
 $decision = in_array($action, [proposals::ACTION_ACCEPT, proposals::ACTION_DISMISS], true) ? $action : '';
+// Motif manquant ou valeur illisible : la page de confirmation est réaffichée avec l'erreur,
+// plutôt qu'une redirection qui porterait la clé de session dans l'adresse.
+$confirmerror = '';
 if ($decision !== '' && optional_param('confirm', 0, PARAM_BOOL)) {
     require_sesskey();
     $reason = trim(optional_param('reason', '', PARAM_TEXT));
     $valuetext = trim(optional_param('value', '', PARAM_RAW_TRIMMED));
     $value = $valuetext !== '' ? unformat_float($valuetext) : null;
     if ($reason === '') {
+        $confirmerror = get_string('error:reasonrequired', 'mod_ose');
+    } else if ($value === false) {
+        $confirmerror = get_string('error:prefillvalue', 'mod_ose');
+    } else {
+        $count = proposals::decide($campaign, $ids, $decision, $reason, $value);
         redirect(
-            new moodle_url($pageurl, ['action' => $decision, 'ids' => $ids, 'sesskey' => sesskey()]),
-            get_string('error:reasonrequired', 'mod_ose'),
+            $pageurl,
+            get_string('prefilldecided_' . $decision, 'mod_ose', $count),
             null,
-            \core\output\notification::NOTIFY_ERROR
+            \core\output\notification::NOTIFY_SUCCESS
         );
     }
-    if ($value === false) {
-        redirect(
-            new moodle_url($pageurl, ['action' => $decision, 'ids' => $ids, 'sesskey' => sesskey()]),
-            get_string('error:prefillvalue', 'mod_ose'),
-            null,
-            \core\output\notification::NOTIFY_ERROR
-        );
-    }
-    $count = proposals::decide($campaign, $ids, $decision, $reason, $value);
-    redirect(
-        $pageurl,
-        get_string('prefilldecided_' . $decision, 'mod_ose', $count),
-        null,
-        \core\output\notification::NOTIFY_SUCCESS
-    );
 }
 
 if ($decision !== '') {
@@ -99,10 +103,13 @@ if ($decision !== '') {
         );
     }
     if (!$selected) {
-        redirect($pageurl, get_string('prefillnoselection', 'mod_ose'), null, \core\output\notification::NOTIFY_WARNING);
+        redirect($currenturl, get_string('prefillnoselection', 'mod_ose'), null, \core\output\notification::NOTIFY_WARNING);
     }
     $title = get_string('prefillconfirm_' . $decision, 'mod_ose');
     echo ose_page_header($cm, $context, $title);
+    if ($confirmerror !== '') {
+        echo $OUTPUT->notification($confirmerror, \core\output\notification::NOTIFY_ERROR);
+    }
     $lines = array_sum(array_column($selected, 'linecount'));
     $agents = count(array_unique(array_column($selected, 'agentid')));
     echo html_writer::tag('p', get_string('prefillconfirmcount', 'mod_ose', (object) ['proposals' => count($selected),
@@ -136,7 +143,7 @@ if ($decision !== '') {
         'form-group'
     );
     $form .= html_writer::tag('button', $title, ['type' => 'submit', 'class' => 'btn btn-primary mr-1']);
-    $form .= html_writer::link($pageurl, get_string('cancel'), ['class' => 'btn btn-secondary']);
+    $form .= html_writer::link($currenturl, get_string('cancel'), ['class' => 'btn btn-secondary']);
     echo html_writer::tag('form', $form, ['method' => 'post', 'action' => (new moodle_url('/mod/ose/prefill_proposals.php'))
         ->out(false)]);
     echo $OUTPUT->footer();
@@ -150,7 +157,7 @@ echo html_writer::div(ose_render_actions([get_string('prefillback', 'mod_ose') =
 )], 'btn btn-secondary mr-1 mb-1'), 'mb-3');
 echo html_writer::tag('p', get_string('prefillproposals_help', 'mod_ose'));
 
-// Filtres : règle et état.
+// Filtres : recherche, règle et état.
 $kindoptions = ['' => get_string('all')];
 foreach (proposals::KINDS as $option) {
     $kindoptions[$option] = get_string('prefillkind_' . $option, 'mod_ose');
@@ -159,20 +166,19 @@ $stateoptions = ['' => get_string('all')];
 foreach ($states as $option) {
     $stateoptions[$option] = get_string('prefillproposalstate_' . $option, 'mod_ose');
 }
-$filters = html_writer::input_hidden_params(new moodle_url('/mod/ose/prefill_proposals.php', $params));
-$filters .= html_writer::label(get_string('prefillkind', 'mod_ose'), 'ose-filter-kind', true, ['class' => 'mr-1'])
-    . html_writer::select($kindoptions, 'kind', $kind, false, ['id' => 'ose-filter-kind', 'class' => 'custom-select mr-2']);
-$filters .= html_writer::label(get_string('status'), 'ose-filter-state', true, ['class' => 'mr-1'])
-    . html_writer::select($stateoptions, 'state', $state, false, ['id' => 'ose-filter-state', 'class' => 'custom-select mr-2']);
-$filters .= html_writer::tag('button', get_string('filter'), ['type' => 'submit', 'class' => 'btn btn-secondary']);
-echo html_writer::tag('form', $filters, ['method' => 'get', 'class' => 'form-inline mb-3',
-    'action' => (new moodle_url('/mod/ose/prefill_proposals.php'))->out(false)]);
+$filters = new list_filters($pageurl, ['kind', 'state'], $search, get_string('listsearch', 'mod_ose'), [
+    'kind' => ['label' => get_string('prefillkind', 'mod_ose'), 'options' => $kindoptions, 'selected' => $kind],
+    'state' => ['label' => get_string('status'), 'options' => $stateoptions, 'selected' => $state],
+]);
+echo $OUTPUT->render($filters);
 
 [$records, $total] = proposals::get_list(
     (int) $campaign->id,
-    ['kind' => $kind, 'state' => $state],
+    ['kind' => $kind, 'state' => $state, 'search' => $search],
     $page * OSE_LIST_PERPAGE,
-    OSE_LIST_PERPAGE
+    OSE_LIST_PERPAGE,
+    $sort,
+    $dir
 );
 if (!$records) {
     echo $OUTPUT->notification(get_string('prefillnoproposal', 'mod_ose'), 'info');
@@ -186,9 +192,15 @@ $table = new html_table();
 $table->attributes['class'] = 'generaltable ose-prefill-proposals';
 $table->head = [
     html_writer::empty_tag('input', ['type' => 'checkbox', 'id' => 'ose-check-all', 'title' => get_string('selectall'),
-        'aria-label' => get_string('selectall')]),
-    get_string('agent', 'mod_ose'), get_string('prefillkind', 'mod_ose'), get_string('prefillproposal', 'mod_ose'),
-    get_string('prefilllines', 'mod_ose'), get_string('status'), get_string('prefilldecision', 'mod_ose'),
+        'aria-label' => get_string('selectall'), 'data-action' => 'toggle', 'data-toggle' => 'master',
+        'data-togglegroup' => 'ose-prefill', 'data-toggle-selectall' => get_string('selectall'),
+        'data-toggle-deselectall' => get_string('deselectall')]),
+    ose_sort_header($sorturl, 'agent', get_string('agent', 'mod_ose'), $sort, $dir),
+    ose_sort_header($sorturl, 'kind', get_string('prefillkind', 'mod_ose'), $sort, $dir),
+    get_string('prefillproposal', 'mod_ose'),
+    ose_sort_header($sorturl, 'lines', get_string('prefilllines', 'mod_ose'), $sort, $dir),
+    ose_sort_header($sorturl, 'state', get_string('status'), $sort, $dir),
+    get_string('prefilldecision', 'mod_ose'),
 ];
 $selectable = 0;
 foreach ($records as $record) {
@@ -196,7 +208,8 @@ foreach ($records as $record) {
     $box = '';
     if ($record->state === proposals::STATE_PENDING && !isset($published[$record->agentid])) {
         $box = html_writer::empty_tag('input', ['type' => 'checkbox', 'name' => 'ids[]', 'value' => $record->id,
-            'class' => 'ose-check', 'aria-label' => get_string('prefillselect', 'mod_ose', $name)]);
+            'class' => 'ose-check', 'aria-label' => get_string('prefillselect', 'mod_ose', $name), 'data-action' => 'toggle',
+            'data-toggle' => 'slave', 'data-togglegroup' => 'ose-prefill']);
         $selectable++;
     }
     $decided = '';
@@ -218,7 +231,7 @@ foreach ($records as $record) {
         $decided,
     ];
 }
-$content = html_writer::input_hidden_params(new moodle_url($pageurl, ['sesskey' => sesskey()]));
+$content = html_writer::input_hidden_params(new moodle_url($currenturl, ['sesskey' => sesskey()]));
 $content .= html_writer::table($table);
 if ($selectable) {
     $content .= html_writer::tag('button', get_string('prefillaccept', 'mod_ose'), ['type' => 'submit', 'name' => 'action',
@@ -229,14 +242,7 @@ if ($selectable) {
 echo html_writer::tag('form', $content, ['method' => 'post', 'id' => 'ose-proposals-form',
     'action' => (new moodle_url('/mod/ose/prefill_proposals.php'))->out(false)]);
 echo $OUTPUT->paging_bar($total, $page, OSE_LIST_PERPAGE, $pageurl);
-$PAGE->requires->js_amd_inline("require([], function() {
-    var all = document.getElementById('ose-check-all');
-    if (all) {
-        all.addEventListener('change', function() {
-            document.querySelectorAll('#ose-proposals-form .ose-check').forEach(function(box) {
-                box.checked = all.checked;
-            });
-        });
-    }
-});");
+// « Tout cocher » : module de Moodle, sans script propre à la page ; sans JavaScript, chaque
+// case se coche à la main.
+$PAGE->requires->js_call_amd('core/checkbox-toggleall', 'init');
 echo $OUTPUT->footer();

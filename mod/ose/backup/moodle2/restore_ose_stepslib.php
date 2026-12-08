@@ -82,11 +82,15 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
                 'ose_cneca_fix' => 'cnecafixes/cnecafix',
                 'ose_mission' => 'missions/mission',
                 'ose_mission_agent' => 'missionagents/missionagent',
+                'ose_council' => 'councils/council',
+                'ose_council_member' => 'councilmembers/councilmember',
                 'ose_referent' => 'referents/referent',
                 'ose_thesis_role' => 'thesisroles/thesisrole',
                 'ose_plan' => 'plans/plan',
                 'ose_plan_line' => 'planlines/planline',
                 'ose_line_change' => 'linechanges/linechange',
+                'ose_result' => 'results/result',
+                'ose_connector_state' => 'connectorstates/connectorstate',
             ];
             foreach ($prefill as $name => $path) {
                 $paths[] = new restore_path_element($name, '/activity/ose/campaigns/campaign/' . $path);
@@ -1006,6 +1010,39 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
     }
 
     /**
+     * Conseil ou instance.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_council($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->usermodified = $this->mapped_user($data->usermodified);
+        $this->set_mapping('ose_council', $oldid, $DB->insert_record('ose_council', $data));
+    }
+
+    /**
+     * Membre d'un conseil.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_council_member($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->councilid = (int) $this->get_mappingid('ose_council', $data->councilid, 0);
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        $data->usermodified = $this->mapped_user($data->usermodified);
+        if ($data->councilid && $data->agentid) {
+            $DB->insert_record('ose_council_member', $data);
+        }
+    }
+
+    /**
      * Ligne d'instantané des référents de stage. Les comptes absents de la sauvegarde restent
      * nommés ; l'activité mod_stage lue n'est pas restaurée avec mod_ose.
      *
@@ -1039,6 +1076,41 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
         $data->teacherid = $this->mapped_user($data->teacherid);
         $data->agentid = $data->agentid ? ($this->get_mappingid('ose_agent', $data->agentid, null) ?: null) : null;
         $DB->insert_record($table, $data);
+    }
+
+    /**
+     * Résultat enregistré : celui d'une campagne clôturée ne se recalcule plus.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_result($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->agentid = (int) $this->get_mappingid('ose_agent', $data->agentid, 0);
+        if ($data->agentid) {
+            $DB->insert_record('ose_result', $data);
+        }
+    }
+
+    /**
+     * État d'un connecteur : ses réglages et les décisions qui y sont rangées. Le cache est
+     * refait par la prochaine synchronisation.
+     *
+     * @param array $data Données sauvegardées.
+     */
+    protected function process_ose_connector_state($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->campaignid = $this->get_new_parentid('ose_campaign');
+        $data->batchid = $data->batchid ? ($this->get_mappingid('ose_source_batch', $data->batchid, null) ?: null) : null;
+        $data->cache = null;
+        $data->timecached = 0;
+        if (!$DB->record_exists('ose_connector_state', ['campaignid' => $data->campaignid, 'connector' => $data->connector])) {
+            $DB->insert_record('ose_connector_state', $data);
+        }
     }
 
     /**
@@ -1112,7 +1184,8 @@ class restore_ose_activity_structure_step extends restore_activity_structure_ste
             $DB->set_field('ose_arbitration', 'verifids', json_encode($lines), ['id' => $row->id]);
         }
 
-        // Les résultats calculés ne sont pas sauvegardés : un recalcul les reconstitue.
+        // Les résultats suivent la sauvegarde ; un recalcul les remet à jour dans les campagnes
+        // ouvertes (une campagne clôturée garde ceux de sa clôture).
         $sql = "SELECT DISTINCT c.id
                   FROM {ose_campaign} c
                   JOIN {ose_agent} a ON a.campaignid = c.id

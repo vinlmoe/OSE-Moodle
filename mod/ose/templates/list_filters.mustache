@@ -24,6 +24,8 @@
     Context variables required for this template:
     * formurl - URL de soumission.
     * hidden - Champs cachés : liste de {name, value}.
+    * nosearch - Vrai pour une liste sans champ de recherche (facultatif).
+    * searchname - Nom du paramètre de recherche.
     * search - Recherche courante.
     * searchplaceholder - Texte d'aide du champ de recherche.
     * selects - Listes déroulantes : liste de {name, label, options}, options étant une liste de {value, label, selected}.
@@ -35,6 +37,7 @@
     {
         "formurl": "https://example.com/mod/ose/journal.php",
         "hidden": [{"name": "id", "value": "3"}],
+        "searchname": "search",
         "search": "campaign",
         "searchplaceholder": "Action",
         "selects": [
@@ -52,9 +55,11 @@
     {{#hidden}}
     <input type="hidden" name="{{name}}" value="{{value}}">
     {{/hidden}}
-    <label class="sr-only" for="ose-filters-search-{{uniqid}}">{{searchplaceholder}}</label>
-    <input type="text" name="search" id="ose-filters-search-{{uniqid}}" value="{{search}}"
+    {{^nosearch}}
+    <label class="sr-only" for="ose-filters-{{searchname}}-{{uniqid}}">{{searchplaceholder}}</label>
+    <input type="text" name="{{searchname}}" id="ose-filters-{{searchname}}-{{uniqid}}" value="{{search}}"
            placeholder="{{searchplaceholder}}" class="form-control mr-2">
+    {{/nosearch}}
     {{#selects}}
     <label class="sr-only" for="ose-filters-{{name}}-{{uniqid}}">{{label}}</label>
     <select name="{{name}}" id="ose-filters-{{name}}-{{uniqid}}" class="custom-select form-control mr-2">

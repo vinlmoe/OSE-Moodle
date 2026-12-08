@@ -49,9 +49,11 @@ $importer = importer::create($type);
 require_capability($importer->capability(), $context);
 
 $campaign = ose_require_campaign($ose, $cm, $campaignid);
-$params = ['id' => $cm->id, 'campaignid' => $campaign->id, 'type' => $type];
+// La page d'origine suit l'import d'étape en étape : l'annulation et la fin de l'import y ramènent.
+$listurl = ose_get_returnurl(new moodle_url('/mod/ose/agents.php', ['id' => $cm->id, 'campaignid' => $campaign->id]));
+$params = ['id' => $cm->id, 'campaignid' => $campaign->id, 'type' => $type,
+    'returnurl' => $listurl->out_as_local_url(false)];
 $pageurl = new moodle_url('/mod/ose/agents_import.php', $params);
-$listurl = new moodle_url('/mod/ose/agents.php', ['id' => $cm->id, 'campaignid' => $campaign->id]);
 $title = get_string('import:' . $type, 'mod_ose');
 $PAGE->set_url(new moodle_url($pageurl, $importid ? ['importid' => $importid] : []));
 $PAGE->set_title(format_string($ose->name) . ' - ' . $title);

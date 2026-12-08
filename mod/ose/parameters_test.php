@@ -48,7 +48,7 @@ require_capability('mod/ose:managecampaign', $context);
 $campaign = ose_require_campaign($ose, $cm, $campaignid);
 $section = in_array($section, config_manager::SECTIONS, true) ? $section : 'rubrics';
 $params = ['id' => $cm->id, 'campaignid' => $campaign->id, 'section' => $section];
-$returnurl = new moodle_url('/mod/ose/parameters.php', $params);
+$returnurl = ose_get_returnurl(new moodle_url('/mod/ose/parameters.php', $params));
 $PAGE->set_url('/mod/ose/parameters_test.php', $params + ['item' => $itemid]);
 $PAGE->set_title(format_string($ose->name) . ' - ' . get_string('formulatest', 'mod_ose'));
 $PAGE->set_heading(format_string($course->fullname));
@@ -57,7 +57,8 @@ $PAGE->set_context($context);
 [$content] = config_manager::working($campaign->id, $USER->id);
 $item = $itemid !== '' ? config_manager::get_item($content, $section, $itemid) : null;
 
-$form = new formula_test_form();
+// La page d'origine voyage dans l'adresse du formulaire : après un essai, « Retour » y ramène encore.
+$form = new formula_test_form(new moodle_url('/mod/ose/parameters_test.php', ['returnurl' => $returnurl->out_as_local_url(false)]));
 $form->set_data($params + ['item' => $itemid, 'formula' => $item['formula'] ?? '']);
 if ($form->is_cancelled()) {
     redirect($returnurl);
@@ -80,9 +81,9 @@ if ($data = $form->get_data()) {
 echo ose_page_header($cm, $context, get_string('formulatest', 'mod_ose'));
 echo html_writer::tag('p', get_string('formulatest_help', 'mod_ose'));
 if ($trace) {
-    echo ose_render_calc_trace($trace);
+    echo $OUTPUT->render(new \mod_ose\output\calc_trace($trace));
 }
-echo ose_render_formula_help(item_codec::available($content, $section, $item));
+echo $OUTPUT->render(new \mod_ose\output\formula_help(item_codec::available($content, $section, $item)));
 $form->display();
 echo html_writer::div(
     ose_render_actions([get_string('configback', 'mod_ose') => $returnurl], 'btn btn-secondary mr-1 mb-1'),

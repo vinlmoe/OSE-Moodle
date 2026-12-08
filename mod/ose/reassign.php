@@ -32,6 +32,7 @@ use mod_ose\local\config\config_manager;
 use mod_ose\local\source\analyser;
 use mod_ose\local\source\line_reassigner;
 use mod_ose\local\source\source_type;
+use mod_ose\output\data_list;
 
 $id = required_param('id', PARAM_INT);
 $campaignid = optional_param('campaignid', 0, PARAM_INT);
@@ -243,7 +244,7 @@ if ($waiting || $toarbitrate) {
 if (!has_capability('mod/ose:managesources', $context)) {
     echo html_writer::tag('p', get_string('reassignproposal_help', 'mod_ose'), ['class' => 'text-muted']);
 }
-echo $OUTPUT->render_from_template('mod_ose/reassign_search', [
+echo $OUTPUT->render(new \mod_ose\output\reassign_search([
     'formurl' => (new moodle_url('/mod/ose/reassign.php'))->out(false),
     'hidden' => $hidden,
     'q' => $q,
@@ -260,83 +261,144 @@ echo $OUTPUT->render_from_template('mod_ose/reassign_search', [
     'targets' => $targets,
     'sesskey' => sesskey(),
     'returnurl' => (new moodle_url($pageurl, ['page' => $page]))->out_as_local_url(false),
-]);
+]));
 if (!$rows) {
     echo $OUTPUT->notification(get_string('reassignnothing', 'mod_ose'), 'info');
 }
 echo $OUTPUT->paging_bar($total, $page, line_reassigner::PERPAGE, $pageurl);
 
+// Les deux listes du bas gardent la recherche du haut : elles partent de la page telle qu'affichée.
+$listurl = new moodle_url($pageurl, $page ? ['page' => $page] : []);
+
 // Propositions : celles qui attendent une réponse d'abord.
 $proposals = line_reassigner::proposals($context, $campaign, (int) $USER->id);
 if ($proposals) {
     echo $OUTPUT->heading(get_string('reassignproposals', 'mod_ose'), 3, null, 'ose-proposals');
-    $users = ose_user_menu($context);
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('date'), get_string('reassignproposer', 'mod_ose'), get_string('reassigntargets', 'mod_ose'),
-        get_string('reassignlines', 'mod_ose'), get_string('reassignreason', 'mod_ose'), get_string('state', 'mod_ose'),
-        get_string('actions')];
+    $users = \mod_ose\local\responsibility::user_menu($context);
+    $states = ['' => get_string('all')];
     foreach ($proposals as $proposal) {
-        $link = new moodle_url('/mod/ose/reassign_proposal.php', $params + ['proposalid' => $proposal->id]);
+        $states[$proposal->state] = get_string('reassignstate_' . $proposal->state, 'mod_ose');
+    }
+    $list = new data_list($listurl, [
+        'date' => get_string('date'),
+        'proposer' => get_string('reassignproposer', 'mod_ose'),
+        'targets' => get_string('reassigntargets', 'mod_ose'),
+        'lines' => get_string('reassignlines', 'mod_ose'),
+        'reason' => get_string('reassignreason', 'mod_ose'),
+        'state' => get_string('state', 'mod_ose'),
+        'actions' => ['label' => get_string('actions'), 'sortable' => false],
+    ], [
+        // Préfixe propre : la recherche du haut a ses propres paramètres (q, page…).
+        'prefix' => 'p',
+        'caption' => get_string('reassignproposals', 'mod_ose'),
+        'selects' => ['state' => ['label' => get_string('state', 'mod_ose'), 'options' => $states]],
+    ]);
+    foreach ($proposals as $proposal) {
+        $proposal->proposername = $users[$proposal->proposerid] ?? fullname(core_user::get_user($proposal->proposerid));
+        $proposal->targetnames = implode(', ', array_map($agentname, line_reassigner::targets($proposal)));
+        $list->add($proposal, [
+            'date' => (int) $proposal->timecreated,
+            'proposer' => $proposal->proposername,
+            'targets' => $proposal->targetnames,
+            'lines' => (int) $proposal->linecount,
+            'reason' => (string) $proposal->reason,
+            'state' => $states[$proposal->state],
+        ], implode(' ', [$proposal->proposername, $proposal->targetnames, $proposal->reason]), [
+            'state' => $proposal->state,
+        ]);
+    }
+    $manages = has_capability('mod/ose:managesources', $context);
+    $listreturn = $list->returnurl();
+    $list->cells(static function (stdClass $proposal) use ($params, $manages, $listreturn): array {
+        $link = new moodle_url('/mod/ose/reassign_proposal.php', $params + ['proposalid' => $proposal->id,
+            'returnurl' => $listreturn]);
         $todo = ($proposal->myanswer === '' && $proposal->state === line_reassigner::STATE_PENDING)
-            || ($proposal->state === line_reassigner::STATE_ARBITRATION && has_capability('mod/ose:managesources', $context));
-        $table->data[] = [
-            userdate($proposal->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
-            s($users[$proposal->proposerid] ?? fullname(core_user::get_user($proposal->proposerid))),
-            s(implode(', ', array_map($agentname, line_reassigner::targets($proposal))))
-                . ($proposal->keepboth ? ' ' . html_writer::span(get_string('reassignshared', 'mod_ose'), 'badge badge-info') : ''),
-            (int) $proposal->linecount,
-            s($proposal->reason),
-            ose_render_status_badge(
+            || ($proposal->state === line_reassigner::STATE_ARBITRATION && $manages);
+        return [
+            'date' => userdate($proposal->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
+            'proposer' => s($proposal->proposername),
+            'targets' => s($proposal->targetnames)
+                . ($proposal->keepboth ? ' ' . ose_render_status_badge(get_string('reassignshared', 'mod_ose'), 'badge-info') : ''),
+            'lines' => (string) (int) $proposal->linecount,
+            'reason' => s($proposal->reason),
+            'state' => ose_render_status_badge(
                 get_string('reassignstate_' . $proposal->state, 'mod_ose'),
                 ose_reassign_state_class($proposal->state)
             ),
-            html_writer::link(
+            'actions' => html_writer::link(
                 $link,
                 $todo ? get_string('reassignanswer', 'mod_ose') : get_string('view'),
                 ['class' => 'btn btn-sm ' . ($todo ? 'btn-primary' : 'btn-secondary')]
             ),
         ];
-    }
-    echo html_writer::table($table);
+    });
+    echo $list->out($OUTPUT);
 }
 
 // Décisions appliquées, ligne par ligne.
-// Décisions déjà prises.
 $decisions = line_reassigner::decisions($context, $campaign, (int) $USER->id);
 if ($decisions) {
     echo $OUTPUT->heading(get_string('reassigndecisions', 'mod_ose'), 3);
-    $users ??= ose_user_menu($context);
-    $table = new html_table();
-    $table->attributes['class'] = 'generaltable';
-    $table->head = [get_string('date'), get_string('source', 'mod_ose'), get_string('reassignline', 'mod_ose'),
-        get_string('reassignfromto', 'mod_ose'), get_string('reassignreason', 'mod_ose'), get_string('reassignby', 'mod_ose'),
-        get_string('actions')];
+    $users ??= \mod_ose\local\responsibility::user_menu($context);
+    $sources = [];
+    foreach ($decisions as $decision) {
+        // Texte brut : les libellés des listes déroulantes sont échappés par le gabarit.
+        $sources[$decision->sourcetitle] = format_string($decision->sourcetitle, true, ['escape' => false]);
+    }
+    $list = new data_list($listurl, [
+        'date' => get_string('date'),
+        'source' => get_string('source', 'mod_ose'),
+        'line' => get_string('reassignline', 'mod_ose'),
+        'fromto' => get_string('reassignfromto', 'mod_ose'),
+        'reason' => get_string('reassignreason', 'mod_ose'),
+        'by' => get_string('reassignby', 'mod_ose'),
+        'actions' => ['label' => get_string('actions'), 'sortable' => false],
+    ], [
+        'prefix' => 'd',
+        'caption' => get_string('reassigndecisions', 'mod_ose'),
+        'selects' => ['source' => ['label' => get_string('source', 'mod_ose'),
+            'options' => ['' => get_string('reassignallsources', 'mod_ose')] + $sources]],
+    ]);
     foreach ($decisions as $decision) {
         $fromname = $decision->fromagentid ? trim($decision->fromlastname . ' ' . $decision->fromfirstname) : $decision->rawname;
         $toname = implode(', ', array_map($agentname, line_reassigner::targets($decision)));
+        $decision->fromto = get_string(
+            $decision->keepboth ? 'reassignfromtoboth' : 'reassignfromtovalue',
+            'mod_ose',
+            (object) ['from' => $fromname ?: '–', 'to' => $toname]
+        );
+        $decision->byname = $decision->usermodified
+            ? ($users[$decision->usermodified] ?? fullname(core_user::get_user($decision->usermodified))) : '';
+        $list->add($decision, [
+            'date' => (int) $decision->timecreated,
+            'source' => $sources[$decision->sourcetitle],
+            'line' => (string) $decision->summary,
+            'fromto' => $decision->fromto,
+            'reason' => (string) $decision->reason,
+            'by' => $decision->byname,
+        ], implode(' ', [$decision->summary, $decision->fromto, $decision->reason, $decision->byname]), [
+            'source' => $decision->sourcetitle,
+        ]);
+    }
+    $listreturn = $list->returnurl();
+    $list->cells(static function (stdClass $decision) use ($params, $sources, $listreturn, $OUTPUT): array {
         $undo = new single_button(new moodle_url('/mod/ose/reassign.php', $params + [
             'action' => 'undo',
             'reassignid' => $decision->id,
-            'returnurl' => $pageurl->out_as_local_url(false),
+            'returnurl' => $listreturn,
         ]), get_string('reassignundo', 'mod_ose'), 'post');
         $undo->class = 'd-inline-block';
-        $table->data[] = [
-            userdate($decision->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
-            format_string($decision->sourcetitle),
-            s($decision->summary),
-            s(get_string(
-                $decision->keepboth ? 'reassignfromtoboth' : 'reassignfromtovalue',
-                'mod_ose',
-                (object) ['from' => $fromname ?: '–', 'to' => $toname]
-            )),
-            s($decision->reason),
-            $decision->usermodified ? s($users[$decision->usermodified] ?? fullname(core_user::get_user($decision->usermodified)))
-                : '–',
-            $OUTPUT->render($undo),
+        return [
+            'date' => userdate($decision->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
+            'source' => s($sources[$decision->sourcetitle]),
+            'line' => s($decision->summary),
+            'fromto' => s($decision->fromto),
+            'reason' => s($decision->reason),
+            'by' => $decision->byname !== '' ? s($decision->byname) : '–',
+            'actions' => $OUTPUT->render($undo),
         ];
-    }
-    echo html_writer::table($table);
+    });
+    echo $list->out($OUTPUT);
 }
 
 echo $OUTPUT->footer();
